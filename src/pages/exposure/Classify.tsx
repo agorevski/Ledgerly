@@ -1,16 +1,18 @@
-import { BookOpenCheck, Check, ExternalLink, Plus, X } from 'lucide-react'
+import { BookOpenCheck, Check, Download, Plus, TriangleAlert, X } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useToday } from '@/app'
-import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
 import type { ExposureProfile, Holding } from '@/core/types'
 import { EXPOSURE_KEYS, findReference } from '@/data/exposure'
+import type { Answer, FileProblem } from '@/data/exposure-live'
 import type { ExposureView } from '@/engine'
 import { Button, Checkbox, DatePicker, Dialog, IconButton, Segmented, Select, TextField, toastUndo } from '@/ui'
 import { save as commit } from '../accounts/actions'
 import { plural, useData } from '../accounts/shared'
-import { expenseError, looksLikeFund, sectorOf, single, tally, toDraft, toProfile, twins, type DimensionId, type Draft, type WeightRow } from './logic'
+import { editDraft, expenseError, looksLikeFund, sectorOf, single, tally, toDraft, toProfile, twins, type DimensionId, type Draft, type PartId, type WeightRow } from './logic'
 import { StackedBar } from './parts'
+import { andList, canLookUp, covers, currentHoldings, mergeDraft, partNames, refreshedText, refreshError, sameProfile, whatsNew } from './published'
+import { BasisNote, FileProblems, PublishDialog, RefreshButton, SourceText, useReferences, useRefresh } from './Publish'
 import { TAX_OPTIONS, withTax, type TaxChoice } from './tax'
 import { DIMENSIONS } from './views'
 
@@ -25,15 +27,18 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
   const data = useData()
   const today = useToday()
   const name = holding.symbol || holding.name
-  const reference = useMemo(() => findReference(holding.symbol), [holding.symbol])
-  const covered = TABS.filter((t) => (t.id === 'companies' ? reference?.companies : reference?.weights[t.id])?.length)
+  const version = useReferences()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the version says when the answer may differ
+  const reference = useMemo(() => findReference(holding.symbol), [holding.symbol, version])
+  const covered = reference ? covers(reference) : []
   const account = data.accounts.find((a) => a.id === holding.accountId)!
   const others = twins(holding, data.holdings)
   const [mode, setMode] = useState<'single' | 'fund'>(looksLikeFund(holding, !!reference) ? 'fund' : 'single')
+  /** Only a suggestion for a share that has not been classified: it is its own company. False once anything is edited. */
+  const [suggested, setSuggested] = useState(!holding.exposure && mode === 'single' && holding.assetClass.endsWith('stock'))
   const [draft, setDraft] = useState<Draft>(() => {
     const d = toDraft(holding.exposure)
-    // Only a suggestion for a share that has not been classified: it is its own company.
-    if (!holding.exposure && mode === 'single' && holding.assetClass.endsWith('stock')) d.weights.companies = [{ key: holding.name, text: '100' }]
+    if (suggested) d.weights.companies = [{ key: holding.name, text: '100' }]
     return d
   })
   /** The stored or copied profile, kept as it is until something is edited. */
@@ -43,17 +48,35 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
   const [tax, setTax] = useState<TaxChoice>(account.taxTreatment ?? 'unset')
   const [together, setTogether] = useState(others.length > 0 && others.every((h) => !h.exposure))
   const [tried, setTried] = useState(false)
+  /** The published figures put over the form, with what was kept, until the next edit. */
+  const [merged, setMerged] = useState<{ reference: ExposureProfile; kept: PartId[] } | null>(null)
+  const [publishing, setPublishing] = useState(false)
+  const { busy, refresh } = useRefresh(today)
+  const [refreshed, setRefreshed] = useState<{ outcome: Answer<FileProblem[]>; text: string } | null>(null)
 
-  const change = (patch: Partial<Draft>) => { setDraft((d) => ({ ...d, ...patch })); setEdited(true) }
+  const change = (patch: Partial<Draft>, replaced?: PartId[]) => { setDraft((d) => editDraft(d, patch, replaced)); setEdited(true); setSuggested(false); setMerged(null) }
   const setRows = (id: DimensionId, rows: WeightRow[]) => change({ weights: { ...draft.weights, [id]: rows } })
+  const preview = reference && mergeDraft(suggested ? toDraft() : draft, reference)
   const copy = () => {
-    setDraft(toDraft(reference))
-    setOrigin(reference)
-    setEdited(false)
-    if (!covered.some((t) => t.id === tab)) setTab(covered[0]?.id ?? tab)
-    if (reference && (Object.values(reference.weights).some((l) => l.length > 1) || (reference.companies?.length ?? 0) > 1)) setMode('fund')
+    if (!reference || !preview) return
+    const { draft: next, kept } = preview
+    setDraft(next)
+    // With something kept, these are the user's figures: a published source must not vouch for them.
+    setOrigin(kept.length ? undefined : reference)
+    setEdited(kept.length > 0)
+    setSuggested(false)
+    setMerged({ reference, kept })
+    if (!covered.includes(tab)) setTab(TABS.find((t) => covered.includes(t.id))?.id ?? tab)
+    if (Object.values(next.weights).some((l) => l.length > 1)) setMode('fund')
   }
-  const clear = () => { setDraft({ weights: {}, expense: '' }); setOrigin(undefined); setEdited(true) }
+  const clear = () => { setDraft({ weights: {}, expense: '' }); setOrigin(undefined); setEdited(true); setSuggested(false); setMerged(null) }
+  const read = async () => {
+    setRefreshed(null)
+    const outcome = await refresh()
+    const others = whatsNew(currentHoldings(data, today).filter((h) => h.id !== holding.id), findReference).offers.length
+    const text = refreshedText(holding.symbol.trim().toUpperCase(), reference, findReference(holding.symbol))
+    setRefreshed({ outcome, text: refreshError(outcome) ?? `${text}${others ? ` There is also something new for ${plural(others, 'other holding')}: choose Refresh on the Overview to see it.` : ''}` })
+  }
 
   const bad = (id: DimensionId) => {
     const t = tally(draft.weights[id])
@@ -61,6 +84,9 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
   }
   const cost = expenseError(draft.expense)
   const empty = !toProfile(draft)
+  const inUse = !edited && sameProfile(origin, reference)
+  const isMerged = !!merged?.kept.length && sameProfile(merged.reference, reference)
+  const canPublish = canLookUp(holding)
 
   const submit = () => {
     setTried(true)
@@ -82,7 +108,7 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
   }
 
   const source = edited ? origin && origin.source !== 'user' ? 'edited' : 'user' : origin?.source
-  return (
+  return (<>
     <Dialog
       open onClose={onClose} onSubmit={submit} closeOnBackdrop={false} size="xl" className="exp-dialog" title={`Classify ${name}`}
       description={holding.name !== name ? `${holding.name}, in ${account.name}` : `In ${account.name}`}
@@ -93,24 +119,45 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
       </>}
     >
       <div className="stack-sm">
-        {reference && (
-          <div className="exp-reference">
+        <section className={`exp-reference ${reference ? '' : 'is-empty'}`} aria-label="Published data">
+          <div className="exp-reference-top">
             <BookOpenCheck size={19} aria-hidden />
-            <span className="grow">
-              <span className="strong">Published breakdown for {holding.symbol.toUpperCase()}</span>
-              <span className="hint"><SourceText profile={reference} />. {coverText(covered.map((t) => t.label.toLowerCase()), reference.expenseRatio !== undefined)}</span>
-            </span>
-            {!edited && origin === reference ? <span className="exp-copied"><Check size={16} aria-hidden />Copied</span> : <Button size="sm" onClick={copy}>{empty ? 'Copy it' : 'Replace with this'}</Button>}
+            <div className="grow">
+              {reference ? <>
+                <span className="strong">Published breakdown for {holding.symbol.trim().toUpperCase()}</span>
+                <span className="hint"><SourceText profile={reference} />. Covers {andList(partNames(covered), 'nothing yet')}.</span>
+              </> : <>
+                <span className="strong">No published breakdown yet</span>
+                {!canPublish && <span className="hint">{holding.symbol.trim() ? 'This symbol cannot be looked up.' : 'Add a ticker or plan code to this holding to look one up.'}</span>}
+              </>}
+            </div>
+            {reference && (inUse || isMerged
+              ? <span className="exp-copied" role="status"><Check size={16} aria-hidden />{inUse ? 'In use' : 'Copied'}</span>
+              : <Button size="sm" onClick={copy}>{preview?.kept.length ? 'Replace what it covers' : empty || suggested ? 'Copy it' : 'Replace with this'}</Button>)}
           </div>
-        )}
+          {reference && <BasisNote profile={reference} />}
+          {isMerged ? <p className="hint" role="status">Your {andList(partNames(merged.kept))} stayed, so this is saved as your own figures{draft.similar && ', marked as partly those of a similar fund'}. The date is {draft.asOf ? 'the older of the two' : 'not set, because it is not known for everything'}.</p>
+            : !!preview?.kept.length && !inUse && <p className="hint">Your {andList(partNames(preview.kept))} would stay, because this does not cover {preview.kept.length === 1 ? 'it' : 'them'}.</p>}
+          {canPublish && (
+            <div className="row-wrap">
+              <Button size="sm" icon={<Download size={15} aria-hidden />} onClick={() => setPublishing(true)}>Get published data</Button>
+              <RefreshButton busy={busy} onClick={() => void read()} />
+            </div>
+          )}
+          <div role="status" className="stack-sm">
+            {refreshed && (refreshed.outcome.ok ? <p className="hint">{refreshed.text}</p> : <p className="wl-note tone-warning"><TriangleAlert size={17} aria-hidden /><span>{refreshed.text}</span></p>)}
+            {refreshed?.outcome.ok && <FileProblems list={refreshed.outcome.value} />}
+          </div>
+        </section>
         <div className="exp-mode">
           <Segmented label="What this is" value={mode} onChange={setMode} options={[{ value: 'single', label: 'One company or asset' }, { value: 'fund', label: 'Fund or mix' }]} />
           {source === 'sample' && <span className="hint">Made-up sample data</span>}
-          {source === 'reference' && origin !== reference && <span className="hint">Copied from published data</span>}
-          {source === 'edited' && <span className="hint">Changed from the {origin!.source === 'sample' ? 'sample' : 'published'} figures</span>}
+          {source === 'reference' && !inUse && <span className="hint">Copied from published data. <SourceText profile={origin!} /></span>}
+          {source === 'edited' && <span className="hint">Changed from the {origin!.source === 'sample' ? 'sample' : 'published'} figures{origin!.basis === 'similar-fund' && ' of a similar fund'}</span>}
         </div>
+        {!inUse && (draft.similar ? <BasisNote profile={{ source: edited ? 'user' : origin!.source, basis: 'similar-fund', note: draft.similar.note }} /> : source === 'reference' && <BasisNote profile={origin!} />)}
         {mode === 'single'
-          ? <SingleForm holding={holding} draft={draft} onChange={(weights) => change({ weights: { ...draft.weights, ...weights } })} />
+          ? <SingleForm holding={holding} draft={draft} onChange={(weights) => change({ weights: { ...draft.weights, ...weights } }, Object.keys(weights) as DimensionId[])} />
           : (
             <div className="exp-editor">
               <nav aria-label="Breakdowns" className="exp-tabs">
@@ -135,21 +182,8 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
         {others.length > 0 && <Checkbox checked={together} onChange={setTogether} label={`Also apply to ${holding.symbol} in ${others.map((h) => data.accounts.find((a) => a.id === h.accountId)?.name).join(', ')}`} />}
       </div>
     </Dialog>
-  )
-}
-
-const coverText = (names: string[], cost: boolean) => {
-  const all = [...names, ...(cost ? ['cost'] : [])]
-  return `Covers ${all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0] ?? 'nothing yet'}.`
-}
-const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return 'source' } }
-function SourceText({ profile }: { profile: ExposureProfile }) {
-  return (
-    <>
-      {profile.asOf ? `As of ${fmtDate(profile.asOf)}` : 'Date not known'}
-      {profile.sourceUrl && <>, from <a className="link exp-url" href={profile.sourceUrl} target="_blank" rel="noreferrer">{host(profile.sourceUrl)}<ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens the website)</span></a></>}
-    </>
-  )
+    {publishing && <PublishDialog holdings={[holding]} onClose={() => setPublishing(false)} />}
+  </>)
 }
 
 function SingleForm({ holding, draft, onChange }: { holding: Holding; draft: Draft; onChange: (weights: Draft['weights']) => void }) {

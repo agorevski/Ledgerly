@@ -89,9 +89,33 @@
 .exp-cost-head { display: flex; flex-wrap: wrap; gap: 14px 52px; padding: 0 var(--pad-card) 18px }
 .exp-costs td:first-child { max-width: 0; width: 60% }
 
+/* Published data */
+.exp-published { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px }
+.exp-published > .grow { flex-basis: 260px }
+.exp-similar { display: flex; gap: 7px; margin-top: 5px; color: var(--warning) }
+.exp-similar > svg { flex: none; margin-top: 2px }
+.wl-note > svg { flex: none }
+.exp-off { opacity: .6 }
+.acc-choice .exp-off { cursor: not-allowed }
+.exp-sent summary { cursor: pointer; color: var(--text-2) }
+.exp-sent ul { display: grid; gap: 4px; max-height: 180px; margin-top: 8px; overflow: auto; font-size: 13.5px }
+.exp-command { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2) }
+.exp-command > code { flex: 1 1 260px; min-width: 0; padding: 5px 0; font: 13px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.exp-problems { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere }
+.exp-problems ul { display: grid; gap: 4px }
+.exp-offer-head { font-size: 14px; color: var(--text-2) }
+.exp-offers > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 11px 0 }
+.exp-offer-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px }
+.exp-offer-text { display: grid; gap: 4px; padding-left: 29px }
+.exp-offer-text .text-warning { color: var(--warning) }
+
 /* Classify dialog */
-.exp-reference { display: flex; align-items: center; gap: 13px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft) }
-.exp-reference > svg { color: var(--accent-strong) }
+.exp-reference { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft) }
+.exp-reference.is-empty { background: var(--surface-2) }
+.exp-reference-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 13px }
+.exp-reference-top > .grow { flex-basis: 200px }
+.exp-reference > [role='status']:empty { display: none }
+.exp-reference-top > svg { flex: none; color: var(--accent-strong) }
 .exp-reference .hint { color: var(--text-2) }
 .exp-reference .btn { flex: none }
 .exp-url { display: inline-flex; align-items: center; gap: 3px }

@@ -2,3 +2,5 @@ node_modules
 dist
 dev-dist
 *.log
+data/exposure/local/
+data/exposure-request*.json

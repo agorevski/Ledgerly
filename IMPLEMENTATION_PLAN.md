@@ -88,7 +88,8 @@ what they hold.
 - **Scope:** investments only, or all net worth including cash, property and other assets.
 - **Concentration:** largest companies across funds and direct shares, overlap between funds, and user-set limits.
 - **Honesty:** each breakdown states how much of the portfolio is classified. Unclassified value is shown as unknown and is never spread over known categories.
-- **Data:** the app is offline, so breakdowns come from the user or from a small, dated and sourced reference set, always editable.
+- **Data:** breakdowns come from the user or from dated and sourced files, one per symbol, in `data/exposure`. Files for unlisted funds stay in `data/exposure/local`, which Git ignores. The files are built into the app, and the local server also reads them live.
+- **Updating the data:** the app never looks up funds itself. On request it opens the user's own AI tool, which gets only tickers and names and follows `.github/skills/fund-data/SKILL.md`. `npm run check:funds` checks the files.
 - **Required views, each checked against sample data before release:**
   1. Single company, looking inside funds
   2. Fund overlap

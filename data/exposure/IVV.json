@@ -1,0 +1,44 @@
+{
+  "symbol": "IVV",
+  "name": "iShares Core S&P 500 ETF",
+  "asOf": "2026-12-24",
+  "sourceUrl": "https://www.ishares.com/us/products/239726/ishares-core-s-p-500-etf",
+  "fetchedOn": "2026-12-27",
+  "expenseRatio": 0.0003,
+  "weights": {
+    "region": {
+      "us": 0.9985
+    },
+    "country": {
+      "US": 0.9985
+    },
+    "sector": {
+      "information-technology": 0.3518,
+      "financials": 0.1228,
+      "health-care": 0.1026,
+      "consumer-discretionary": 0.0974,
+      "communication-services": 0.096,
+      "industrials": 0.0838,
+      "consumer-staples": 0.0509,
+      "energy": 0.0359,
+      "utilities": 0.0214,
+      "real-estate": 0.0193,
+      "materials": 0.0167
+    },
+    "currency": {
+      "USD": 0.9985
+    }
+  },
+  "companies": {
+    "Apple": 0.0783,
+    "Microsoft": 0.054,
+    "NVIDIA": 0.0533,
+    "Alphabet": 0.0485,
+    "Amazon": 0.0421,
+    "Broadcom": 0.0297,
+    "Meta Platforms": 0.0254,
+    "Tesla": 0.0173,
+    "Berkshire Hathaway": 0.0169,
+    "Eli Lilly": 0.0168
+  }
+}

@@ -1,6 +1,7 @@
 # Instructions for AI agents
 
-Two uses: [install Ledgerly for a user](#install-ledgerly-for-a-user), or [change its code](#change-the-code).
+Three uses: [install Ledgerly for a user](#install-ledgerly-for-a-user), [get published fund data](#get-published-fund-data), or
+[change its code](#change-the-code).
 
 ## Install Ledgerly for a user
 
@@ -142,6 +143,15 @@ Warn them that the free Plaid trial allows 10 connections in total and that remo
 | The page shows an old version | Reload once and accept the update message. Do not clear site data |
 | The ledger looks empty | Check the address and the browser. It is almost always a different address, browser or profile |
 
+## Get published fund data
+
+Follow [.github/skills/fund-data/SKILL.md](.github/skills/fund-data/SKILL.md). In short:
+
+- Listed tickers go in `data/exposure/<SYMBOL>.json`, which is public. Anything else, such as a workplace plan's own code, goes in
+  `data/exposure/local/`, which Git ignores. Never move those files to the shared folder or commit them.
+- Copy figures from the issuer's documents or SEC filings. Never estimate.
+- Run `npm run check:funds` afterwards. The user then presses **Refresh** on the Exposure page.
+
 ## Change the code
 
 - Read section 2 of [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md#2-architecture) for the rules every module follows, and
@@ -149,5 +159,6 @@ Warn them that the free Plaid trial allows 10 connections in total and that remo
 - Money is integer cents. Dates are local `YYYY-MM-DD` strings. All writes go through `commit()` in `src/core/store.ts`.
 - Missing financial data stays unknown. Never invent it.
 - Before you finish, run `npm run typecheck`, `npm test` and `npm run build`. For `server/`, also run `npm test` there.
+  For `data/exposure`, run `npm run check:funds`.
 - Never let two file names in a folder differ only in letter case (`signs.ts`, `Signs.tsx`): macOS and Windows treat them as one.
 - This repository is public. Use synthetic data only, and never commit statements, backups, keys or tokens.

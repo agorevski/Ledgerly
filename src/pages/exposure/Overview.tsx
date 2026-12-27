@@ -1,17 +1,18 @@
-import { ArrowRight, BookOpenCheck, ChevronRight, CircleAlert, Pencil } from 'lucide-react'
-import { useMemo, type CSSProperties } from 'react'
+import { ArrowRight, BookOpenCheck, ChevronRight, CircleAlert, Download, Pencil, TriangleAlert } from 'lucide-react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
-import { put } from '@/core/store'
-import type { ExposureDimension, Holding } from '@/core/types'
+import type { ExposureDimension } from '@/core/types'
 import { findReference } from '@/data/exposure'
+import type { Answer, FileProblem } from '@/data/exposure-live'
 import type { ExposureView } from '@/engine'
-import { Button, Card, MerchantAvatar, Money, Stat, toastUndo } from '@/ui'
-import { save } from '../accounts/actions'
+import { Button, Card, MerchantAvatar, Money, Stat } from '@/ui'
 import { plural } from '../accounts/shared'
-import { answer, breaches, LIMIT_VIEWS, knownSlices, knownText, nameOf, rowsOf, type Breach } from './logic'
+import { answer, breaches, LIMIT_VIEWS, knownSlices, knownText, isSimilar, nameOf, rowsOf, type Breach } from './logic'
 import { fundCosts, fundOverlaps, overlapAnswer, OverlapList } from './funds'
 import { colorsFor, MiniBars, StackedBar, type PageContext, type Part } from './parts'
+import { PublishDialog, RefreshButton, ReviewDialog, useReferences, useRefresh } from './Publish'
+import { andList, currentHoldings } from './published'
 import { internationalText, marketParts } from './regions'
 import { DIMENSIONS, VIEWS } from './views'
 
@@ -52,6 +53,7 @@ export function Overview({ ctx }: { ctx: PageContext }) {
           <Stat label="Over your limits" value={over.length ? plural(over.length, 'warning') : LIMIT_VIEWS.some((v) => knownSlices(report.breakdowns[v]).length) ? 'None' : 'Unknown'} sub={<a className="link" href={ctx.to('concentration')}>Review limits</a>} />
         </Card>
         {over.length > 0 && <BreachList list={over.slice(0, 3)} />}
+        <PublishedCard ctx={ctx} />
         <div className="grid grid-2">
           <Tile ctx={ctx} view="company" title="Largest companies" />
           <OverlapTile ctx={ctx} />
@@ -146,7 +148,7 @@ function CostTile({ ctx }: { ctx: PageContext }) {
         <>
           <p className="exp-say">Your funds cost about <Money value={annual} precision="whole" /> a year, which is {pct(ratio, 2)} of what is in them.{covered < 0.9995 && ` Costs are known for ${knownText(covered)} of their value.`}</p>
           <ul className="exp-costlist list-lined">
-            {top.map((f) => <li key={f.holding.id}><MerchantAvatar name={nameOf(f.holding)} color={f.holding.color} size="sm" /><span className="grow truncate">{nameOf(f.holding)}</span><span className="text-3 num">{pct(f.ratio!, 2)}</span><Money value={Math.round(f.cost)} /></li>)}
+            {top.map((f) => <li key={f.holding.id}><MerchantAvatar name={nameOf(f.holding)} color={f.holding.color} size="sm" /><span className="grow truncate">{nameOf(f.holding)}{isSimilar(f.holding) && <span className="text-warning text-sm"> similar fund</span>}</span><span className="text-3 num">{pct(f.ratio!, 2)}</span><Money value={Math.round(f.cost)} /></li>)}
           </ul>
         </>
       )}
@@ -161,37 +163,63 @@ const missingText = (missing: ExposureDimension[]) => {
   return `Missing ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ` : ''}${names.at(-1)}`
 }
 
+/** Brings in newer fund files. */
+function PublishedCard({ ctx: { data, today } }: { ctx: PageContext }) {
+  const { busy, refresh } = useRefresh(today)
+  const [open, setOpen] = useState<'publish' | { outcome: Answer<FileProblem[]> } | null>(null)
+  const holdings = useMemo(() => currentHoldings(data, today), [data, today])
+  const similar = [...new Set(holdings.filter(isSimilar).map(nameOf))]
+  if (!holdings.length) return null
+  const close = () => setOpen(null)
+  return (
+    <Card className="exp-published">
+      <div className="grow">
+        <h2 className="card-title">Published fund data</h2>
+        <p className="hint">Update all asks an AI tool on this computer for the latest figures. Refresh reads what it saved.</p>
+        {similar.length > 0 && <p className="hint exp-similar"><TriangleAlert size={15} aria-hidden /><span>{andList(similar)} {similar.length === 1 ? 'uses' : 'use'} figures of a similar fund, not {similar.length === 1 ? 'its' : 'their'} own.</span></p>}
+      </div>
+      <div className="row-wrap">
+        <Button size="sm" icon={<Download size={15} aria-hidden />} onClick={() => setOpen('publish')}>Update all</Button>
+        <RefreshButton busy={busy} onClick={() => void refresh().then((outcome) => setOpen({ outcome }))} />
+      </div>
+      {open === 'publish' && <PublishDialog holdings={holdings} onClose={close} />}
+      {open && open !== 'publish' && <ReviewDialog data={data} today={today} outcome={open.outcome} onClose={close} />}
+    </Card>
+  )
+}
+
 /** Holdings that still have unknown parts, and a quick way to fill in the ones we have published data for. */
 function Todo({ ctx, first }: { ctx: PageContext; first?: boolean }) {
   const { data, report } = ctx
+  const [review, setReview] = useState(false)
+  useReferences()
   const list = report.unclassified.flatMap((u) => {
     const holding = data.holdings.find((h) => h.id === u.holdingId)
     return holding ? [{ holding, missing: u.missing, reference: holding.exposure ? undefined : findReference(holding.symbol) }] : []
   })
   const ready = list.filter((x) => x.reference)
-  const fill = () => {
-    save('Classify holdings', ready.map((x) => put('holdings', { ...x.holding, exposure: structuredClone(x.reference!) } satisfies Holding)))
-    toastUndo(`${plural(ready.length, 'holding')} classified from published data`)
-  }
+  const similar = ready.filter((x) => x.reference!.basis === 'similar-fund')
   const oldest = ready.map((x) => x.reference!.asOf).filter((d) => d !== undefined).sort()[0]
   return (
     <Card padded={false} title={first ? 'Start by classifying your holdings' : 'Still to classify'} aside={!first && plural(list.length, 'holding')}>
       <p className="exp-todo-intro text-2">
         {first
-          ? 'Ledgerly works offline, so it does not know what your holdings contain until you say. Until then they show as unknown.'
+          ? 'Ledgerly does not know what your holdings contain until you say. Until then they show as unknown.'
           : 'These holdings have parts that show as unknown.'}
-        {ready.length > 0 && ` Published breakdowns are included for ${ready.length === 1 ? 'one of them' : `${ready.length} of them`}${oldest ? `, the oldest dated ${fmtDate(oldest)}` : ''}.`}
+        {ready.length > 0 && ` Published breakdowns are available for ${ready.length === 1 ? 'one of them' : `${ready.length} of them`}${oldest ? `, the oldest dated ${fmtDate(oldest)}` : ''}.`}
+        {similar.length > 0 && <> <b>For {andList([...new Set(similar.map((x) => nameOf(x.holding)))])}, the figures are those of a similar fund.</b></>}
       </p>
-      {ready.length > 0 && <div className="exp-todo-fill"><Button variant={first ? 'primary' : 'secondary'} size="sm" icon={<BookOpenCheck size={16} aria-hidden />} onClick={fill}>Use published data for {plural(ready.length, 'holding')}</Button></div>}
+      {ready.length > 0 && <div className="exp-todo-fill"><Button variant={first ? 'primary' : 'secondary'} size="sm" icon={<BookOpenCheck size={16} aria-hidden />} onClick={() => setReview(true)}>Review published data for {plural(ready.length, 'holding')}</Button></div>}
       <ul className="exp-todo list-lined">
         {list.map(({ holding: h, missing, reference }) => (
           <li key={h.id} className="list-row">
             <MerchantAvatar name={h.symbol || h.name} color={h.color} />
-            <span className="grow"><span className="strong truncate exp-block">{h.symbol || h.name}</span><span className="hint">{data.accounts.find((a) => a.id === h.accountId)?.name}. {h.exposure ? missingText(missing) : reference ? 'Published breakdown available' : 'Nothing entered yet'}</span></span>
+            <span className="grow"><span className="strong truncate exp-block">{h.symbol || h.name}</span><span className="hint">{data.accounts.find((a) => a.id === h.accountId)?.name}. {h.exposure ? <>{missingText(missing)}{isSimilar(h) && <span className="text-warning">. Uses figures of a similar fund</span>}</> : reference ? reference.basis === 'similar-fund' ? <span className="text-warning">Figures of a similar fund available</span> : 'Published breakdown available' : 'Nothing entered yet'}</span></span>
             <Button size="sm" icon={h.exposure ? <Pencil size={14} aria-hidden /> : <ArrowRight size={14} aria-hidden />} aria-label={`Classify ${h.symbol || h.name}`} onClick={() => ctx.classify(h.id)}>Classify</Button>
           </li>
         ))}
       </ul>
+      {review && <ReviewDialog data={data} today={ctx.today} only={ready.map((x) => x.holding.id)} onClose={() => setReview(false)} />}
     </Card>
   )
 }

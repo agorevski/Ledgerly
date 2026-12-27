@@ -1,0 +1,81 @@
+{
+  "symbol": "IEFA",
+  "name": "iShares Core MSCI EAFE ETF",
+  "asOf": "2026-12-24",
+  "sourceUrl": "https://www.ishares.com/us/products/244049/ishares-core-msci-eafe-etf",
+  "fetchedOn": "2026-12-27",
+  "expenseRatio": 0.0008,
+  "weights": {
+    "region": {
+      "europe-developed": 0.4722,
+      "japan": 0.256,
+      "uk": 0.1444,
+      "pacific-developed": 0.1068,
+      "middle-east-developed": 0.0161,
+      "emerging-emea": 0.0002
+    },
+    "country": {
+      "JP": 0.256,
+      "GB": 0.1444,
+      "CH": 0.0908,
+      "FR": 0.0886,
+      "DE": 0.0805,
+      "AU": 0.0701,
+      "NL": 0.047,
+      "SE": 0.0379,
+      "ES": 0.0351,
+      "IT": 0.0314,
+      "HK": 0.0181,
+      "DK": 0.0176,
+      "SG": 0.0165,
+      "IL": 0.0161,
+      "BE": 0.0129,
+      "FI": 0.0109,
+      "NO": 0.0094,
+      "AT": 0.0041,
+      "IE": 0.0038,
+      "PT": 0.0022,
+      "NZ": 0.0021,
+      "GR": 0.0002
+    },
+    "sector": {
+      "financials": 0.2317,
+      "industrials": 0.196,
+      "health-care": 0.1081,
+      "information-technology": 0.093,
+      "consumer-discretionary": 0.0876,
+      "consumer-staples": 0.069,
+      "materials": 0.064,
+      "communication-services": 0.0412,
+      "energy": 0.0394,
+      "utilities": 0.038,
+      "real-estate": 0.0278
+    },
+    "currency": {
+      "EUR": 0.314,
+      "JPY": 0.256,
+      "GBP": 0.1407,
+      "CHF": 0.0908,
+      "AUD": 0.0701,
+      "SEK": 0.034,
+      "DKK": 0.0176,
+      "HKD": 0.017,
+      "SGD": 0.0148,
+      "ILS": 0.0126,
+      "NOK": 0.0095,
+      "NZD": 0.0021
+    }
+  },
+  "companies": {
+    "ASML": 0.022,
+    "Roche": 0.0145,
+    "Shell": 0.0117,
+    "Novartis": 0.0115,
+    "AstraZeneca": 0.0112,
+    "HSBC": 0.0111,
+    "Nestlé": 0.0108,
+    "Toyota Motor": 0.0086,
+    "Siemens": 0.0085,
+    "Mitsubishi UFJ Financial Group": 0.0084
+  }
+}

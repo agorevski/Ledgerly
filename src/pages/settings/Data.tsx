@@ -4,6 +4,7 @@ import { href, navigate, useToday } from '@/app'
 import { isActive } from '@/app/sync'
 import { diffDays, fmtDate, fromDate, todayISO } from '@/core/dates'
 import { emptyData, snapshot, TABLES, useLedger } from '@/core/store'
+import { forgetPublished } from '@/data/exposure-live'
 import { Button, Card, confirm, Dialog, TextField, toast } from '@/ui'
 import { download } from '../reports/parts'
 import { BackupProblemDialog, failed, saveBackup, type BackupProblem } from './Backup'
@@ -159,6 +160,7 @@ function EraseDialog({ onBackUp, onClose }: { onBackUp: () => void; onClose: () 
     try {
       await useLedger.getState().replaceAll(emptyData())
       await forgetPairing()
+      forgetPublished()
       navigate(href('dashboard'))
       toast('Everything was erased')
     } catch (e) { failed(e) }

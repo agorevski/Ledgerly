@@ -160,6 +160,10 @@ export interface ExposureProfile {
   source: 'user' | 'reference' | 'sample'
   asOf?: ISODate
   sourceUrl?: string
+  /** How reference figures were reached. Absent means they are the fund's own published figures. */
+  basis?: 'calculated' | 'similar-fund'
+  /** One plain sentence about where the figures come from, shown with them. */
+  note?: string
 }
 
 export interface Holding {

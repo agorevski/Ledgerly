@@ -2,7 +2,7 @@ import { pct } from '@/core/money'
 import type { Holding, ISODate, LedgerData } from '@/core/types'
 import { positions, type ExposureReport } from '@/engine'
 import { MerchantAvatar } from '@/ui'
-import { looksLikeFund, nameOf } from './logic'
+import { isSimilar, looksLikeFund, nameOf } from './logic'
 
 export interface FundOverlap { a: Holding; b: Holding; share: number; companies: string[]; same: boolean }
 /** Pairs of funds. A company owned directly and through a fund is shown with the companies instead. */
@@ -32,7 +32,7 @@ export function OverlapList({ list, data }: { list: FundOverlap[]; data: LedgerD
           <span className="exp-pair"><MerchantAvatar name={nameOf(a)} color={a.color} size="sm" /><MerchantAvatar name={nameOf(b)} color={b.color} size="sm" /></span>
           <span className="grow">
             <span className="strong">{same ? `${nameOf(a)} in ${account(a)} and ${account(b)}` : `${nameOf(a)} and ${nameOf(b)}`}</span>
-            <span className="hint">{same ? 'The same fund in two accounts' : `Both hold ${listText(companies)}`}</span>
+            <span className="hint">{same ? 'The same fund in two accounts' : `Both hold ${listText(companies)}`}{!same && (isSimilar(a) || isSimilar(b)) && <span className="text-warning">. {[a, b].filter(isSimilar).map(nameOf).join(' and ')} {isSimilar(a) && isSimilar(b) ? 'use' : 'uses'} figures of a similar fund</span>}</span>
           </span>
           <span className="exp-overlap-end">{!same && <span className="text-3 text-sm">at least </span>}<b className="num">{same ? '100%' : pct(share, 1)}</b></span>
         </li>

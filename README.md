@@ -97,11 +97,13 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 | --- | --- |
 | `npm test` | Run the unit tests |
 | `npm run typecheck` | Check types only |
+| `npm run check:funds` | Check the published fund data |
 
 ## Privacy and backups
 
 - Data is stored in your browser's IndexedDB. There is no online account, no server on the internet and no tracking.
 - If you choose to connect a bank through Plaid, Plaid receives your bank data. See the [security model](docs/security-model.md).
+- If you choose to get published fund data, your AI provider receives fund tickers and names, never balances.
 - Clearing your browser's site data deletes your ledger. Download a backup regularly.
 - The app does not encrypt its data or backups. Use disk encryption, such as BitLocker or FileVault.
 
@@ -112,11 +114,14 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 | `src/core` | Data types, dates, money and the local store |
 | `src/engine` | Financial calculations, with no interface code |
 | `src/data` | Sample data, export and backup |
+| `data/exposure` | Published fund data, one file per symbol |
 | `src/integrations` | File readers, import pipeline, connections and sync |
 | `server` | Optional local service for Plaid |
 | `src/ui`, `src/charts` | Interface components and SVG charts |
 | `src/app` | Navigation, search, notifications and first-run setup |
 | `src/pages` | One folder per section |
+| `tools` | Checker for the fund data |
+| `.github/skills` | Instructions for AI tools that look up fund data |
 
 Built with React, TypeScript, Vite, Dexie and Zustand. Money is stored as whole cents to avoid rounding errors.
 
@@ -125,10 +130,21 @@ Built with React, TypeScript, Vite, Dexie and Zustand. Money is stored as whole 
 Exposure looks through funds to what they hold: companies, fund overlap, region, country, sector, industry,
 currency, company size and style, bond quality and maturity, tax treatment, institution and fund costs.
 
-Ledgerly works offline, so it cannot look up a fund. Enter a breakdown yourself, or copy one from the small
-built-in set of common index funds, taken from issuer documents and labelled with date and source. These
-copies age and are incomplete: none includes industry, company size or style. Anything not classified is
-shown as unknown.
+Enter a breakdown yourself, or use published figures. Ledgerly includes them for common index funds, copied from
+issuer documents and labelled with date and source. For other funds, or newer figures:
+
+1. Install and sign in to GitHub Copilot CLI, Claude Code or OpenCode. Ledgerly must be running from this folder.
+2. On the Exposure page, choose **Get published data** for a fund, or **Update all**. Your AI tool opens in a terminal and
+   looks for the figures in the issuer's documents.
+3. When it has finished, choose **Refresh**.
+
+You can also open the tool in this folder yourself and ask, for example, "Get the fund data for VOO and BND".
+
+The AI provider sees the tickers and names of the funds, never your balances or transactions. Figures for listed funds
+are saved in `data/exposure`. Those for other funds, such as workplace plan funds, go to `data/exposure/local`, which Git ignores.
+
+Published figures age and are often incomplete, and an AI tool can make mistakes, so compare important ones with the
+linked source. Anything not classified is shown as unknown.
 
 ## Import and connect your accounts
 

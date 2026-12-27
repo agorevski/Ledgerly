@@ -53,6 +53,7 @@ const webAddress: Check = (v) => {
 const exposure = shape({
   weights: (v) => shape(DIMENSIONS)(v) ?? (Object.keys(v as Obj).every((k) => Object.hasOwn(DIMENSIONS, k)) ? null : `an object with only ${Object.keys(DIMENSIONS).join(', ')}`),
   companies: optional(weights), expenseRatio: optional(fraction), source: oneOf('user', 'reference', 'sample'), asOf: optional(date), sourceUrl: optional(webAddress),
+  basis: optional(oneOf('calculated', 'similar-fund')), note: optional(str),
 })
 
 const decimal: Check = (v) => (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? null : 'a number written as text, such as "12.5"')

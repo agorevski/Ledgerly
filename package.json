@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:funds": "node tools/check-funds.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",

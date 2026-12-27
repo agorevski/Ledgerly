@@ -1,6 +1,7 @@
 import { pct } from '@/core/money'
 import type { Cents, ExposureDimension, ExposureProfile, Holding, ISODate, LedgerData } from '@/core/types'
 import { EXPOSURE_KEYS } from '@/data/exposure'
+import { SLACK } from '@/data/exposure-format'
 import { NOT_APPLICABLE, type ExposureBreakdown, type ExposureReport, type ExposureSlice, type ExposureView } from '@/engine'
 import { numberText, parseNumber } from '../accounts/logic'
 import { tableCsv, type Column } from '../reports/logic'
@@ -188,11 +189,14 @@ export const breaches = (report: ExposureReport, limits: Limits): Breach[] =>
 
 export interface WeightRow { key: string; text: string }
 export type DimensionId = ExposureDimension | 'companies'
+/** One part of a profile. */
+export type PartId = DimensionId | 'cost'
 export interface Draft {
   weights: Partial<Record<DimensionId, WeightRow[]>>
   expense: string
   asOf?: ISODate
-  sourceUrl?: string
+  /** Which parts came from a similar fund. They stay marked until they are cleared or replaced, whatever else is entered. */
+  similar?: { parts: PartId[]; note?: string }
 }
 
 const percent = (fraction: number, digits = 8) => numberText(Number((fraction * 100).toFixed(digits)))
@@ -201,11 +205,22 @@ export const toDraft = (p?: ExposureProfile): Draft => {
   const weights: Draft['weights'] = {}
   for (const [k, list] of Object.entries(p?.weights ?? {})) weights[k as ExposureDimension] = rows(list)
   if (p?.companies) weights.companies = rows(p.companies)
-  return { weights, expense: p?.expenseRatio === undefined ? '' : percent(p.expenseRatio), asOf: p?.asOf, sourceUrl: p?.sourceUrl }
+  const draft: Draft = { weights, expense: p?.expenseRatio === undefined ? '' : percent(p.expenseRatio), asOf: p?.asOf }
+  // A stored profile does not say which parts were entered since, so all of them may be the similar fund's.
+  if (p?.basis === 'similar-fund') draft.similar = { parts: ([...Object.keys(weights), 'cost'] as PartId[]).filter((id) => isFilled(draft, id)), ...(p.note ? { note: p.note } : {}) }
+  return draft
 }
 
-/** Published figures are rounded, so a list may add up to a hair over 100. */
-const SLACK = 0.05
+/** `replaced` are parts entered anew as a whole, rather than changed in places. A new cost always is. */
+export const editDraft = (draft: Draft, patch: Partial<Draft>, replaced: PartId[] = []): Draft => {
+  const next = { ...draft, ...patch }
+  if (!draft.similar) return next
+  const parts = draft.similar.parts.filter((id) => !replaced.includes(id) && isFilled(next, id) && !(id === 'cost' && next.expense !== draft.expense))
+  return { ...next, similar: parts.length ? { ...draft.similar, parts } : undefined }
+}
+
+/** What a published file may add up to: its figures are rounded. The extra is for the arithmetic. */
+const MOST = 100 * (1 + SLACK) + 1e-6
 export interface Tally {
   /** Percent. */
   known: number
@@ -216,6 +231,7 @@ export interface Tally {
   duplicate: number[]
 }
 const used = (r: WeightRow) => r.text.trim() !== '' || r.key.trim() !== ''
+export const isFilled = (d: Draft, id: PartId) => (id === 'cost' ? d.expense.trim() !== '' : !!d.weights[id]?.some(used))
 export const tally = (rows: WeightRow[] = []): Tally => {
   const seen = new Set<string>()
   const invalid: number[] = []
@@ -231,7 +247,7 @@ export const tally = (rows: WeightRow[] = []): Tally => {
     seen.add(id)
   })
   known = Number(known.toFixed(6))
-  return { known, unknown: Math.max(0, Number((100 - known).toFixed(6))), over: known > 100 + SLACK, invalid, duplicate }
+  return { known, unknown: Math.max(0, Number((100 - known).toFixed(6))), over: known > MOST, invalid, duplicate }
 }
 
 /** The key when one entry covers the whole holding; 'mixed' for anything else that is filled in. */
@@ -247,7 +263,7 @@ export const expenseError = (text: string): string | null => {
   return n === null || n < 0 || n > 20 ? 'Enter a yearly cost between 0 and 20%.' : null
 }
 
-/** Null when nothing has been filled in, so the holding goes back to being unclassified. */
+/** Entered or edited figures, so they carry no published source. Those of a similar fund stay marked. Null when nothing has been filled in, so the holding goes back to being unclassified. */
 export const toProfile = (d: Draft): ExposureProfile | null => {
   const list = (rows: WeightRow[] = []) => {
     const l = rows.map((r) => ({ key: r.key.trim(), weight: Number(((parseNumber(r.text) ?? 0) / 100).toFixed(10)) })).filter((r) => r.key && r.weight > 0).sort((a, b) => b.weight - a.weight)
@@ -262,12 +278,13 @@ export const toProfile = (d: Draft): ExposureProfile | null => {
   const companies = list(d.weights.companies)
   const cost = d.expense.trim() ? parseNumber(d.expense) : null
   if (!Object.keys(weights).length && !companies.length && cost === null) return null
+  const similar = d.similar?.parts.some((id) => (id === 'cost' ? cost !== null : id === 'companies' ? companies.length > 0 : !!weights[id]))
   return {
     weights, source: 'user',
     ...(companies.length ? { companies } : {}),
     ...(cost !== null ? { expenseRatio: Number((cost / 100).toFixed(10)) } : {}),
     ...(d.asOf ? { asOf: d.asOf } : {}),
-    ...(d.sourceUrl ? { sourceUrl: d.sourceUrl } : {}),
+    ...(similar ? { basis: 'similar-fund', ...(d.similar!.note ? { note: d.similar!.note } : {}) } : {}),
   }
 }
 
@@ -282,6 +299,7 @@ export const looksLikeFund = (h: Holding, hasReference: boolean): boolean => {
 }
 
 export const nameOf = (h: Holding) => h.symbol || h.name
+export const isSimilar = (h: Holding) => h.exposure?.basis === 'similar-fund'
 
 /** Other holdings of the same security, such as one fund in two accounts. */
 export const twins = (h: Holding, all: Holding[]): Holding[] =>

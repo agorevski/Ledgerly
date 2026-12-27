@@ -1,0 +1,28 @@
+{
+  "symbol": "MSFT",
+  "name": "Microsoft Corporation",
+  "asOf": "2026-06-30",
+  "sourceUrl": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm",
+  "fetchedOn": "2026-12-27",
+  "note": "One company. Its country is from its annual report. The sector is from BlackRock's holdings list for IWB and the industry from Vanguard's for its US stock fund, both from November to December 2026.",
+  "weights": {
+    "region": {
+      "us": 1
+    },
+    "country": {
+      "US": 1
+    },
+    "sector": {
+      "information-technology": 1
+    },
+    "industry": {
+      "software": 1
+    },
+    "currency": {
+      "USD": 1
+    }
+  },
+  "companies": {
+    "Microsoft": 1
+  }
+}

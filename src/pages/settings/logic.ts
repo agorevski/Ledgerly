@@ -26,8 +26,8 @@ export const privacyText = (state: ReturnType<typeof bankState>, providers: Desc
     text: `The data from that bank came through ${names}, which may still keep what it had. ${own}`,
   }
   return {
-    title: 'Nothing is sent anywhere unless you connect a bank.', link: 'What that would share',
-    text: 'Automatic updates are optional and off. If you turn them on, the provider that fetches them receives your data from the banks you connect.',
+    title: 'Nothing is sent anywhere unless you connect a bank or ask for fund data.', link: 'What that would share',
+    text: 'Automatic updates are optional and off. If you turn them on, the provider that fetches them receives your data from the banks you connect. Getting published fund data shows the AI tool you choose the symbols and names of your holdings, not amounts.',
   }
 }
 

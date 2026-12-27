@@ -7,7 +7,7 @@ import type { Account, AssetClass, Cents, ISODate, LedgerData } from '@/core/typ
 import type { ExposureOptions, ExposureReport, ExposureView } from '@/engine'
 import { AccountIcon, Button, MerchantAvatar, Money } from '@/ui'
 import { CLASSES } from '../investments/parts'
-import { type Limits, type Row, type Source } from './logic'
+import { isSimilar, type Limits, type Row, type Source } from './logic'
 
 export interface PageContext {
   data: LedgerData
@@ -88,6 +88,7 @@ function SourceRow({ source, base, unknown, ctx, action }: { source: Source; bas
           <span className="grow">
             <a className="wl-link truncate exp-block" href={holding ? href('investments', holding.id) : account ? href('accounts', account.id) : undefined}>{source.label}</a>
             {holding && account && <span className="hint truncate exp-block">{account.name}</span>}
+            {holding && isSimilar(holding) && <span className="hint exp-block"><span className="text-warning">Uses figures of a similar fund</span></span>}
           </span>
           {action ? action(source) : unknown && holding && <Button size="sm" icon={<Pencil size={14} aria-hidden />} aria-label={`Classify ${source.label}`} onClick={() => ctx.classify(holding.id)}>Classify</Button>}
         </span>

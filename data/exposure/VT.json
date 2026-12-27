@@ -1,0 +1,42 @@
+{
+  "symbol": "VT",
+  "name": "Vanguard Total World Stock ETF",
+  "asOf": "2026-09-30",
+  "sourceUrl": "https://fund-docs.vanguard.com/F3141.pdf",
+  "fetchedOn": "2026-12-27",
+  "expenseRatio": 0.0006,
+  "weights": {
+    "region": {
+      "us": 0.624,
+      "emerging-asia": 0.086,
+      "japan": 0.06,
+      "europe-developed": 0.053,
+      "uk": 0.031,
+      "canada": 0.03
+    },
+    "country": {
+      "US": 0.624,
+      "JP": 0.06,
+      "TW": 0.035,
+      "GB": 0.031,
+      "CA": 0.03,
+      "CN": 0.026,
+      "KR": 0.025,
+      "CH": 0.018,
+      "FR": 0.018,
+      "DE": 0.017
+    }
+  },
+  "companies": {
+    "NVIDIA": 0.046,
+    "Apple": 0.041,
+    "Microsoft": 0.033,
+    "Alphabet": 0.031,
+    "Amazon": 0.021,
+    "Taiwan Semiconductor Manufacturing": 0.016,
+    "Broadcom": 0.014,
+    "Meta Platforms": 0.014,
+    "Micron Technology": 0.01,
+    "Tesla": 0.009
+  }
+}

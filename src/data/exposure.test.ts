@@ -1,8 +1,7 @@
 import { expect, test } from 'vitest'
 import type { ExposureDimension } from '@/core/types'
 import { exposure } from '@/engine/exposure'
-import { EXPOSURE_KEYS, findReference } from './exposure'
-import { REFERENCE } from './exposure-reference'
+import { builtInReferences, EXPOSURE_KEYS, findReference } from './exposure'
 import { createSampleData } from './sample'
 
 const DAY = '2026-12-27'
@@ -11,7 +10,7 @@ const used = (weights: Partial<Record<ExposureDimension, { key: string; weight: 
   Object.entries(weights).flatMap(([d, rows]) => rows.map((r) => [d as ExposureDimension, r.key] as const))
 
 test('every profile uses listed keys and adds up to no more than 1', () => {
-  for (const p of [...Object.values(REFERENCE), ...sample.holdings.map((h) => h.exposure!)]) {
+  for (const p of [...Object.values(builtInReferences()), ...sample.holdings.map((h) => h.exposure!)]) {
     for (const [d, key] of used(p.weights)) expect(EXPOSURE_KEYS[d].some((k) => k.key === key), `${d} ${key}`).toBe(true)
     for (const rows of [...Object.values(p.weights), p.companies ?? []]) {
       expect(rows.reduce((s, r) => s + r.weight, 0)).toBeLessThan(1.001)
@@ -21,7 +20,8 @@ test('every profile uses listed keys and adds up to no more than 1', () => {
 })
 
 test('reference profiles are dated and sourced, and callers get their own copy', () => {
-  for (const p of Object.values(REFERENCE)) expect(p).toMatchObject({ source: 'reference', asOf: expect.stringMatching(/^2026-/), sourceUrl: expect.stringMatching(/^https:/) })
+  expect(Object.keys(builtInReferences())).toContain('VTI')
+  for (const p of Object.values(builtInReferences())) expect(p).toMatchObject({ source: 'reference', asOf: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), sourceUrl: expect.stringMatching(/^https:/) })
   const vti = findReference(' vti ')!
   vti.companies!.length = 0
   expect(findReference('VTI')!.companies).not.toHaveLength(0)

@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
+import { exposureServer } from './tools/exposure-server.ts'
 
 const pkg = (name: string) => fileURLToPath(new URL(`./node_modules/${name}`, import.meta.url))
 const version = (name: string) => (JSON.parse(readFileSync(join(pkg(name), 'package.json'), 'utf8')) as { version: string }).version
@@ -99,6 +100,7 @@ export default defineConfig({
   plugins: [
     react(),
     documentToolsPlugin(),
+    exposureServer(),
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
@@ -134,5 +136,5 @@ export default defineConfig({
     // Last, so that it sees everything the others put into the page.
     contentSecurityPolicy(),
   ],
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  test: { environment: 'node', include: ['src/**/*.test.ts', 'tools/**/*.test.ts'] },
 })

@@ -4,7 +4,7 @@ import { href } from '@/app'
 import { pct } from '@/core/money'
 import { Button, Card, EmptyState, MerchantAvatar, Money, ProgressBar, TextField } from '@/ui'
 import { numberText, parseNumber } from '../accounts/logic'
-import { breaches, DEFAULT_LIMITS, knownText, knownSlices, LIMIT_VIEWS, nameOf, ownershipText, rowsOf, type LimitView } from './logic'
+import { breaches, DEFAULT_LIMITS, knownText, knownSlices, LIMIT_VIEWS, isSimilar, nameOf, ownershipText, rowsOf, type LimitView } from './logic'
 import { fundCosts, fundOverlaps, overlapAnswer, OverlapList } from './funds'
 import { sentence } from './Breakdown'
 import { BreachList } from './Overview'
@@ -151,7 +151,7 @@ function Costs({ ctx }: { ctx: PageContext }) {
               <tbody>
                 {funds.map((f) => (
                   <tr key={f.holding.id}>
-                    <td><span className="row"><MerchantAvatar name={nameOf(f.holding)} color={f.holding.color} size="sm" /><a className="wl-link truncate" href={href('investments', f.holding.id)}>{nameOf(f.holding)}</a></span></td>
+                    <td><span className="row"><MerchantAvatar name={nameOf(f.holding)} color={f.holding.color} size="sm" /><a className="wl-link truncate" href={href('investments', f.holding.id)}>{nameOf(f.holding)}</a>{isSimilar(f.holding) && <span className="text-warning text-sm">Similar fund</span>}</span></td>
                     <td className="t-right">{f.ratio === undefined ? <span className="text-3">Unknown</span> : pct(f.ratio, 2)}</td>
                     <td className="t-right">{f.ratio === undefined ? <Button size="sm" icon={<Pencil size={14} aria-hidden />} aria-label={`Add the cost of ${nameOf(f.holding)}`} onClick={() => ctx.classify(f.holding.id)}>Add</Button> : <Money value={Math.round(f.cost)} />}</td>
                   </tr>

@@ -1,0 +1,147 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { FundFile } from './exposure-format'
+
+const DAY = '2026-12-27'
+const fund = (symbol: string, over: Partial<FundFile> = {}): FundFile =>
+  ({ symbol, name: `${symbol} Fund`, asOf: '2026-11-30', fetchedOn: '2026-12-20', sourceUrl: 'https://example.com/f', weights: { region: { us: 1 } }, ...over })
+
+const store = new Map<string, string>()
+const reply = (body: unknown, status = 200) => vi.fn(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }))
+/** A new visit: the modules start again, what the browser stored stays. */
+const visit = async () => {
+  vi.resetModules()
+  return { ...(await import('./exposure')), ...(await import('./exposure-live')) }
+}
+
+beforeEach(() => {
+  store.clear()
+  vi.unstubAllGlobals()
+  vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } })
+})
+
+test('a live read wins over a newer built-in copy, and comes back on the next visit without the server', async () => {
+  const a = await visit()
+  const heard = vi.fn()
+  a.subscribeReferences(heard)
+  vi.stubGlobal('fetch', reply({ files: [fund('ZZZQ'), fund('VTI', { asOf: '2020-01-31' })], problems: [] }))
+  expect(await a.refreshReferences(DAY)).toEqual({ ok: true, value: [] })
+  expect(heard).toHaveBeenCalledTimes(1)
+  expect(a.findReference('zzzq')?.asOf).toBe('2026-11-30')
+  expect(a.findReference('VTI')?.asOf).toBe('2020-01-31')
+  await a.refreshReferences(DAY)
+  expect(heard).toHaveBeenCalledTimes(1)
+
+  const b = await visit()
+  b.restoreReferences(DAY)
+  expect(b.findReference('ZZZQ')).toBeDefined()
+  expect(b.findReference('VTI')).toEqual(b.builtInReferences().VTI)
+})
+
+test('a damaged file is named and its last good copy stays, while a removed file goes', async () => {
+  const a = await visit()
+  vi.stubGlobal('fetch', reply({ files: [fund('AAAQ'), fund('BBBQ'), fund('CCCQ')], problems: [] }))
+  await a.refreshReferences(DAY)
+  vi.stubGlobal('fetch', reply({ files: [fund('AAAQ', { weights: { region: { us: 2 } } })], problems: [{ file: 'local/BBBQ.json', problems: ['needs a name'] }] }))
+  const answer = await a.refreshReferences(DAY)
+  expect(answer.ok && answer.value.map((p) => p.file)).toEqual(['local/BBBQ.json', 'AAAQ.json'])
+  expect(a.findReference('AAAQ')?.weights.region).toEqual([{ key: 'us', weight: 1 }])
+  expect(a.findReference('BBBQ')).toBeDefined()
+  expect(a.findReference('CCCQ')).toBeUndefined()
+})
+
+test('a static host, no network and blocked storage all leave the built-in data in place', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') } })
+  const a = await visit()
+  for (const send of [reply('<!doctype html>'), reply('<h1>Not found</h1>', 404), reply({ other: 1 }), vi.fn(async () => { throw new TypeError('failed') })]) {
+    vi.stubGlobal('fetch', send)
+    expect(await a.refreshReferences(DAY)).toEqual({ ok: false, offline: true })
+  }
+  expect(a.findReference('VTI')).toEqual(a.builtInReferences().VTI)
+  vi.stubGlobal('fetch', reply({ files: [fund('ZZZQ')], problems: [] }))
+  expect((await a.refreshReferences(DAY)).ok).toBe(true)
+  expect(a.findReference('ZZZQ')).toBeDefined()
+})
+
+test('an answer that arrives late does not undo a newer one', async () => {
+  const a = await visit()
+  let release = (_: Response) => {}
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve })))
+  const slow = a.refreshReferences(DAY)
+  vi.stubGlobal('fetch', reply({ files: [fund('ZZZQ')], problems: [] }))
+  await a.refreshReferences(DAY)
+  release(new Response(JSON.stringify({ files: [], problems: [] })))
+  await slow
+  expect(a.findReference('ZZZQ')).toBeDefined()
+})
+
+test('a launch sends symbols and names only, and passes on what the server says is wrong', async () => {
+  const a = await visit()
+  const send = vi.fn(async (_path: string, _init: RequestInit) => new Response(JSON.stringify({ error: 'Unknown tool' }), { status: 400 }))
+  vi.stubGlobal('fetch', send)
+  expect(await a.launch('claude', [{ symbol: 'VTI', name: 'Total', value: 5 } as never])).toEqual({ ok: false, offline: false, message: 'Unknown tool' })
+  expect(JSON.parse(send.mock.calls[0][1].body as string)).toEqual({ cli: 'claude', symbols: [{ symbol: 'VTI', name: 'Total' }] })
+})
+
+test('erasing leaves no fund symbols behind', async () => {
+  const a = await visit()
+  vi.stubGlobal('fetch', reply({ files: [fund('MY.PLAN.FUND')], problems: [] }))
+  await a.refreshReferences(DAY)
+  a.rememberCli('claude')
+  a.forgetPublished()
+  expect(a.findReference('MY.PLAN.FUND')).toBeUndefined()
+  expect(store.size).toBe(0)
+})
+
+test('a damaged private file never lets a built-in fund of the same code take its place', async () => {
+  const problems = [{ file: 'local/VTI.json', problems: ['is not valid JSON'] }, { file: 'BND.json', problems: ['is not valid JSON'] }]
+  const a = await visit()
+  // The shared VTI file was in use before, which says nothing about the private one.
+  vi.stubGlobal('fetch', reply({ files: [a.builtInFiles().VTI], problems: [] }))
+  await a.refreshReferences(DAY)
+  vi.stubGlobal('fetch', reply({ files: [], problems }))
+  await a.refreshReferences(DAY)
+  expect(a.findReference('VTI')).toBeUndefined()
+  expect(a.findReference('BND')).toEqual(a.builtInReferences().BND)
+
+  const b = await visit()
+  b.restoreReferences(DAY)
+  expect(b.findReference('VTI')).toBeUndefined()
+  vi.stubGlobal('fetch', reply({ files: [fund('VTI', { asOf: '2020-01-31' })], problems: [] }))
+  await b.refreshReferences(DAY)
+  vi.stubGlobal('fetch', reply({ files: [], problems }))
+  await b.refreshReferences(DAY)
+  expect(b.findReference('VTI')?.asOf).toBe('2020-01-31')
+
+  const c = await visit()
+  c.restoreReferences(DAY)
+  expect(c.findReference('VTI')?.asOf).toBe('2020-01-31')
+})
+
+test('an unreadable private folder leaves the last good copies in place', async () => {
+  const a = await visit()
+  vi.stubGlobal('fetch', reply({ files: [fund('PLAN-1')], problems: [] }))
+  await a.refreshReferences(DAY)
+  vi.stubGlobal('fetch', reply({ files: [], problems: [{ file: 'local/', problems: ['is not a folder that can be read'] }] }))
+  await a.refreshReferences(DAY)
+  expect(a.findReference('PLAN-1')).toBeDefined()
+})
+
+test('a launch that takes too long is not reported as a stopped server, and may take a minute', async () => {
+  const a = await visit()
+  const limit = vi.spyOn(AbortSignal, 'timeout')
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('timed out', 'TimeoutError') }))
+  expect(await a.launch('claude', [])).toMatchObject({ ok: false, offline: false, timedOut: true })
+  expect(limit.mock.calls[0][0]).toBeGreaterThan(60_000)
+  limit.mockRestore()
+})
+
+test('splits a list the server would refuse, without losing a fund', async () => {
+  const { launchGroups } = await visit()
+  const list = (n: number, name = 'Fund') => Array.from({ length: n }, (_, i) => ({ symbol: `F${String(n - i).padStart(4, '0')}`, name }))
+  expect(launchGroups([])).toEqual([])
+  expect(launchGroups(list(200))).toEqual([list(200)])
+  const groups = launchGroups(list(450))
+  expect(groups.map((g) => g.length)).toEqual([200, 200, 50])
+  expect(groups.flat().map((s) => s.symbol)).toEqual(list(450).map((s) => s.symbol).sort())
+  for (const g of launchGroups(list(200, '\u57fa\u91d1'.repeat(200)))) expect(new TextEncoder().encode(JSON.stringify({ cli: 'opencode', symbols: g })).length).toBeLessThan(64 * 1024)
+})

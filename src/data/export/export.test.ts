@@ -61,6 +61,8 @@ describe('backup', () => {
     expect(withProfile((e) => { e.weights.region = [{ key: 'us', weight: 0.7 }, { key: 'japan', weight: 0.3002 }] })).toEqual([])
     expect(withProfile((e) => { e.weights.toString = [] })[0]).toContain('"weights"')
     expect(withProfile((e) => { e.sourceUrl = 'javascript:alert(1)' })[0]).toContain('a web address')
+    expect(withProfile((e) => { e.basis = 'guess' })[0]).toContain('one of calculated, similar-fund')
+    expect(withProfile((e) => { e.note = { a: 1 } })[0]).toContain('text')
     expect(errorsAfter((f) => { (f.data.accounts[5] as { taxTreatment: string }).taxTreatment = 'none' })[0]).toContain('"taxTreatment"')
   })
 
