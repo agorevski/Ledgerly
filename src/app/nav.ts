@@ -1,5 +1,5 @@
 import {
-  Archive, CalendarDays, ChartLine, ChartNoAxesColumn, ChartPie, FlaskConical, LayoutDashboard, PiggyBank, ReceiptText,
+  Archive, CalendarDays, FileUp, ChartLine, ChartNoAxesColumn, ChartPie, FlaskConical, LayoutDashboard, PiggyBank, ReceiptText,
   Repeat, Scale, Settings2, Target, TrendingDown, TrendingUp, type LucideIcon,
 } from 'lucide-react'
 import type { RouteId } from './router'
@@ -19,6 +19,7 @@ export const PAGES: Record<RouteId, { title: string; icon: LucideIcon; keywords?
   exposure: { title: 'Exposure', icon: ChartPie, keywords: 'portfolio allocation sector industry country currency concentration diversification' },
   'cash-flow': { title: 'Cash flow', icon: ChartLine, keywords: 'forecast' },
   'what-if': { title: 'What-if simulator', icon: FlaskConical, keywords: 'scenario plan' },
+  import: { title: 'Import', icon: FileUp, keywords: 'csv ofx qfx qif excel xlsx pdf json statement bank file history undo' },
   settings: { title: 'Settings', icon: Settings2, keywords: 'preferences backup categories' },
 }
 

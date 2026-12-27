@@ -1,4 +1,4 @@
-import { Contrast, CornerDownLeft, Download, Eye, Plus, Redo2, Search, Undo2 } from 'lucide-react'
+import { Contrast, CornerDownLeft, Download, Eye, History, Plus, Redo2, Search, Undo2 } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { fmtDate } from '@/core/dates'
 import { parseMoney } from '@/core/money'
@@ -30,12 +30,13 @@ function useItems(query: string): Item[] {
     const glyph = (node: ReactNode) => <span className="palette-glyph">{node}</span>
     return [
       { id: 'add', group: 'Actions', label: 'Add transaction', icon: glyph(<Plus size={17} />), right: <kbd>N</kbd>, keywords: 'new expense income transfer', run: () => openTransaction() },
-      { id: 'import', group: 'Actions', label: 'Import transactions', icon: glyph(<Download size={17} />), keywords: 'csv ofx qfx qif bank file', run: openImport },
+      { id: 'import', group: 'Actions', label: 'Import files', icon: glyph(<Download size={17} />), keywords: PAGES.import.keywords, run: openImport },
+      { id: 'import-history', group: 'Actions', label: 'Import history', icon: glyph(<History size={17} />), keywords: 'undo rollback files review', run: () => navigate(href('import', ['history'])) },
       { id: 'privacy', group: 'Actions', label: privacy ? 'Show amounts' : 'Hide amounts', icon: glyph(<Eye size={17} />), keywords: 'privacy', run: () => saveSettings({ privacy: !privacy }) },
       { id: 'theme', group: 'Actions', label: `Use ${theme === 'dark' ? 'light' : 'dark'} theme`, icon: glyph(<Contrast size={17} />), keywords: 'appearance mode', run: () => saveSettings({ theme: theme === 'dark' ? 'light' : 'dark' }) },
       { id: 'undo', group: 'Actions', label: 'Undo', icon: glyph(<Undo2 size={17} />), run: runUndo },
       { id: 'redo', group: 'Actions', label: 'Redo', icon: glyph(<Redo2 size={17} />), run: runRedo },
-      ...ROUTES.map((r): Item => {
+      ...ROUTES.filter((r) => r !== 'import').map((r): Item => {
         const { title, icon: Glyph, keywords } = PAGES[r]
         return { id: `page-${r}`, group: 'Pages', label: title, icon: glyph(<Glyph size={17} strokeWidth={1.75} />), keywords, run: () => navigate(href(r)) }
       }),

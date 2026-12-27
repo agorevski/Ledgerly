@@ -4,10 +4,11 @@ import { AMBIGUOUS_DATES, detectDateOrder, parseDate, tidy } from '@/data/import
 import type { DateOrder } from '@/data/import/shared'
 import type { SourceAccountInfo, SourceActivity, SourceSecurity } from '../core/types'
 import { emptyFileBatch, settlePrice } from './apply'
-import { checkRows } from './errors'
+import { checkCells, checkRows } from './errors'
 import type { Limits } from './errors'
 import { abs, detectDecimalMark, Exact, isZero, parseNumber, toCents } from './numbers'
 import { securityKind } from './securities'
+import { countLines } from './text'
 import type { FileBatch } from './types'
 
 export const isQif = (head: string) => /^\uFEFF?\s*!(type|account|option|clear)\b/i.test(head)
@@ -37,6 +38,7 @@ const readPrice = (s: string, decimal: '.' | ','): Decimal | null => {
 }
 
 export const readQif = (text: string, file: string, limits: Limits, options: { dateOrder?: DateOrder; fallbackDateOrder?: 'mdy' | 'dmy' } = {}): FileBatch => {
+  checkCells(countLines(text), limits.cells)
   const batch = emptyFileBatch()
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
   const cash: Entry[] = []

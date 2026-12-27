@@ -1,7 +1,9 @@
+import { createHash, webcrypto } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
 import type { Connection } from '@/core/types'
 import { PlaidProvider } from '@/integrations/providers/plaid/provider'
 import type { KeyValue } from '@/integrations/providers/plaid/client'
+import type { KeyStore, ServiceKey } from '@/integrations/providers/plaid/keys'
 import { ServiceError } from '../src/errors.ts'
 import { createLocalServer } from '../src/http.ts'
 import type { Vault } from '../src/vault.ts'
@@ -28,6 +30,12 @@ export const memoryStorage = (): KeyValue => {
   const m = new Map<string, string>()
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: (k) => void m.delete(k) }
 }
+
+export const memoryKeys = (): KeyStore & { value?: ServiceKey } => ({
+  get() { return Promise.resolve(this.value) },
+  async set(v) { this.value = v },
+  async clear() { this.value = undefined },
+})
 
 export interface Raw { status: number; headers: Record<string, string | string[] | undefined>; text: string; json: any }
 
@@ -86,11 +94,12 @@ export const start = async (clock?: { now: number }) => {
   type Page = Awaited<ReturnType<typeof openPage>>
 
   const storage = memoryStorage()
+  const keyStore = memoryKeys()
   /** What the person does in the window the provider opens. */
   let act: (page: Page) => Promise<unknown> = async () => undefined
   let visit: Promise<unknown> = Promise.resolve()
   const provider = new PlaidProvider({
-    storage, fetch: appFetch, pollMs: 5, now: () => new Date('2026-12-27T17:00:00Z'),
+    storage, keys: keyStore, origin: APP, fetch: appFetch, pollMs: 5, now: () => new Date('2026-12-27T17:00:00Z'),
     openWindow: () => ({ go: (url) => void (visit = openPage(url).then((p) => act(p))), close: () => undefined }),
   })
   provider.setServiceUrl(base)
@@ -121,13 +130,26 @@ export const start = async (clock?: { now: number }) => {
     await setup()
     return (await link(kind)).connection
   }
-  const bearer = () => JSON.parse(storage.getItem('ledgerly.plaid-service') ?? '{}').token as string
-  const api = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
-    send(port, method, path, { host: `127.0.0.1:${port}`, origin: APP, authorization: `Bearer ${bearer()}`, ...(body !== undefined && { 'content-type': 'application/json' }), ...headers },
+  const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+    send(port, method, path, { host: `127.0.0.1:${port}`, origin: APP, ...(body !== undefined && { 'content-type': 'application/json' }), ...headers },
       body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body))
+  /** The header a paired app would send with one request. `as` changes what is signed. */
+  const authorize = async (method: string, path: string, body?: unknown, as: { host?: string; origin?: string } = {}) => {
+    const { id, key } = keyStore.value!
+    const { nonce, time } = (await call('POST', '/v1/challenge', { id, nonce: 'n'.repeat(43) })).json
+    const text = body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body)
+    const parts = ['ledgerly-request', as.host ?? `127.0.0.1:${port}`, as.origin ?? APP, id, nonce, time, method, path, createHash('sha256').update(text).digest('base64url')]
+    const signature = Buffer.from(await webcrypto.subtle.sign('HMAC', key, Buffer.from(JSON.stringify(parts)))).toString('base64url')
+    return `Ledgerly ${id}.${nonce}.${time}.${signature}`
+  }
+  const api = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
+    call(method, path, body, { authorization: await authorize(method, path, body), ...headers })
+  /** Opens a page with a fresh ticket, as the app does. */
+  const visitPage = async (page: 'setup' | 'link') =>
+    openPage(`${base}/${page}?ticket=${(await api('POST', page === 'setup' ? '/v1/setup-session' : '/v1/link-sessions', {})).json.ticket}`)
 
   return {
-    plaid, server, port, base, provider, storage, logs, codes, said, vault: store, openPage, inWindow, setup, link, pair, ready, api, bearer,
+    plaid, server, port, base, provider, storage, logs, codes, said, vault: store, openPage, inWindow, setup, link, pair, ready, call, authorize, api, visitPage, keyStore,
     close: async () => {
       await server.close()
       await plaid.close()

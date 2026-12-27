@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ArrowLeft, CircleCheck, Ellipsis, Pencil, Plus, Scale, Trash2, TrendingUp } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, CircleCheck, Ellipsis, GitMerge, Pencil, Plus, Scale, Trash2, TrendingUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { HeaderControls, href, navigate, RangePicker, usePageTitle, useRange, useToday } from '@/app'
 import { LineChart } from '@/charts'
@@ -10,12 +10,16 @@ import { AccountIcon, Badge, Button, Card, IconButton, Menu, Money, ProgressBar,
 import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
 import { baseDate, stepFor } from './logic'
+import { MergeDialog } from './Merge'
 import { Register } from './Register'
 import { RetirementSection, StatedBalances } from './Retirement'
 import { Change, KIND_LABEL } from './shared'
+import { Sources } from './Sources'
+import { SourceBadge } from '../integrations/SourceBadge'
+import { accountOrigins } from '../integrations/sources'
 import { AdjustDialog, ValuationDialog } from './ValueDialogs'
 
-type Open = 'edit' | 'delete' | 'adjust' | 'value' | { date: string; value: number } | null
+type Open = 'edit' | 'delete' | 'merge' | 'adjust' | 'value' | { date: string; value: number } | null
 
 export const utilization = (a: Account, balance: number) => (a.creditLimit ? Math.max(0, -balance) / a.creditLimit : null)
 export const usedTone = (used: number) => (used > 0.7 ? 'negative' : used > 0.3 ? 'warning' : 'positive')
@@ -36,6 +40,7 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
     return accountSeries(data, account.id, from, end, stepFor(from, end)).map((p) => ({ date: p.date, value: debt && p.value ? -p.value : p.value }))
   }, [data, account.id, range.start, end, debt])
   const holdings = useMemo(() => (account.kind === 'investment' ? portfolio(data, today, account.id) : null), [data, account, today])
+  const origin = useMemo(() => accountOrigins(data).get(account.id), [data, account.id])
   const first = series[0]?.value ?? 0
   const latest = series.at(-1)?.value ?? 0
   const used = utilization(account, balance)
@@ -50,7 +55,8 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
         <AccountIcon account={account} size="lg" />
         <div className="grow">
           <h2 className="page-title truncate">{account.name}</h2>
-          <p className="text-3 truncate">{[KIND_LABEL[account.kind], account.institution].filter(Boolean).join(' · ')} {account.archived && <Badge>Archived</Badge>}</p>
+          <p className="text-3 truncate">{[KIND_LABEL[account.kind], account.institution].filter(Boolean).join(' · ')}</p>
+          <div className="acc-badges"><SourceBadge value={origin} />{account.archived && <Badge>Archived</Badge>}</div>
         </div>
         <div className="acc-head-actions">
           {asset
@@ -62,6 +68,7 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
             items={[
               { label: 'Edit account', icon: <Pencil size={16} />, onSelect: () => setOpen('edit') },
               !asset && { label: 'Adjust balance', icon: <Scale size={16} />, onSelect: () => setOpen('adjust') },
+              !asset && { label: 'Merge with another account…', icon: <GitMerge size={16} />, onSelect: () => setOpen('merge') },
               account.archived
                 ? { label: 'Restore account', icon: <ArchiveRestore size={16} />, onSelect: () => restoreAccount(account) }
                 : { label: 'Archive account', icon: <Archive size={16} />, onSelect: () => void archiveAccount(account, today) },
@@ -119,6 +126,7 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
           </div>
         </div>
         {isRetirement(data, account) ? <RetirementSection account={account} data={data} /> : <StatedBalances account={account} data={data} />}
+        {!asset && <Sources account={account} data={data} onMerge={() => setOpen('merge')} />}
         {asset && (
           <Card padded={false} title="Value history" aside={<Button size="sm" icon={<Plus size={16} />} onClick={() => setOpen('value')}>Update value</Button>}>
             <div className="table-wrap">
@@ -151,6 +159,7 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
 
       {open === 'edit' && <AccountDialog account={account} onClose={() => setOpen(null)} />}
       {open === 'adjust' && <AdjustDialog account={account} onClose={() => setOpen(null)} />}
+      {open === 'merge' && <MergeDialog account={account} onClose={() => setOpen(null)} />}
       {open === 'delete' && <DeleteAccountDialog account={account} onClose={() => setOpen(null)} onDeleted={() => navigate(href('accounts'), { replace: true })} />}
       {(open === 'value' || (open && typeof open === 'object')) && <ValuationDialog account={account} original={typeof open === 'object' ? open : undefined} onClose={() => setOpen(null)} />}
     </div>

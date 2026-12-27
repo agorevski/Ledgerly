@@ -27,7 +27,19 @@
 .acc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin-bottom: 20px }
 .acc-head > .grow { min-width: 180px }
 .acc-head-actions { display: flex; gap: 10px }
-.acc-head .badge { height: 21px; margin-left: 4px }
+.acc-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px }
+.acc-badges .badge, .acc-row-name .badge { height: 21px; padding: 0 8px; font-size: 12px }
+.acc-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; min-width: 0 }
+.acc-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 11px 0 }
+.acc-source > .grow { flex-basis: 200px }
+.acc-conflict { display: grid; gap: 10px; margin-bottom: 14px; padding: 13px 16px; border-radius: var(--r-md); background: var(--warning-soft) }
+.acc-conflict ul { display: grid; gap: 6px }
+.acc-conflict li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px }
+.acc-pairs { display: grid; gap: 2px; max-height: 240px; overflow-y: auto; margin-top: 6px }
+.acc-pairs .checkbox { display: flex; padding: 6px 0 }
+.acc-pairs .checkbox > span { flex: 1; min-width: 0 }
+.acc-causes { display: grid; gap: 9px }
+.acc-causes > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding-left: 14px; border-left: 3px solid var(--border-strong) }
 .acc-limit { display: grid; gap: 8px; margin-bottom: 18px }
 .acc-notes { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); white-space: pre-wrap }
 .acc-cell-action { width: 60px }
@@ -51,12 +63,6 @@
 @media (max-width: 760px) { .acc-search { flex: 1 1 130px; width: auto } .acc-register-bar .grow { display: none } .acc-totals { order: 5; flex-basis: 100% } .acc-register-bar { padding: 14px 16px } .acc-register-bar .card-title { flex-basis: 100% } }
 
 /* Dialogs */
-.acc-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0 }
-.acc-choice label { display: flex; gap: 11px; padding: 11px 14px; border: 1px solid var(--border-strong); border-radius: var(--r-md); cursor: pointer }
-.acc-choice label:has(:checked) { border-color: var(--accent); background: var(--accent-soft) }
-.acc-choice label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
-.acc-choice input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); outline: none }
-.acc-choice b { font-weight: 550 }
 .acc-effects { display: grid; gap: 7px; padding-left: 18px; list-style: disc; color: var(--text-2) }
 .acc-effects > li::marker { color: var(--text-3) }
 .acc-diff { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 11px 14px; border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2) }
@@ -95,3 +101,7 @@
 .ret-facts dd { margin: 0; overflow-wrap: anywhere }
 .ret-facts dd > .hint { display: block }
 .ret-gap { margin-top: 16px }
+.acc-lead-in { margin: 16px 0 8px }
+.acc-lead > .acc-lead-in { margin-top: 0 }
+.acc-known { margin-top: var(--gap) }
+.acc-why { white-space: nowrap }

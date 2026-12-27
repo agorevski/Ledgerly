@@ -1,9 +1,9 @@
 import { ArrowLeft, ArchiveRestore, ChevronRight, LoaderCircle, Lock, NotebookPen, Sparkles } from 'lucide-react'
-import { useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { todayISO } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { LedgerData } from '@/core/types'
-import { readBackup, RestoreDialog, type Restore } from '@/pages/settings/Restore'
+import type { Restore } from '@/pages/settings/Restore'
 import { Button, Select, TextField, toast } from '@/ui'
 import { Logo } from './Logo'
 import { requestPersistence } from './pwa'
@@ -17,6 +17,9 @@ const BY_REGION: Record<string, string> = {
   DE: 'EUR', FR: 'EUR', ES: 'EUR', IT: 'EUR', NL: 'EUR', BE: 'EUR', AT: 'EUR', IE: 'EUR', PT: 'EUR', FI: 'EUR', GR: 'EUR', SK: 'EUR', SI: 'EUR', EE: 'EUR', LV: 'EUR', LT: 'EUR', LU: 'EUR', HR: 'EUR',
 }
 const locale = navigator.language || 'en-US'
+
+const loadRestore = () => import('@/pages/settings/Restore')
+const RestoreDialog = lazy(async () => ({ default: (await loadRestore()).RestoreDialog }))
 
 export function Onboarding() {
   const [step, setStep] = useState<'choose' | 'fresh'>('choose')
@@ -48,7 +51,7 @@ export function Onboarding() {
     setBusy('restore')
     setError(null)
     try {
-      setRestore(await readBackup(chosen))
+      setRestore(await (await loadRestore()).readBackup(chosen))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -81,8 +84,8 @@ export function Onboarding() {
           />
         )}
         {error && <div role="alert" className="onboarding-error">{error}</div>}
-        {restore && <RestoreDialog restore={restore} onClose={() => setRestore(null)} />}
-        <p className="onboarding-foot"><Lock size={15} aria-hidden />Everything stays in this browser. No account, no server.</p>
+        {restore && <Suspense><RestoreDialog restore={restore} onClose={() => setRestore(null)} /></Suspense>}
+        <p className="onboarding-foot"><Lock size={15} aria-hidden />What you enter or import stays in this browser. Connecting a bank is optional.</p>
       </div>
     </main>
   )

@@ -1,7 +1,8 @@
-import { DatabaseBackup, Info, Keyboard, SlidersHorizontal, Tags, TriangleAlert, WandSparkles } from 'lucide-react'
-import { useEffect } from 'react'
+import { DatabaseBackup, Info, Keyboard, Plug, SlidersHorizontal, Tags, TriangleAlert, WandSparkles } from 'lucide-react'
+import { lazy, Suspense, useEffect } from 'react'
 import { href, useRoute } from '@/app'
 import { keys } from '@/app/shortcuts'
+import { isActive } from '@/app/sync'
 import { useLedger } from '@/core/store'
 import { Card, Kbd } from '@/ui'
 import { version } from '../../../package.json'
@@ -9,8 +10,13 @@ import { SubNav } from '../reports/SubNav'
 import { Categories } from './Categories'
 import { DataSettings, useBackupAge } from './Data'
 import { General } from './General'
+import { bankState, privacyText } from './logic'
+import { useProvidersOf } from './providers'
 import { Rules } from './Rules'
 import './settings.css'
+
+/** Loaded only when opened. */
+const Integrations = lazy(() => import('../integrations/Integrations'))
 
 const SHORTCUTS: { title: string; items: [string[], string][] }[] = [
   { title: 'Anywhere', items: [
@@ -43,18 +49,22 @@ function Shortcuts() {
 }
 
 function About() {
+  const connections = useLedger((s) => s.connections)
+  const state = bankState(connections)
+  const bank = privacyText(state, useProvidersOf(state === 'connected' ? connections.filter(isActive) : connections))
   return (
     <>
       <Card title="Your data and privacy">
         <ul className="st-points">
-          <li><b>It stays on this device.</b> Everything you enter is stored in this browser. There is no account, no server and no tracking.</li>
+          <li><b>Your ledger is stored on this device.</b> Everything in it is kept in this browser. Ledgerly has no online account, runs no server on the internet and does not track you.</li>
+          <li><b>{bank.title}</b> {bank.text} <a className="link" href={href('settings', ['integrations'])}>{bank.link}</a></li>
           <li><b>It is not encrypted by Ledgerly.</b> Anyone who can use this browser profile can read it. Lock your device, and turn on disk encryption if you can.</li>
           <li><b>Clearing browser data deletes it.</b> Without a backup it cannot be recovered. <a className="link" href={href('settings', ['data'])}>Download a backup</a> regularly.</li>
           <li><b>Other browsers and devices do not see it.</b> To move, download a backup here and restore it there.</li>
         </ul>
       </Card>
       <Card title="About Ledgerly">
-        <p className="text-2">Private personal finance that works offline. Forecasts and projections are estimates based on what you enter, not financial advice.</p>
+        <p className="text-2">Private personal finance that works offline. Only automatic bank updates, if you turn them on, need the internet. Forecasts and projections are estimates based on what you enter, not financial advice.</p>
         <dl className="st-facts"><div><dt>Version</dt><dd>{version}</dd></div></dl>
       </Card>
     </>
@@ -64,7 +74,8 @@ function About() {
 const SECTIONS = [
   { id: 'general', label: 'General', icon: SlidersHorizontal, Page: General, text: 'Your profile, region and how Ledgerly looks.' },
   { id: 'categories', label: 'Categories', icon: Tags, Page: Categories, text: 'How income and spending are grouped.' },
-  { id: 'rules', label: 'Payee rules', icon: WandSparkles, Page: Rules, text: 'Categorise imported transactions automatically.' },
+  { id: 'rules', label: 'Payee rules', icon: WandSparkles, Page: Rules, text: 'Sort new and imported transactions automatically.' },
+  { id: 'integrations', label: 'Integrations', icon: Plug, Page: Integrations, text: 'Where your data comes from: files, and optional automatic updates.' },
   { id: 'data', label: 'Data and backup', icon: DatabaseBackup, Page: DataSettings, text: 'Keep a copy, move your data or start over.' },
   { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, Page: Shortcuts, text: 'Work without the mouse.' },
   { id: 'about', label: 'About and privacy', icon: Info, Page: About, text: 'Where your data lives and what that means.' },
@@ -90,7 +101,7 @@ export default function SettingsPage() {
                 <TriangleAlert size={18} aria-hidden /><span>{backup.days === null ? 'You have no backup yet.' : `Your last backup was ${backup.days} days ago.`} <b>Back up now</b></span>
               </a>
             )}
-            <current.Page key={current.id} />
+            <Suspense fallback={<p className="text-3" role="status">Loading…</p>}><current.Page key={current.id} /></Suspense>
           </div>
         </div>
       </div>

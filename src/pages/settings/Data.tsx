@@ -1,12 +1,14 @@
 import { CircleCheck, DatabaseBackup, FileSpreadsheet, FileUp, ShieldCheck, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { href, navigate, useToday } from '@/app'
+import { isActive } from '@/app/sync'
 import { diffDays, fmtDate, fromDate, todayISO } from '@/core/dates'
 import { emptyData, snapshot, TABLES, useLedger } from '@/core/store'
 import { Button, Card, confirm, Dialog, TextField, toast } from '@/ui'
 import { download } from '../reports/parts'
 import { BackupProblemDialog, failed, saveBackup, type BackupProblem } from './Backup'
-import { formatBytes } from './logic'
+import { forgetPairing, formatBytes, providerNames } from './logic'
+import { useProvidersOf } from './providers'
 import { readBackup, RestoreDialog, type Restore } from './Restore'
 
 
@@ -27,6 +29,17 @@ function Action({ icon, title, children, action }: { icon: ReactNode; title: str
       {action}
     </div>
   )
+}
+
+/** Replacing the ledger forgets connections, but they go on at the provider. */
+function ConnectedNote() {
+  const connections = useLedger((s) => s.connections)
+  const active = connections.filter(isActive)
+  const providers = useProvidersOf(active)
+  const live = active.length
+  if (!live) return null
+  const names = providerNames(providers)
+  return <p className="st-status is-warning"><TriangleAlert size={18} aria-hidden /><span>{live === 1 ? 'One institution is' : `${live} institutions are`} connected through {names}. Replacing or erasing your data does not end that, and {names} may keep charging. <a className="link" href={href('settings', ['integrations'])}>Disconnect first</a> if you no longer want {live === 1 ? 'it' : 'them'}. {providers.length === 1 && providers[0].wording?.disconnect}</span></p>
 }
 
 export function DataSettings() {
@@ -87,6 +100,7 @@ export function DataSettings() {
       </Card>
       <Storage />
       <Card title="Start over">
+        <ConnectedNote />
         <Action icon={<Sparkles size={17} />} title="Load sample data" action={<Button disabled={busy} onClick={() => void loadSample()}>{busy ? 'Loading…' : 'Load sample data'}</Button>}>
           Replaces your data with a made-up household and two years of history.
         </Action>
@@ -144,6 +158,7 @@ function EraseDialog({ onBackUp, onClose }: { onBackUp: () => void; onClose: () 
     if (!ok) return
     try {
       await useLedger.getState().replaceAll(emptyData())
+      await forgetPairing()
       navigate(href('dashboard'))
       toast('Everything was erased')
     } catch (e) { failed(e) }

@@ -1,10 +1,10 @@
-import { parseCsv } from '@/data/import/csv'
+import { detectDelimiter, parseCsv } from '@/data/import/csv'
 import { parseDate, tidy } from '@/data/import/shared'
-import { checkRows, ImportError } from './errors'
+import { checkCells, checkRows, ImportError } from './errors'
 import type { Limits } from './errors'
 import { categoryFromTitles, isKnownTitle, normalTitle } from './fields'
 import { parseNumber } from './numbers'
-import { countLines } from './text'
+import { countLines, countOf } from './text'
 
 /** Rows of text from a CSV file or one sheet. Blank rows are left out; `lines` keeps the source numbering. */
 export interface Table {
@@ -20,8 +20,11 @@ export interface Table {
 }
 
 export const csvTable = (text: string, limits: Limits, delimiter?: string): Table => {
-  // Quoted line breaks make this an overestimate, so it is only a first guard with some slack.
-  checkRows(countLines(text), limits.rows * 4)
+  // Quoted line breaks and delimiters make these overestimates, so they are only a first guard with some slack.
+  const count = countLines(text)
+  checkRows(count, limits.rows * 4)
+  delimiter ??= detectDelimiter(text)
+  checkCells(countOf(text, delimiter) + count, limits.cells * 2)
   const declared = /^\uFEFF?sep=.\r?\n/i.test(text)
   const t = parseCsv(text, delimiter)
   if (declared) { t.rows.shift(); t.lines.shift() }
@@ -32,6 +35,7 @@ export const checkTable = (table: Table, limits: Limits): Table => {
   if (!table.rows.length) throw new ImportError('empty', 'The file has no data.')
   checkRows(table.rows.length, limits.rows)
   if (table.rows.some((r) => r.length > limits.columns)) throw new ImportError('malformed', `The file has more than ${limits.columns} columns. Check the delimiter.`)
+  checkCells(table.rows.reduce((n, r) => n + r.length, 0), limits.cells)
   return table
 }
 
@@ -79,8 +83,7 @@ export const findSections = (table: Table): Section[] => {
     const titles = headerTitles(row)
     if (!titles) return
     const last = sections[sections.length - 1]
-    const between = last ? table.rows.slice(last.headerRow + 1, i) : []
-    const labelled = between.length > 0 && filledCount(between[between.length - 1]) === 1
+    const labelled = !!last && i - 1 > last.headerRow && filledCount(table.rows[i - 1]) === 1
     if (last && !labelled && tableSignature(last.titles) === tableSignature(titles)) return
     if (last) last.end = i
     sections.push({ headerRow: i, end: table.rows.length, titles })

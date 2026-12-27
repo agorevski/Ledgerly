@@ -29,6 +29,8 @@ export interface PdfLimits {
   ocrPages: number
   pageMs: number
   ocrPageMs: number
+  /** Working out what the lines mean, once all pages are read. */
+  analyseMs: number
 }
 
 export interface PdfImportOptions {

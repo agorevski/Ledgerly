@@ -1,10 +1,10 @@
 import { addDays } from '@/core/dates'
 import { newId } from '@/core/store'
-import type { Account, Activity, BalanceSnapshot, SourceRecord, Transaction } from '@/core/types'
+import type { Account, Activity, BalanceSnapshot, Holding, SourceRecord, Transaction } from '@/core/types'
 import { dec, txEffect } from '@/engine'
-import type { SourceActivity, SourceBalance, SourceTransaction } from '@/integrations/core'
+import type { SourceActivity, SourceBalance, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { accountKey, resolveAccounts } from './accounts'
-import { createClassifier, PAYMENT_WORDS, recognise, TRANSFER_WORDS } from './classify'
+import { createClassifier, forMatching, PAYMENT_WORDS, recognise, TRANSFER_WORDS } from './classify'
 import { matchRows, type Existing, type Incoming, type Match } from './dedupe'
 import { same } from './equal'
 import { KnownRows, push } from './known'
@@ -32,7 +32,7 @@ export const isUntouched = (known: KnownRows, row: Transaction | Activity) => {
 }
 
 export const movesMoney = (t: { payee?: string; description: string; memo?: string }, account: Account | undefined, amount: number, classification?: string) => {
-  const text = `${t.payee ?? ''} ${t.description} ${t.memo ?? ''}`
+  const text = [t.payee, t.description, t.memo].map(forMatching).join(' ')
   return classification === 'transfer' || classification === 'loan-payment' || classification === 'investment' || classification === 'contribution' || classification === 'distribution' || TRANSFER_WORDS.test(text)
     || (PAYMENT_WORDS.test(text) && (/\b(card|crd|cc|loan|mortgage)\b/i.test(text) || ((account?.kind === 'credit' || account?.kind === 'loan') && amount > 0)))
 }
@@ -101,6 +101,12 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     const own = account.currency ?? data.settings.currency
     return currency && currency !== own ? `This is in ${currency}, but ${account.name} is in ${own}. Amounts are not converted.` : null
   }
+  const found = new Map<string, Holding | undefined>()
+  const holdingOf = (s: SourceSecurity, accountId: string) => {
+    const key = JSON.stringify([accountId, s.symbol, s.cusip, s.isin, s.name])
+    if (!found.has(key)) found.set(key, findHolding(s, accountId, data.holdings, data.securities))
+    return found.get(key)
+  }
   const doubtful = (row: { confidence?: number }) => row.confidence !== undefined && row.confidence < 1
 
   /* Checking and normalising */
@@ -131,7 +137,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     if (problem) { invalid(item, problem); continue }
     if (item.action !== 'create' || !account || !place) continue
     if (account.kind !== 'investment' && (a.security || !a.cash)) { invalid(item, `${messageOf('wrong-account')} Choose an investment account.`, 'wrong-account'); continue }
-    const holding = a.security && findHolding(a.security, account.id, data.holdings, data.securities)
+    const holding = a.security && holdingOf(a.security, account.id)
     push(incoming, account.id, {
       key: item.key, sourceId: place.source!.id, date: a.date, bucket: shareBucket(holding ? holdingKey(holding) : securityKey(a.security), a.quantity, a.cash), text: a.description ?? '',
       body: bodyOf(item.fingerprint), pending: false, movesMoney: /^(transfer|contribution|distribution)/.test(a.kind), ...(a.externalId ? { externalId: a.externalId } : {}),
@@ -291,7 +297,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
       values.set(item.key, valuesOf(t))
       return draftTransaction(item, t, account)
     }
-    const holding = a.security && a.security.kind !== 'cash' ? findHolding(a.security, account.id, data.holdings, data.securities) : undefined
+    const holding = a.security && a.security.kind !== 'cash' ? holdingOf(a.security, account.id) : undefined
     const implied = a.cash ?? impliedCash(a)
     let row = buildActivity(a, account.id, implied ?? 0, holding?.id, createId())
     if (a.security?.kind === 'cash' && (a.kind === 'buy' || a.kind === 'sell' || a.kind === 'reinvest')) {
@@ -363,7 +369,10 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     return true
   }
   const check = (item: PlanItem, row: { confidence?: number }) => { if (doubtful(row)) flag(item, 'review', 'uncertain') }
+  done = 0
+  const facts = batch.holdings.length + batch.balances.length + batch.retirement.length
   for (const [index, h] of batch.holdings.entries()) {
+    if (++done % EVERY === 0) yield { step: 'comparing', done, total: facts }
     const ok = isDate(h.date) && (h.quantity === undefined || dec(h.quantity)) && [h.value, h.costBasis].every((c) => c === undefined || isCents(c)) && (h.price === undefined || dec(h.price)) && (h.quantity !== undefined || h.value !== undefined)
     const { item, account } = base('holding', index, h, [h.date, PLAIN.holding, securityKey(h.security).replaceAll('|', ' '), h.quantity ?? '', h.value ?? '', h.costBasis ?? ''].join('|'))
     if (!ok) { invalid(item, 'The date, quantity or value is missing or not valid.'); continue }
@@ -374,7 +383,11 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     if (!repeated(item)) check(item, h)
     if (h.quantity === undefined && h.security.kind !== 'cash') item.warnings = [...(item.warnings ?? []), 'The source gives a value but no number of shares. The value is kept for reference and no position is created.']
   }
+  const stated = new Map<string, BalanceSnapshot>()
+  const statedKey = (s: Pick<BalanceSnapshot, 'accountId' | 'date' | 'source'>) => [s.accountId, s.date, s.source].join('|')
+  for (const s of data.balanceSnapshots) if (!s.id.startsWith('opening-') && !stated.has(statedKey(s))) stated.set(statedKey(s), s)
   for (const [index, b] of batch.balances.entries()) {
+    if (++done % EVERY === 0) yield { step: 'comparing', done, total: facts }
     const ok = isDate(b.date) && isCents(b.balance)
     const date = ok ? balanceDate(b) : ''
     const { item, account } = base('balance', index, b, [date, PLAIN.balance, b.balance, sync ? 'p' : 's', b.available ?? ''].join('|'))
@@ -384,7 +397,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     if (money) { invalid(item, money, 'currency'); continue }
     if (repeated(item)) continue
     const kind: BalanceSnapshot['source'] = sync ? 'provider' : 'statement'
-    const there = data.balanceSnapshots.find((s) => s.accountId === account.id && s.date === date && s.source === kind && !s.id.startsWith('opening-'))
+    const there = stated.get(statedKey({ accountId: account.id, date, source: kind }))
     if (there) {
       item.target = { table: 'balanceSnapshots', id: there.id }
       if (there.balance === b.balance) flag(item, 'duplicate', 'same-row')
@@ -393,6 +406,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     if ((item.action as PlanItem['action']) !== 'duplicate') check(item, b)
   }
   for (const [index, r] of batch.retirement.entries()) {
+    if (++done % EVERY === 0) yield { step: 'comparing', done, total: facts }
     const ok = isDate(r.asOf) && (r.vestedBalance === undefined || isCents(r.vestedBalance)) && (r.vestedRatio === undefined || dec(r.vestedRatio)) && (r.vestingSchedule ?? []).every((x) => Number.isFinite(x.years) && dec(x.ratio))
     const { item, account } = base('retirement', index, r, [r.asOf, PLAIN.retirement, r.vestedBalance ?? '', r.vestedRatio ?? '', JSON.stringify([r.vestingSchedule, r.matchFormula]).replaceAll('|', '/')].join('|'))
     if (!ok) { invalid(item, 'The date, vested balance or percentage is not valid.'); continue }
@@ -448,5 +462,6 @@ const signature = (i: PlanItem) => [i.action, i.accountId, i.target?.id, i.trans
 /** Rows for which a new plan of the same batch proposes something else, because the ledger changed in the meantime. */
 export const planDifferences = (before: ImportPlan, after: ImportPlan): string[] => {
   const now = new Map(after.items.map((i) => [i.key, signature(i)]))
-  return [...before.items.filter((i) => now.get(i.key) !== signature(i)).map((i) => i.key), ...(before.items.length === after.items.length ? [] : after.items.filter((i) => !before.items.some((b) => b.key === i.key)).map((i) => i.key))]
+  const then = new Set(before.items.map((i) => i.key))
+  return [...before.items.filter((i) => now.get(i.key) !== signature(i)).map((i) => i.key), ...(before.items.length === after.items.length ? [] : after.items.filter((i) => !then.has(i.key)).map((i) => i.key))]
 }

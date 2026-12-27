@@ -12,6 +12,7 @@ import {
 import { allTags } from './filters'
 import { remainder, toForm, toRecurring, toTransaction, validateForm, type FormState } from './form'
 import { openingResult, sentences, undecided, type OpeningChoices } from './opening'
+import { Provenance } from '../integrations/Provenance'
 import { OpeningNote } from './OpeningNote'
 import { PayeeField } from './PayeeField'
 import { accountOption, byOrder, categoryOption, confirmReconciled, deleteTransactions, STATUS_OPTIONS, useLookup } from './shared'
@@ -282,6 +283,7 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
             ) : <p className="hint">A refund cannot repeat.</p>}
           </>
         )}
+        {original && <Provenance targetId={original.id} />}
       </div>
     </Dialog>
   )

@@ -11,6 +11,8 @@ import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
 import { AccountDetail, usedTone, utilization } from './Detail'
 import { ReconcilePage } from './Reconcile'
+import { SourceBadge } from '../integrations/SourceBadge'
+import { accountOrigins, type AccountOrigin } from '../integrations/sources'
 import { Change, GROUPS, inOrder, KIND_LABEL, plural, useData } from './shared'
 import './accounts.css'
 
@@ -51,10 +53,11 @@ function AccountList() {
     })
   }, [data, today])
   const total = useMemo(() => netWorth(data, today), [data, today])
+  const origins = useMemo(() => accountOrigins(data), [data])
   const active = items.filter((i) => !i.account.archived)
   const archived = items.filter((i) => i.account.archived)
   const cash = active.filter((i) => GROUPS[0].kinds.includes(i.account.kind)).reduce((s, i) => s + i.balance, 0)
-  const row = (i: Item) => <Row key={i.account.id} item={i} today={today} onEdit={() => setEditing(i.account)} onDelete={() => setDeleting(i.account)} />
+  const row = (i: Item) => <Row key={i.account.id} item={i} origin={origins.get(i.account.id)} today={today} onEdit={() => setEditing(i.account)} onDelete={() => setDeleting(i.account)} />
 
   return (
     <div className="page wl-page">
@@ -96,7 +99,7 @@ function AccountList() {
   )
 }
 
-function Row({ item: { account: a, balance, change, history }, today, onEdit, onDelete }: { item: Item; today: string; onEdit: () => void; onDelete: () => void }) {
+function Row({ item: { account: a, balance, change, history }, origin, today, onEdit, onDelete }: { item: Item; origin?: AccountOrigin; today: string; onEdit: () => void; onDelete: () => void }) {
   const privacy = usePrivacy()
   const used = utilization(a, balance)
   const debt = isDebt(a.kind)
@@ -105,7 +108,7 @@ function Row({ item: { account: a, balance, change, history }, today, onEdit, on
       <a className="acc-row" href={href('accounts', a.id)}>
         <AccountIcon account={a} />
         <span className="acc-row-name">
-          <span className="truncate strong">{a.name}</span>
+          <span className="acc-row-title"><span className="truncate strong">{a.name}</span><SourceBadge value={origin} /></span>
           <span className="hint truncate">{[KIND_LABEL[a.kind], a.institution].filter(Boolean).join(' · ')}</span>
         </span>
         <span className="acc-row-mid">

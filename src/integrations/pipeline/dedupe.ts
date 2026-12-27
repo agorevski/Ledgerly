@@ -66,8 +66,25 @@ const ANY_TEXT = 3
 const POSTING = 10
 /** The same payee and amount this often is a habit, such as a daily coffee, not one entry that moved. */
 const HABIT = 3
+/** A reference that this many rows of one file share is a constant, not a reference. */
+const SHARED_ID = 100
+/** Up to `CROWD` equal amounts near one date are all compared. In a larger crowd each row looks at `FEW` of its own. */
+const CROWD = 200
+const FEW = 20
 /** Restaurants and fuel pumps settle for a different amount than they first ask for. */
 const closeAmount = (pending: number, posted: number) => Math.sign(pending) === Math.sign(posted) && Math.abs(posted - pending) <= Math.abs(pending) * 0.35
+
+/** Position of the first entry on or after a day, in a list sorted by date. */
+const firstFrom = (list: Existing[], date: ISODate) => {
+  let lo = 0
+  let hi = list.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (list[mid].date < date) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
 
 /** The part of a fingerprint that a changed description leaves alone. */
 const core = (body: string) => {
@@ -82,7 +99,14 @@ const family = (legacy: string | undefined) => legacy?.slice(0, 3)
  * fingerprint, then likeness. Every existing row answers for one incoming row at most, so two equal purchases stay two.
  * Likeness alone never decides: those rows go to review.
  */
-export function* matchRows(rows: Incoming[], c: MatchContext): Generator<void, Map<string, Match>> {
+export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, Map<string, Match>> {
+  const uses = new Map<string, number>()
+  if (!c.trustIds) for (const r of given) if (r.externalId !== undefined) uses.set(idOf(r.sourceId, r.externalId), (uses.get(idOf(r.sourceId, r.externalId)) ?? 0) + 1)
+  const rows = given.map((r): Incoming => {
+    if (r.externalId === undefined || (uses.get(idOf(r.sourceId, r.externalId)) ?? 0) <= SHARED_ID) return r
+    const { externalId: _e, ...rest } = r
+    return rest
+  })
   const out = new Map<string, Match>()
   const taken = new Set<string>()
   const used = new Set<string>()
@@ -143,27 +167,47 @@ export function* matchRows(rows: Incoming[], c: MatchContext): Generator<void, M
   }
   const sourcesOf = (id: string) => (c.known.byTarget.get(id) ?? []).filter((r) => r.outcome !== 'review')
   const named = (id: string, sourceId: string) => sourcesOf(id).filter((r) => r.sourceAccountId === sourceId)
+  /**
+   * The first entry that fits. Entries never become available again in this step, so rows that ask the same question
+   * continue where the last one stopped. Without this, thousands of equal rows would each go through all the others.
+   */
+  const places = new Map<string, number>()
+  const next = <T>(list: T[] | undefined, question: string, fits: (entry: T) => boolean): T | undefined => {
+    if (!list) return undefined
+    let i = places.get(question) ?? 0
+    while (i < list.length && !fits(list[i])) i++
+    places.set(question, i)
+    return list[i]
+  }
+  const free = (e: Target | undefined): e is Target => !!e && !taken.has(e.id)
   // Each source recognises its own rows first, so that another source's wording cannot claim them.
   for (const pass of ['unchanged', 'own', 'other'] as const) for (const row of rows) {
     if (pause()) yield
     if (out.has(row.key)) continue
-    const records = (c.known.byBody.get(row.body) ?? []).filter((r) => c.sources.has(r.sourceAccountId ?? '') && open(r))
+    const records = c.known.byBody.get(row.body)
+    const usable = (r: SourceRecord) => c.sources.has(r.sourceAccountId ?? '') && open(r)
+    const question = JSON.stringify([pass, row.sourceId, row.externalId !== undefined, row.body, pass === 'unchanged' && records ? row.values : 0])
     if (pass !== 'other') {
-      const anonymous = records.find((r) => r.sourceAccountId === row.sourceId && (row.externalId === undefined || r.externalId === undefined)
+      const anonymous = next(records, question, (r) => r.sourceAccountId === row.sourceId && usable(r) && (row.externalId === undefined || r.externalId === undefined)
         && (pass === 'own' || same((r.applied as { source?: unknown } | undefined)?.source, row.values)))
       if (anonymous) settle(row, anonymous, 'same-row')
       continue
     }
-    const renamed = c.trustIds ? undefined : records.filter((r) => r.sourceAccountId === row.sourceId).map(targetOf).find((t) => t && !taken.has(t.id))
+    const own = c.trustIds ? undefined : next(records, question + 'own', (r) => r.sourceAccountId === row.sourceId && usable(r) && free(targetOf(r)))
+    const renamed = own && targetOf(own)
     if (renamed) {
       taken.add(renamed.id)
       out.set(row.key, { state: 'review', reason: 'new-id', candidates: [{ ...renamed, score: 0.9, gap: 0, similar: true }] })
       continue
     }
     // A row this source already named under another id is a different purchase.
-    const other = records.filter((r) => r.sourceAccountId !== row.sourceId).map(targetOf).find((t) => t && !taken.has(t.id) && !(row.externalId !== undefined && named(t.id, row.sourceId).some((r) => r.externalId !== undefined)))
-    const old = other || !row.legacy ? undefined : legacy.get(row.legacy)?.find((e) => !taken.has(e.id))
-    const match = other ?? old ?? plain.get(row.body)?.find((e) => !taken.has(e.id))
+    const theirs = next(records, question + 'other', (r) => {
+      const t = r.sourceAccountId !== row.sourceId && usable(r) ? targetOf(r) : undefined
+      return free(t) && !(row.externalId !== undefined && named(t.id, row.sourceId).some((n) => n.externalId !== undefined))
+    })
+    const other = theirs && targetOf(theirs)
+    const old = other || !row.legacy ? undefined : next(legacy.get(row.legacy), 'legacy' + row.legacy, free)
+    const match = other ?? old ?? next(plain.get(row.body), 'plain' + row.body, free)
     if (!match) continue
     taken.add(match.id)
     out.set(row.key, { state: 'match', reason: other || old ? 'same-row' : 'same-entry', target: { table: match.table, id: match.id } })
@@ -172,11 +216,11 @@ export function* matchRows(rows: Incoming[], c: MatchContext): Generator<void, M
   /* 4: likeness */
   const rest = rows.filter((r) => !out.has(r.key))
   if (rest.length) {
-    const free = c.existing.filter((e) => !taken.has(e.id) && !c.leaving.has(e.id))
+    const left = c.existing.filter((e) => !taken.has(e.id) && !c.leaving.has(e.id))
     const buckets = new Map<string, Existing[]>()
-    for (const e of free) push(buckets, e.bucket, e)
+    for (const e of left) push(buckets, e.bucket, e)
     for (const list of buckets.values()) list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    const pending = free.filter((e) => e.pending && e.amount !== undefined)
+    const pending = left.filter((e) => e.pending && e.amount !== undefined)
     const range = new Map<string, [ISODate, ISODate]>()
     for (const r of rows) {
       const [a, b] = range.get(r.sourceId) ?? [r.date, r.date]
@@ -185,7 +229,7 @@ export function* matchRows(rows: Incoming[], c: MatchContext): Generator<void, M
     const habits = new Map<string, number>()
     const habit = (e: { bucket: string; text: string }) => e.bucket + '|' + merchantKey(e.text)
     const contested = new Set(rest.filter((r) => buckets.has(r.bucket)).map((r) => r.bucket))
-    for (const e of [...rows, ...free]) if (contested.has(e.bucket)) habits.set(habit(e), (habits.get(habit(e)) ?? 0) + 1)
+    for (const e of [...rows, ...left]) if (contested.has(e.bucket)) habits.set(habit(e), (habits.get(habit(e)) ?? 0) + 1)
 
     interface Pair { row: Incoming; e: Existing; score: number; gap: number; similar: boolean; reason: Reason }
     const pairs: Pair[] = []
@@ -213,19 +257,16 @@ export function* matchRows(rows: Incoming[], c: MatchContext): Generator<void, M
       const covered = e.date >= from && e.date <= to
       if (covered ? gap <= (similar ? NEAR : 0) : similar && gap <= ANY_TEXT && habits.get(habit(row))! < HABIT) add(covered ? 0.75 : 0.55)
     }
+    const turns = new Map<string, number>()
     for (const row of rest) {
       if (pause()) yield
       const list = buckets.get(row.bucket) ?? []
-      const start = addDays(row.date, -POSTING)
-      let lo = 0
-      let hi = list.length
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1
-        if (list[mid].date < start) lo = mid + 1
-        else hi = mid
-      }
-      const end = addDays(row.date, POSTING)
-      for (let i = lo; i < list.length && i < lo + 200 && list[i].date <= end; i++) consider(row, list[i])
+      const lo = firstFrom(list, addDays(row.date, -POSTING))
+      const size = firstFrom(list, addDays(row.date, POSTING + 1)) - lo
+      const crowded = size > CROWD
+      const turn = crowded ? turns.get(row.bucket) ?? 0 : 0
+      if (crowded) turns.set(row.bucket, turn + 1)
+      for (let i = 0; i < (crowded ? FEW : size); i++) consider(row, list[lo + ((turn + i) % size)])
       if (!row.pending && row.amount !== undefined && pending.length <= 300) for (const e of pending) if (e.bucket !== row.bucket) consider(row, e)
     }
     const byRow = new Map<string, Pair[]>()

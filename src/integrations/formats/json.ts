@@ -2,9 +2,10 @@ import type { Cents } from '@/core/types'
 import { parseDate } from '@/data/import/shared'
 import type { SourceAccountInfo } from '../core/types'
 import { emptyFileBatch } from './apply'
-import { checkRows, ImportError } from './errors'
+import { checkCells, checkRows, ImportError } from './errors'
 import type { Limits } from './errors'
 import { isZero, parseNumber, toCents } from './numbers'
+import { countOf } from './text'
 import type { FileBatch } from './types'
 
 /**
@@ -93,6 +94,7 @@ const isRow = (v: unknown): v is Row => typeof v === 'object' && v !== null && !
 
 /** Bad records are reported by their path, such as "transactions[3].amount", and the rest are kept. */
 export const readJson = (text: string, file: string, limits: Limits): FileBatch => {
+  checkCells(countOf(text, '{['), limits.cells)
   let data: unknown
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''))

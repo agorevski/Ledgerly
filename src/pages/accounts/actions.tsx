@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useToday } from '@/app'
+import { isActive } from '@/app/sync'
 import { put, snapshot, useLedger, type Change } from '@/core/store'
 import type { Account } from '@/core/types'
 import { balances, isFinished } from '@/engine'
@@ -52,6 +53,7 @@ export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: 
   }
 
   const own = use.transactions - use.transfers
+  const live = data.connections.find((c) => isActive(c) && data.sourceAccounts.some((s) => s.connectionId === c.id && s.accountId === account.id))
   const lines: ReactNode[] = moving
     ? [
         use.transactions > 0 && `${plural(use.transactions, 'transaction')} will move. Transfers between the two accounts are removed, because they cancel out.`,
@@ -59,7 +61,8 @@ export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: 
         use.activity > 0 && `${plural(use.activity, 'investment entry', 'investment entries')} will move.`,
         (use.records > 0 || data.balanceSnapshots.some((x) => x.accountId === target)) && 'Balances from statements are deleted, because they do not describe the combined account. Retirement details move.',
         use.recurring > 0 && `${plural(use.recurring, 'recurring payment')} will use the new account.`,
-        'The two balances are added together.',
+        'The two balances are added together. If both are the same real account, cancel and use “Merge with another account” instead.',
+        live && `New entries from ${live.name} will go to the account you choose.`,
       ]
     : [
         own > 0 && `${plural(own, 'transaction')} will be deleted.`,
@@ -70,6 +73,7 @@ export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: 
         use.recurring > 0 && `${plural(use.recurring, 'recurring payment')} will be deleted.`,
         use.goals > 0 && `${plural(use.goals, 'savings goal')} will no longer be linked to an account. The money saved is kept.`,
         use.scenarios > 0 && `${plural(use.scenarios, 'saved scenario')} will lose the extra payment towards this account.`,
+        live && `${live.name} stays connected. Its new entries for this account will wait for your review.`,
         !hasHistory && 'Nothing else uses this account.',
       ]
   return (

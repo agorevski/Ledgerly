@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { monthOf, todayISO } from '@/core/dates'
 import type { ISODate, ISOMonth, Transaction } from '@/core/types'
+import { href, navigate } from './router'
 
 export interface TransactionRequest {
   /** Edit this transaction; omit to add one. */
@@ -10,8 +11,6 @@ export interface TransactionRequest {
 }
 /** Props of the default export of src/pages/transactions/TransactionDialog.tsx. */
 export interface TransactionDialogProps extends TransactionRequest { onClose: () => void }
-/** Props of the default export of src/pages/transactions/ImportDialog.tsx. */
-export interface ImportDialogProps { onClose: () => void }
 
 export type RangePreset =
   | 'this-month' | 'last-month' | 'last-3-months' | 'last-6-months' | 'last-12-months' | 'this-year' | 'last-year' | 'all' | 'custom'
@@ -19,7 +18,6 @@ export type RangeChoice = { preset: Exclude<RangePreset, 'custom'> } | { preset:
 
 interface UIState {
   transaction: TransactionRequest | null
-  importing: boolean
   palette: boolean
   drawer: boolean
   month: ISOMonth
@@ -29,13 +27,13 @@ interface UIState {
 }
 
 export const useUI = create<UIState>(() => ({
-  transaction: null, importing: false, palette: false, drawer: false,
+  transaction: null, palette: false, drawer: false,
   month: monthOf(todayISO()), ranges: {}, headerSlot: null, title: null,
 }))
 
 export const openTransaction = (request: TransactionRequest = {}) => useUI.setState({ transaction: request })
 export const closeTransaction = () => useUI.setState({ transaction: null })
-export const openImport = () => useUI.setState({ importing: true })
-export const closeImport = () => useUI.setState({ importing: false })
+/** Every import goes through the import page, and from there through the pipeline. */
+export const openImport = () => navigate(href('import'))
 export const openPalette = () => useUI.setState({ palette: true })
 export const setMonth = (month: ISOMonth) => useUI.setState({ month })

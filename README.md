@@ -11,7 +11,10 @@ browser and installs on Windows, macOS and Linux. Your data stays on your device
 - **Planning:** budgets, financial calendar, recurring payments and subscriptions, savings goals
 - **Wealth:** investments, net worth, debt repayment planner
 - **Insights:** twelve reports, portfolio exposure, cash flow forecast, what-if simulator
-- **Your data:** CSV, OFX/QFX and QIF import, CSV export, JSON backup and restore
+- **Import:** CSV, Excel, OFX, QFX, QIF, JSON and PDF statements, including scans, with duplicate checks, history and undo
+- **Investment accounting:** tax lots, dividends, splits, retirement contributions and vesting
+- **Bank connection (optional):** automatic updates through your own Plaid account
+- **Your data:** CSV export, JSON backup and restore
 - **Comfort:** light and dark themes, accent colors, privacy mode, keyboard shortcuts, undo and redo
 
 | What-if simulator | Portfolio exposure |
@@ -22,7 +25,7 @@ browser and installs on Windows, macOS and Linux. Your data stays on your device
 
 ## Build and launch
 
-You need [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 22 (22.12 or newer) or 24, and npm (included with Node.js).
+You need [Git](https://git-scm.com/), [Node.js](https://nodejs.org/) 22 (22.18 or newer) or 24, and npm (included with Node.js).
 
 ```bash
 git clone https://github.com/agorevski/Ledgerly.git
@@ -37,7 +40,7 @@ npm run build
 npm run preview
 ```
 
-Then open <http://localhost:4173>.
+Then open <http://localhost:4173>. If that port is in use, the command stops rather than using another address.
 
 **Run in development mode**, with live reload:
 
@@ -51,6 +54,32 @@ Data belongs to the exact address you use, so the two modes keep separate data. 
 time for your real finances.
 
 On first launch you can explore a sample household, start your own ledger, or restore a backup.
+
+<details>
+<summary><strong>Agent installation</strong> (for AI coding agents installing Ledgerly for someone)</summary>
+
+If you are an AI agent, read **[AGENTS.md](AGENTS.md)** before running anything
+([plain text](https://raw.githubusercontent.com/agorevski/Ledgerly/main/AGENTS.md)). It covers requirements,
+installation, checks, updates and handing over to the user. In short:
+
+```bash
+git clone https://github.com/agorevski/Ledgerly.git
+cd Ledgerly
+npm ci
+npm run build
+npm run preview
+```
+
+- Leave `npm run preview` running in the background, then open `http://localhost:4173` in the user's own browser.
+- Always use that exact address. Another port or `127.0.0.1` shows a separate, empty ledger.
+- Never clear the browser's site data. It holds the user's only copy of their ledger.
+- Never ask for bank passwords, Plaid keys or statements.
+
+**If you are a person,** give your agent this request:
+
+> Install Ledgerly for me from https://github.com/agorevski/Ledgerly. Read the README and AGENTS.md first.
+
+</details>
 
 ### Install it as a desktop app
 
@@ -66,7 +95,8 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 
 ## Privacy and backups
 
-- Data is stored in your browser's IndexedDB. There is no account, server or tracking.
+- Data is stored in your browser's IndexedDB. There is no online account, no server on the internet and no tracking.
+- If you choose to connect a bank through Plaid, Plaid receives your bank data. See the [security model](docs/security-model.md).
 - Clearing your browser's site data deletes your ledger. Download a backup regularly.
 - The app does not encrypt its data or backups. Use disk encryption, such as BitLocker or FileVault.
 
@@ -76,7 +106,9 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 | --- | --- |
 | `src/core` | Data types, dates, money and the local store |
 | `src/engine` | Financial calculations, with no interface code |
-| `src/data` | Sample data, import, export and backup |
+| `src/data` | Sample data, export and backup |
+| `src/integrations` | File readers, import pipeline, connections and sync |
+| `server` | Optional local service for Plaid |
 | `src/ui`, `src/charts` | Interface components and SVG charts |
 | `src/app` | Navigation, search, notifications and first-run setup |
 | `src/pages` | One folder per section |
@@ -93,16 +125,28 @@ built-in set of common index funds, taken from issuer documents and labelled wit
 copies age and are incomplete: none includes industry, company size or style. Anything not classified is
 shown as unknown.
 
-## Roadmap
+## Import and connect your accounts
 
-**Financial data integration (planned, not built yet):** a guided import wizard with institution presets,
-Excel and PDF statements, import history with rollback, investment and retirement accounting, and optional
-bank sync through your own Plaid credentials. Ledgerly will keep working fully without it.
+- **[Import files from your bank](docs/manual-import-guide.md):** works offline with no account anywhere. Files are read on your
+  computer, and nothing is saved until you have checked it.
+- **[Connect your bank through Plaid](docs/plaid-setup.md):** an optional, step-by-step tutorial, from creating a free Plaid
+  developer account to your first automatic update.
 
-See the [implementation plan](IMPLEMENTATION_PLAN.md) and the [integration requirements](IMPORT.md).
+Never put real statements, backups or keys in this folder's Git history, an issue or a chat.
+
+## Documentation
+
+| For | Read |
+| --- | --- |
+| Everyone | [Importing files](docs/manual-import-guide.md), [Plaid tutorial](docs/plaid-setup.md), [Security model](docs/security-model.md) |
+| Developers | [Architecture](docs/financial-data-architecture.md), [Data schema](docs/financial-data-schema.md), [File formats](docs/import-file-formats.md), [Adding a provider](docs/provider-integration-guide.md), [Local service](server/README.md) |
+| AI agents | [AGENTS.md](AGENTS.md) |
+| Background | [Implementation plan](IMPLEMENTATION_PLAN.md), [integration requirements](IMPORT.md) |
 
 ## Current limits
 
-- No automatic bank sync, and investment prices are updated by hand.
+- Imports were tested with made-up files only. Compare the first import from each bank with the original.
+- The Plaid connection was tested against an imitation of Plaid, not the real service.
+- Investment prices come from your files or connection, or are entered by hand. There is no price lookup.
 - One currency per ledger, and no sync between devices.
 - Forecasts and simulations are estimates based on your history, not financial advice.

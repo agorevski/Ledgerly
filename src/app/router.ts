@@ -2,7 +2,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 
 export const ROUTES = [
   'dashboard', 'transactions', 'accounts', 'budgets', 'calendar', 'recurring', 'goals',
-  'investments', 'net-worth', 'debt', 'reports', 'exposure', 'cash-flow', 'what-if', 'settings',
+  'investments', 'net-worth', 'debt', 'reports', 'exposure', 'cash-flow', 'what-if', 'import', 'settings',
 ] as const
 export type RouteId = (typeof ROUTES)[number]
 

@@ -2,10 +2,13 @@ import { Info } from 'lucide-react'
 import { useId } from 'react'
 import { fmtDate } from '@/core/dates'
 import type { Account, Cents } from '@/core/types'
-import type { OpeningChoice, OpeningPlan } from '@/data'
+import type { OpeningChoice, OpeningPlan as Plan } from '@/data'
 import { isDebt } from '@/engine'
 import { Money } from '@/ui'
 import { openingChoice, type OpeningChoices } from './opening'
+
+/** `recommended` is the reading that agrees with a balance printed in an imported file. */
+type OpeningPlan = Plan & { recommended?: OpeningChoice }
 
 const Balance = ({ account, value }: { account: Account; value: Cents }) =>
   isDebt(account.kind) && value < 0 ? <><Money value={-value} /> owed</> : <Money value={value} />
@@ -26,7 +29,7 @@ function Note({ plan: p, choice, tried, onChange }: { plan: OpeningPlan; choice:
     <label className="tx-choice">
       <input type="radio" name={id} checked={choice === value} aria-invalid={missing || undefined} onChange={() => onChange(value)} />
       <span>
-        <span className="strong">{title}</span>
+        <span className="strong">{title}{p.recommended === value && <span className="text-accent"> · agrees with the statement</span>}</span>
         <span className="hint">
           Balance today: <Balance account={p.account} value={p.outcomes[value].today ?? 0} />.
           {value === 'included' && <> The opening balance becomes <Balance account={p.account} value={included.openingBalance} /> on {fmtDate(included.openingDate)}.</>}
@@ -42,13 +45,14 @@ function Note({ plan: p, choice, tried, onChange }: { plan: OpeningPlan; choice:
         <Info size={16} aria-hidden />
         <span>
           <b>{p.account.name}</b> held <Balance account={p.account} value={p.known} /> at the start of {day}.{' '}
-          {p.entries === 0 ? 'This changes something dated before then.' : p.entries === 1 ? 'One entry here is dated before then.' : `${p.entries.toLocaleString('en-US')} entries here are dated before then.`}
+          {p.entries === 0 ? (p.doubt === 'holdings' ? '' : 'This changes something dated before then.') : p.entries === 1 ? 'One entry here is dated before then.' : `${p.entries.toLocaleString('en-US')} entries here are dated before then.`}
           {p.doubt === 'zero' && ' The opening balance is zero, which may only mean it was left blank.'}
+          {p.doubt === 'holdings' && ' Some of the imported shares were already there then, so their value may be part of that balance.'}
           {p.doubt === 'in-use' && ' The account already has other entries, so please check which is right.'}
         </span>
       </p>
-      {option('included', p.entries ? 'That balance already includes earlier entries' : 'Keep that balance')}
-      {option('added', p.entries ? 'That balance does not include them, so add them' : 'Let that balance change')}
+      {option('included', p.doubt === 'holdings' ? 'That balance already includes the shares' : p.entries ? 'That balance already includes earlier entries' : 'Keep that balance')}
+      {option('added', p.doubt === 'holdings' ? 'That balance was cash only, so add the shares' : p.entries ? 'That balance does not include them, so add them' : 'Let that balance change')}
       {p.sameDay > 0 && <p className="hint">{p.sameDay === 1 ? 'One entry is' : `${p.sameDay} entries are`} dated {day} itself and will be added on top. Leave out any that the balance already includes.</p>}
       {missing && <p className="field-error" role="alert">Choose one, so that the balance is right.</p>}
     </fieldset>

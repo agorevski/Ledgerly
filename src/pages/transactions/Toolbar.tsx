@@ -1,6 +1,6 @@
-import { Download, Ellipsis, ListChecks, ListFilter, Redo2, Search, Undo2, Upload, WandSparkles, X } from 'lucide-react'
+import { Download, Ellipsis, History, ListChecks, ListFilter, Redo2, Search, Undo2, Upload, WandSparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { openImport, setQuery } from '@/app'
+import { href, navigate, openImport, setQuery } from '@/app'
 import { keys, runRedo, runUndo } from '@/app/shortcuts'
 import { useLedger } from '@/core/store'
 import type { Cents } from '@/core/types'
@@ -25,10 +25,9 @@ export interface ToolbarProps {
   selecting: boolean
   onSelecting: (on: boolean) => void
   onExport: () => void
-  onRules: () => void
 }
 
-export function Toolbar({ filters: f, tags, mobile, sort, onSort, shown, selecting, onSelecting, onExport, onRules }: ToolbarProps) {
+export function Toolbar({ filters: f, tags, mobile, sort, onSort, shown, selecting, onSelecting, onExport }: ToolbarProps) {
   const accounts = useLedger((s) => s.accounts)
   const categories = useLedger((s) => s.categories)
   const canUndo = useLedger((s) => s.past.length > 0)
@@ -112,7 +111,8 @@ export function Toolbar({ filters: f, tags, mobile, sort, onSort, shown, selecti
           { label: 'Redo', icon: <Redo2 size={16} />, disabled: !canRedo, onSelect: runRedo },
           'separator',
           { label: 'Export this list as CSV', icon: <Download size={16} />, disabled: !shown, onSelect: onExport },
-          { label: 'Manage payee rules', icon: <WandSparkles size={16} />, onSelect: onRules },
+          { label: 'Manage payee rules', icon: <WandSparkles size={16} />, onSelect: () => navigate(href('settings', ['rules'])) },
+          { label: 'Import history', icon: <History size={16} />, onSelect: () => navigate(href('import', ['history'])) },
         ]}
       />
     </div>

@@ -14,7 +14,7 @@ import type { Assumption, ColumnMapping, DataCategory, Finding, Inspection, Mapp
 export const DEBIT_WORD = /^(debit|dr|d|withdrawal|payment out|money out|out|charge)$/i
 export const CREDIT_WORD = /^(credit|cr|c|deposit|refund|money in|in)$/i
 
-const MONEY: Field[] = ['amount', 'debit', 'credit', 'balance', 'value', 'costBasis', 'vestedBalance', 'employeeTraditional', 'employeeRoth', 'afterTax', 'employerMatch', 'employerOther', 'rollover']
+const MONEY: Field[] = ['amount', 'debit', 'credit', 'balance', 'cashBalance', 'value', 'costBasis', 'vestedBalance', 'employeeTraditional', 'employeeRoth', 'afterTax', 'employerMatch', 'employerOther', 'rollover']
 const DATES: Field[] = ['date', 'postedDate', 'settlementDate', 'asOf']
 
 /** Where the table starts and stops, for a mapping the user may have moved. */

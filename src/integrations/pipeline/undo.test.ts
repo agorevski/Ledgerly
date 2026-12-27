@@ -212,7 +212,8 @@ describe('accounts and sources', () => {
 
   test('merging keeps both histories once, the trusted balance, and later duplicate checks and undo', async () => {
     const two = base().accounts.concat(account({ id: 'dup', kind: 'checking', openingBalance: 5000, openingDate: '2026-02-01' }))
-    await start({ accounts: two, goals: [{ id: 'g', name: 'G', target: 1, startingAmount: 0, startDate: '2026-01-01', monthly: 0, scene: 'japan', accountId: 'dup', contributions: [], archived: false, order: 0 }] })
+    const rule = (id: string, accountIds?: string[]) => ({ id, match: id, categoryId: 'food', ...(accountIds ? { when: { accountIds } } : {}) })
+    await start({ accounts: two, rules: [rule('dup only', ['dup']), rule('both', ['chk', 'dup']), rule('other', ['sav']), rule('all')], goals: [{ id: 'g', name: 'G', target: 1, startingAmount: 0, startDate: '2026-01-01', monthly: 0, scene: 'japan', accountId: 'dup', contributions: [], archived: false, order: 0 }] })
     await put(rows(row('2026-03-01', -100, 'Shop'), row('2026-03-05', -700, 'AMZN MKTP')))
     const second = await put(rows(row('2026-03-01', -100, 'Shop'), row('2026-03-06', -700, 'Amazon'), row('2026-04-01', -300, 'Only here')), into('dup'))
     await useLedger.getState().commit('Move', [write('transactions', tx({ id: 'move', date: '2026-04-05', type: 'transfer', amount: 50, accountId: 'chk', toAccountId: 'dup' }))])
@@ -220,11 +221,15 @@ describe('accounts and sources', () => {
     expect(preview).toMatchObject({ needsBalance: true, internal: ['move'], pairs: [{ match: 'exact', combine: true }, { match: 'likely', combine: false }], changes: [] })
     await expect(applyMerge('dup', 'chk', {}, TODAY)).rejects.toMatchObject({ code: 'not-allowed' })
     const wanted = balance('chk')
+    const commit = vi.spyOn(useLedger.getState(), 'commit')
     await applyMerge('dup', 'chk', { balance: 'into', pairs: { [preview.pairs[1].fromId]: true } }, TODAY)
+    expect(commit).toHaveBeenCalledTimes(1)
+    commit.mockRestore()
     await checked()
     expect(txs().map((t) => t.payee)).toEqual(['Shop', 'AMZN MKTP', 'Only here'])
     expect(balance('chk')).toBe(wanted)
     expect(now().goals[0].accountId).toBe('chk')
+    expect(Object.fromEntries(now().rules.map((r) => [r.id, r.when?.accountIds]))).toEqual({ 'dup only': ['chk'], both: ['chk'], other: ['sav'], all: undefined })
     // Both files are still recognised.
     for (const [day, name] of [['06', 'Amazon'], ['05', 'AMZN MKTP']]) {
       const plan = await planImport(rows(row('2026-03-01', -100, 'Shop'), row(`2026-03-${day}`, -700, name), row('2026-04-01', -300, 'Only here')), file(), into('chk'), at)

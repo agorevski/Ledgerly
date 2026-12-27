@@ -3,7 +3,7 @@ import type { Connection } from '@/core/types'
 import { PlaidProvider } from '@/integrations/providers/plaid/provider'
 import { createLocalServer } from '../src/http.ts'
 import { createClient } from '../src/plaid.ts'
-import { APP, memoryStorage, memoryVault, send } from './harness.ts'
+import { APP, memoryKeys, memoryStorage, memoryVault, send } from './harness.ts'
 
 /** Talks to the real Plaid Sandbox. Runs only when both variables are set. Production is never used. */
 const clientId = process.env.PLAID_SANDBOX_CLIENT_ID
@@ -18,7 +18,7 @@ describe.skipIf(!clientId || !secret)('live Plaid Sandbox', () => {
   let port = 0
   let act: (call: (path: string, body: unknown) => Promise<unknown>) => Promise<unknown>
   const provider = new PlaidProvider({
-    storage: memoryStorage(), pollMs: 200,
+    storage: memoryStorage(), keys: memoryKeys(), origin: APP, pollMs: 200,
     fetch: (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), origin: APP } }),
     openWindow: () => ({
       close: () => undefined,

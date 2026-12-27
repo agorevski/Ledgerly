@@ -103,8 +103,7 @@ what they hold.
 
 ## 6. Stage 2: financial data integration platform
 
-Full requirements: [IMPORT.md](IMPORT.md). Starts once the base app (sections 1 to 4) is finished,
-tested and pushed. IMPORT.md remains the authority on scope; this section records how it fits this codebase.
+Full requirements: [IMPORT.md](IMPORT.md). Built after the base app (sections 1 to 4). IMPORT.md remains the authority on scope; this section records how it fits this codebase.
 
 ### 6.1 Assessment of the existing app
 
@@ -149,7 +148,7 @@ importTemplates, syncRuns, auditLog.
 | Missing data | Unknown cost basis, match or vesting is stored and shown as unknown. Estimates are labelled. |
 | PDF | Text extraction first, on-device OCR for scans, always reviewed before saving, with page references. |
 | Plaid credentials | User supplied, held in the OS credential store by the local service, never sent to the browser. If there is no credential store, the service refuses to save them. |
-| Local service | Binds to 127.0.0.1, with a pairing token, Origin and Host checks, CSRF protection and OAuth state verification. |
+| Local service | Binds to 127.0.0.1. Pairing agrees on a shared key that is never sent. The service proves its identity before each request, and requests and answers are signed. Origin and Host checks, CSRF protection and OAuth state verification. |
 | Sync | Cursor based, polled, with backoff. The cursor is saved only after the batch is stored. |
 | Untrusted files | Size and row limits, parsing in a worker, no formula evaluation, filenames treated as text. |
 

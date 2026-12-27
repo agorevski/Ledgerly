@@ -37,7 +37,7 @@ function SidebarContent({ collapsed = false, extra }: { collapsed?: boolean; ext
               const { title, icon: Glyph } = PAGES[id]
               return (
                 <Tooltip key={id} label={title} side="right" describe={false} disabled={!collapsed}>
-                  <a href={href(id)} className="nav-item" aria-current={route === id ? 'page' : undefined} aria-label={title} onClick={closeDrawer}>
+                  <a href={href(id)} className="nav-item" aria-current={route === id ? 'page' : route === 'import' && id === 'transactions' ? 'true' : undefined} aria-label={title} onClick={closeDrawer}>
                     <Glyph size={18} strokeWidth={1.75} aria-hidden /><span className="truncate">{title}</span>
                   </a>
                 </Tooltip>

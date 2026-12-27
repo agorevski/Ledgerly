@@ -1,13 +1,16 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { put as write, readCold, useLedger } from '@/core/store'
-import type { Rule } from '@/core/types'
+import type { Rule, SourceRecord } from '@/core/types'
 import { cashDuplicates, investmentBook, positions, quantityChecks } from '@/engine'
 import { account, tx } from '@/engine/fixtures'
 import { act, actions, at, balance, base, batch, checked, file, into, now, put, row, rows, save, start, TODAY, txs } from './fixtures'
 import {
-  applyImport, balanceConflicts, correctCategory, holdingFacts, makeTransfer, planImport, previewImport, reconciliationOf, setPrimarySource, storeSync, transferSuggestions, type ImportRule,
+  applyImport, balanceConflicts, correctCategory, holdingFacts, makeTransfer, planImport, previewImport, recognise, reconciliationOf, setPrimarySource, storeSync, transferSuggestions, type ImportRule,
 } from './index'
+import { buildImport } from './build'
+import { planBatch } from './plan'
+import { cleanPayee } from './text'
 
 beforeEach(() => start())
 
@@ -90,6 +93,18 @@ describe('known balances', () => {
     // Older history arrives later: the stated balance still holds, without asking.
     await put(batch({ accounts: b.accounts, transactions: [row('2026-02-01', -9999, 'Old', { account: 'new' })] }), {})
     expect([balance(id), balance(id, '2026-05-31')]).toEqual([50_000, 40_000])
+  })
+
+  test('an account known only from its opening balance agrees with it', async () => {
+    const b = batch({
+      accounts: [{ externalId: 'new', name: 'Statement' }], transactions: [row('2026-05-10', -2500, 'Shop', { account: 'new', confidence: 0.5 })],
+      balances: [{ account: 'new', date: '2026-05-01', balance: 40_000, role: 'opening', original: {} }, { account: 'new', date: '2026-05-31', balance: 37_500, role: 'closing', original: {}, confidence: 0.5 }],
+    })
+    const report = await put(b, { new: { create: { kind: 'checking' } } })
+    expect(report.reconciliations).toMatchObject([{ date: '2026-04-30', stated: 40_000, calculated: 40_000, difference: 0, causes: [] }])
+    // Days before that are still unknown.
+    await put(batch({ accounts: b.accounts, balances: [{ account: 'new', date: '2026-03-31', balance: 9000, role: 'closing', original: {} }] }), {})
+    expect((await reconciliationOf(report.accounts[0].accountId)).map((r) => [r.date, r.difference, r.causes[0]?.kind])).toEqual([['2026-04-30', 0, undefined], ['2026-03-31', 9000, 'before-opening']])
   })
 
   test('a doubtful opening balance asks, and a stated balance recommends the answer', async () => {
@@ -182,6 +197,43 @@ describe('classification', () => {
   })
 })
 
+describe('hostile files', () => {
+  test('thousands of equal rows are matched one to one, in time that grows with their number', async () => {
+    const N = 20_000
+    const many = (n: number, date: string, amount: number, more = {}) => Array.from({ length: n }, () => row(date, amount, 'Transfer', more))
+    const data = base()
+    const plan = (transactions: ReturnType<typeof row>[], d = data, known: SourceRecord[] = []) => planBatch({ batch: rows(...transactions), source: file(), data: d, known, today: TODAY, choices: into('chk') })
+    const count = (p: ReturnType<typeof plan>) => p.items.reduce<Record<string, number>>((n, i) => ({ ...n, [i.action]: (n[i.action] ?? 0) + 1 }), {})
+    const started = performance.now()
+    // One reference for every row is no reference.
+    const same = many(N, '2026-03-02', -450, { externalId: '0' })
+    const first = plan(same)
+    expect(count(first)).toEqual({ create: N })
+    const built = buildImport({ plan: first, data, known: [], now: 1 })
+    const known = built.changes.flatMap((c) => (c.table === 'sourceRecords' ? [c.row as SourceRecord] : []))
+    expect(count(plan(same, built.next, known))).toEqual({ duplicate: N })
+    const moved = plan(many(N, '2026-03-03', -450).map((r) => ({ ...r, description: 'Transfer to X' })), built.next)
+    expect(count(moved)).toEqual({ review: N })
+    expect(new Set(moved.items.map((i) => i.candidates![0].id)).size).toBe(N)
+    const both = planBatch({
+      batch: batch({ accounts: [{ externalId: 'a', name: 'a' }, { externalId: 'b', name: 'b' }], transactions: [...many(N, '2026-03-02', -450, { account: 'a' }), ...many(N, '2026-03-02', 450, { account: 'b' })] }),
+      source: file(), data, known: [], today: TODAY, choices: { ...into('chk', 'a'), ...into('sav', 'b') },
+    })
+    expect(new Set(both.items.map((i) => i.transfer?.state === 'certain' && i.transfer.key)).size).toBe(2 * N)
+    expect(performance.now() - started).toBeLessThan(20_000)
+  }, 60_000)
+
+  test('a very long description is recognised quickly', () => {
+    const started = performance.now()
+    for (const word of ['vanguard ', 'credit card ', 'online payment- ', 'service ', '-', ' ref 12345678 x']) {
+      const subject = { payee: '', description: word.repeat(200_000), amount: -1 }
+      recognise(subject)
+      cleanPayee(undefined, subject.description)
+    }
+    expect(performance.now() - started).toBeLessThan(2000)
+  })
+})
+
 describe('investments', () => {
   const fund = { symbol: 'FND', name: 'Fund', kind: 'etf' as const }
   const held = (quantity: string | undefined, date: string, more = {}) => ({ security: fund, date, original: {}, ...(quantity ? { quantity } : {}), ...more })
@@ -237,6 +289,17 @@ describe('investments', () => {
     const report = await put(batch({ holdings: [held('20', '2026-06-20')] }), into('inv'))
     expect(report.quantities).toMatchObject([{ stated: '20', calculated: '18' }])
     expect(shares()[0][1]).toBe('18')
+  })
+
+  test('cash stated in the file gives the starting cash of a new account', async () => {
+    const b = batch({
+      accounts: [{ externalId: 'f', name: 'Fidelity', kind: 'investment' }],
+      activities: [act('2026-03-02', 'transfer-in', { account: 'f', cash: 500_000 }), act('2026-03-03', 'buy', { account: 'f', security: fund, quantity: '20', price: '100', cash: -200_000 })],
+      holdings: [{ account: 'f', security: { name: 'Cash', kind: 'cash' }, date: '2026-03-03', value: 310_000, original: {} }],
+    })
+    const [a] = (await put(b, { f: { create: { kind: 'investment' } } })).accounts
+    expect(a.startKnown).toBe(true)
+    expect([now().accounts.find((x) => x.id === a.accountId)!.openingBalance, balance(a.accountId, '2026-03-02')]).toEqual([10_000, 510_000])
   })
 
   test('values without shares, cash rows and pending activity never become positions', async () => {

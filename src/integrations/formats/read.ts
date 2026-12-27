@@ -88,6 +88,12 @@ const describeTable = (source: Exclude<Source, { kind: 'pdf' }>, table: Table, a
   }
 }
 
+/** Each account becomes a question to the user, so thousands mean that the wrong column was read. */
+const checkAccounts = (batch: FileBatch) => {
+  if (batch.accounts.length > 1000) throw new ImportError('malformed', 'The file names more than 1,000 accounts. Check which column holds the account.')
+  return batch
+}
+
 const PDF_MESSAGE = 'PDF statements are read by the statement reader.'
 export type Progress = (step: 'detecting' | 'reading' | 'mapping') => void
 
@@ -108,6 +114,7 @@ const process = async (file: ImportFile, options: ReadOptions, signal: AbortSign
     const { text } = source.decoded
     const batch = format === 'qif' ? readQif(text, file.name, limits, options) : format === 'json' ? (await import('./json')).readJson(text, file.name, limits) : readOfx(text, file.name, limits)
     throwIfAborted(signal)
+    checkAccounts(batch)
     const contains = contentsOf(batch)
     const stated = batch.accounts.find((x) => x.institution)?.institution
     const known = presetById(options.presetId)
@@ -138,6 +145,7 @@ const process = async (file: ImportFile, options: ReadOptions, signal: AbortSign
     file: file.name, ...(institution ? { institution } : {}), ...(analysis.accountKind ? { accountKind: analysis.accountKind } : {}),
     ...(options.account ? { account: options.account } : hint ? { account: { externalId: `${institution?.id ?? 'file'}:${hint.number}`, name: `${institution?.name ?? 'Account'} ••${hint.mask}`, mask: hint.mask } } : {}),
   })
+  checkAccounts(batch)
   for (const issue of analysis.issues) if (issue.code !== 'actions') batch.warnings.push(issue.message)
   return { inspection, batch }
 }

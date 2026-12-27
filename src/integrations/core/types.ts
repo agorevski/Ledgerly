@@ -143,6 +143,61 @@ export class ProviderError extends Error {
 export interface FetchOptions { connection: Connection; signal?: AbortSignal; from?: ISODate; to?: ISODate }
 export interface ProviderStatus { state: 'ready' | 'not-configured' | 'unavailable'; message?: string }
 
+/** Text a provider supplies for the integrations screen. It is always shown as plain text. */
+export interface SetupField {
+  id: string
+  label: string
+  placeholder?: string
+  hint?: string
+  maxLength?: number
+  /** An optional field, hidden behind a link with this text. */
+  reveal?: string
+}
+/** What `run` returns is shown as a confirmation, and what it throws as the error. */
+export interface SetupForm { fields: SetupField[]; submit: string; run(values: Record<string, string>): Promise<string | void> }
+/** `run` is called straight from the click, so a window can be opened before the first `await`. */
+export interface SetupAction { label: string; primary?: boolean; confirm?: { title: string; message: string; confirmLabel: string }; run(): Promise<string | void> }
+export interface SetupStep { title: string; text?: string; code?: string; form?: SetupForm }
+/** What the user is told before connecting. A `warning` has to be agreed to, and is where any cost belongs. */
+export interface ConnectAdvice { note?: string; warning?: { title: string; points: string[]; agree: string } }
+
+export interface SetupView {
+  /** Institutions can be connected and updated now. */
+  ready: boolean
+  badge: { tone: 'neutral' | 'info' | 'positive' | 'warning' | 'negative'; label: string }
+  message?: string
+  /** A command for the user to copy. */
+  code?: string
+  hint?: string
+  /** For someone who has not set it up yet. */
+  steps?: SetupStep[]
+  form?: SetupForm
+  actions?: SetupAction[]
+  advice?: ConnectAdvice
+  /** Everything that exists at the provider, also what this ledger does not use, because each one may cost money. */
+  connections?: { id: string; name: string; note?: string }[]
+}
+export interface ProviderSetup {
+  /** One or two sentences for someone who does not use it. */
+  summary: string
+  /** What is shared, with whom, and what it can cost. */
+  details: { title: string; points: string[] }[]
+  /** Whether the user has turned it on in this browser. Must not contact anything. Schedules wait until it is true. */
+  enabled(): boolean
+  /** Why a set-up that existed has ended, if it has. Must not contact anything. */
+  interrupted?(): string | undefined
+  /** Must not contact anything unless `enabled()`. */
+  inspect(options: { hasConnections: boolean }): Promise<SetupView>
+}
+/** Replaces general sentences on the integrations screen. */
+export interface ProviderWording {
+  signIn?: string
+  disconnect?: string
+  /** What it means to stop using a connection here when ending it at the provider has failed. */
+  leave?: string
+  refresh?: string
+}
+
 /**
  * A data source. Required members are what every source can answer; the rest are present only
  * when the matching capability is declared. Providers return records and never touch the database.
@@ -151,6 +206,9 @@ export interface IntegrationProvider {
   readonly id: string
   readonly name: string
   readonly capabilities: ReadonlySet<Capability>
+  /** Without it, `status()` alone decides whether the user can connect. */
+  readonly setup?: ProviderSetup
+  readonly wording?: ProviderWording
   status(): Promise<ProviderStatus>
   /** What one connection really offers, when that is less than the provider's full set. */
   capabilitiesOf?(connection: Connection): Promise<ReadonlySet<Capability>>

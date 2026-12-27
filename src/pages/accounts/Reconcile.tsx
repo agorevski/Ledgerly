@@ -1,13 +1,16 @@
 import { ArrowLeft, CircleCheck, Info, PartyPopper, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { href, navigate, openTransaction, usePageTitle, useToday } from '@/app'
+import { href, navigate, openTransaction, usePageTitle, useRoute, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
 import { openingChanges, planOpenings } from '@/data/opening'
 import type { Account, Cents, LedgerData } from '@/core/types'
-import { isDebt } from '@/engine'
-import { AccountIcon, Button, Card, Checkbox, confirm, DatePicker, EmptyState, MerchantAvatar, Money, MoneyInput, toastUndo, useMoneyText } from '@/ui'
+import { clearedBalance, isDebt } from '@/engine'
+import { reconcileBalance } from '@/integrations/pipeline'
+import { onlyAccount } from '@/integrations/pipeline/reconcile'
+import { AccountIcon, Badge, Button, Card, Checkbox, confirm, DatePicker, EmptyState, MerchantAvatar, Money, MoneyInput, toastUndo, useMoneyText } from '@/ui'
 import { save } from './actions'
+import { Causes, SOURCE_LABEL, useEvidence } from './Causes'
 import { finishReconcile, reconcile, signed } from './logic'
 import { useDescribe } from './Register'
 import { plural } from './shared'
@@ -16,9 +19,12 @@ import { adjustment } from './ValueDialogs'
 export function ReconcilePage({ account, data }: { account: Account; data: LedgerData }) {
   const today = useToday()
   const text = useMoneyText()
-  const [date, setDate] = useState(today)
-  const [ending, setEnding] = useState<Cents | null>(null)
-  const [started, setStarted] = useState(false)
+  const { query } = useRoute()
+  // Opened from a stated balance, which is then the statement to check against.
+  const [given] = useState(() => (account.kind === 'investment' ? undefined : data.balanceSnapshots.find((s) => s.id === query.get('balance') && s.accountId === account.id)))
+  const [date, setDate] = useState(given?.date ?? today)
+  const [ending, setEnding] = useState<Cents | null>(given ? signed(account.kind, given.balance) : null)
+  const [started, setStarted] = useState(!!given)
   const [tried, setTried] = useState(false)
   const [ticks, setTicks] = useState<Record<string, boolean>>({})
   usePageTitle('Reconcile')
@@ -31,6 +37,19 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
   const owed = (v: Cents) => (debt ? -v || 0 : v)
   const all = items.length > 0 && items.every((i) => i.ticked)
   const count = items.filter((i) => i.ticked).length
+  const { held } = useEvidence(account, data)
+  // Explains the difference as it is now, with the ticks made so far. Here an investment account means its cash.
+  const causes = useMemo(() => {
+    if (!started || !difference) return []
+    const own = onlyAccount(data, account.id)
+    return reconcileBalance(own, { accountId: account.id, date, balance: clearedBalance(own, account.id, date) + difference, source: 'user' }, held).causes.filter((c) => c.kind !== 'holdings')
+  }, [data, account.id, date, difference, started, held])
+  const known = useMemo(() => {
+    if (started || account.kind === 'investment') return []
+    const own = onlyAccount(data, account.id)
+    return data.balanceSnapshots.filter((s) => s.accountId === account.id && !s.id.startsWith('opening-') && s.date >= earliest && s.date <= today)
+      .sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5).map((s) => ({ s, difference: s.balance - clearedBalance(own, account.id, s.date) }))
+  }, [data, account, earliest, today, started])
 
   const finish = (withAdjustment = false) => {
     const fix = withAdjustment ? adjustment(account.id, date, difference, { status: 'reconciled', payee: 'Reconciliation adjustment' }) : undefined
@@ -72,6 +91,19 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
           <div className="acc-form-foot"><Button onClick={() => navigate(back)}>Cancel</Button><Button type="submit" variant="primary">Start</Button></div>
         </form>
       </Card>
+      {known.length > 0 && (
+        <Card title="Or start from a balance you already have" className="acc-known">
+          <ul className="list-lined">
+            {known.map(({ s, difference: off }) => (
+              <li key={s.id} className="acc-source">
+                <span className="grow"><span className="strong"><Money value={owed(s.balance)} /></span><span className="hint">{SOURCE_LABEL[s.source]}, {fmtDate(s.date)}</span></span>
+                {off ? <span className="text-warning">Off by <Money value={off} sign="never" /></span> : <Badge tone="positive">Matches</Badge>}
+                <Button size="sm" aria-label={`Use the balance of ${fmtDate(s.date)}`} onClick={() => { setDate(s.date); setEnding(owed(s.balance)); setStarted(true) }}>Use</Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </div>
   )
 
@@ -124,6 +156,7 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
               <p className="wl-note tone-info"><Info size={17} aria-hidden /><span>
                 {difference > 0 ? `${text.money(difference)} more ${debt ? 'in payments' : 'money in'} is on the statement than you have ticked.` : `${text.money(-difference)} more ${debt ? 'in charges' : 'money out'} is on the statement than you have ticked.`} Look for an entry that is unticked, missing or has the wrong amount.
               </span></p>
+              {causes.length > 0 && <div className="acc-lead"><p className="strong acc-lead-in">Likely causes</p><Causes causes={causes} data={data} /></div>}
               <Button block onClick={() => void adjust()}>Finish with an adjustment</Button>
             </>
           ) : (

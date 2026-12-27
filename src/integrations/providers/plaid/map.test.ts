@@ -83,15 +83,13 @@ test('split positions are added up, and one unknown cost makes the total unknown
   expect(map({ securities: [], holdings: [holding({})] }).errors).toHaveLength(1)
 })
 
-test('the pairing token is only ever sent to this computer', async () => {
-  const saved = new Map<string, string>()
+test('a token from an earlier version is deleted, never sent, and the user is told to pair again', async () => {
+  const saved = new Map([['ledgerly.plaid-service', '{"url":"http://localhost:50000","token":"secret"}']])
   const storage = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) }
   const asked: string[] = []
-  const client = createClient({ storage, fetch: async (url) => (asked.push(String(url)), Response.json({ token: 'secret' })) })
-  for (const url of ['https://evil.example', 'http://127.0.0.1.evil.example', 'http://user@localhost', 'file:///x']) expect(() => client.setUrl(url)).toThrow()
-  await client.pair('code')
-  saved.set('ledgerly.plaid-service', '{"url":"http://evil.example","token":"secret"}')
-  expect(client.paired()).toBe(false)
-  await client.request('GET', '/v1/status')
-  expect(asked.every((u) => u.startsWith('http://127.0.0.1:'))).toBe(true)
+  const client = createClient({ storage, fetch: async (url) => (asked.push(String(url)), Response.json({})) })
+  expect(saved.get('ledgerly.plaid-service')).not.toContain('secret')
+  expect([client.paired(), client.outdated(), client.url()]).toEqual([false, true, 'http://127.0.0.1:50000'])
+  await expect(client.request('GET', '/v1/status')).rejects.toMatchObject({ code: 'not-configured' })
+  expect(asked).toEqual([])
 })

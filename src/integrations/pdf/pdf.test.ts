@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import * as F from './fixtures'
 import { importPdf, PdfImportError, type PdfErrorCode, type PdfImportOptions } from './index'
+import type { PageText } from './layout'
+import { parseStatement } from './parse'
 import type { ReaderDeps } from './read'
 import { parseMoney, parseNumber, quantityPriceGap, readDate, resolveDate } from './values'
 
@@ -231,6 +233,59 @@ describe('files that cannot be imported', () => {
     const stop = new AbortController()
     expect(await code(read(F.checking(), { signal: stop.signal, onProgress: (p) => { if (p.stage === 'reading') stop.abort() } }))).toBe('cancelled')
   })
+
+  it('ends the analysis when cancelled, late or broken, and otherwise returns what the worker found', async () => {
+    let ended = 0
+    let started = () => {}
+    const worker = (mode: 'work' | 'hang' | 'crash') => () => {
+      const w = {
+        onmessage: null as ((e: unknown) => void) | null, onerror: null as ((e: unknown) => void) | null, terminate() { ended++ },
+        postMessage(m: Parameters<typeof parseStatement>) {
+          started()
+          if (mode === 'work') setTimeout(() => w.onmessage?.({ data: structuredClone(parseStatement(...structuredClone(m))) }))
+          if (mode === 'crash') setTimeout(() => w.onerror?.({}))
+        },
+      }
+      return w as unknown as Worker
+    }
+    const run = (mode: 'work' | 'hang' | 'crash', options?: PdfImportOptions) => importPdf(F.makePdf(F.card), options, { ...deps, createWorker: worker(mode) })
+    expect(await run('work')).toEqual(await read(F.card))
+    expect(await code(run('hang', { limits: { analyseMs: 5 } }))).toBe('timeout')
+    expect(await code(run('crash'))).toBe('corrupt')
+    const stop = new AbortController()
+    started = () => stop.abort()
+    expect(await code(run('hang', { signal: stop.signal }))).toBe('cancelled')
+    expect(ended).toBe(4)
+  })
+
+  it('refuses a page with far more text than a statement', async () => {
+    expect(await code(read([Array.from({ length: 3000 }, (_, i) => ({ x: 40, y: 40 + (i % 60) * 11, text: 'word '.repeat(16) }) as F.Sheet[number])]))).toBe('too-large')
+  })
+
+  it('analyses hostile text in bounded time', () => {
+    const page = (n: number, lines: [number, string][][]): PageText => ({
+      page: n, width: 612, height: 792, source: 'text',
+      words: lines.flatMap((l, i) => l.map(([x, text]) => ({ text, x0: x, x1: x + text.length * 5, top: 20 + i * 12, bottom: 30 + i * 12, base: 28 + i * 12, h: 10 }))),
+    })
+    const flow = (words: string[]) => { let x = 40; return words.map((w): [number, string] => { const at = x; x += w.length * 5 + 3; return [at, w] }) }
+    const head = [flow(['Checking', 'account', 'number:', '000123456789']), flow(['Statement', 'period', '01/01/2026', '-', '01/31/2026']), flow(['Deposits', 'and', 'withdrawals'])] as [number, string][][]
+    const columns: [number, string][] = [[40, 'Date'], [120, 'Description'], [400, 'Amount'], [500, 'Balance']]
+    const pages = (n: number, lines: [number, string][][]) => Array.from({ length: n }, (_, i) => page(i + 1, [...(i ? [] : head), columns, ...lines]))
+    const repeat = <T,>(n: number, value: T) => Array.from({ length: n }, () => value)
+    const cases = {
+      'very long lines': pages(1, [[[40, 'Account'], [80, `${'-'.repeat(100_000)} number 1234 5678`]], [[40, `${'-'.repeat(150_000)}x`]], flow(repeat(60_000, 'total')), flow(repeat(30_000, '1,234.5'))]),
+      'labels and amounts that almost match': pages(100, repeat(100, flow(['total', 'account', 'account', 'balance', 'fees', 'and', 'employer', 'match', 'roth', '12.3', '1,23.45']))),
+      'thousands of equal rows': pages(100, repeat(300, [[40, '01/05/2026'], [120, 'Shop'], [400, '-1.00'], [500, '5.00']] as [number, string][])),
+      'thousands of tiny items': pages(100, repeat(1500, [[40, 'x']] as [number, string][])),
+    }
+    for (const [name, input] of Object.entries(cases)) {
+      const from = performance.now()
+      const r = parseStatement(input)
+      expect(performance.now() - from, name).toBeLessThan(10_000)
+      if (name.includes('equal')) expect(r.batch.transactions).toHaveLength(30_000)
+      if (name.includes('long')) expect(r.review.pages[0].unread.filter((u) => /too long/.test(u.reason))).toHaveLength(4)
+    }
+  }, 60_000)
 
   it('imports nothing from an invoice or an empty page', async () => {
     const r = await read(F.invoice)

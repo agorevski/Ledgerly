@@ -89,6 +89,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   }
 
   /* Rows the import created */
+  const sold = new Set(data.activities.flatMap((a) => (a.batchId === batch.id ? [] : (a.lots ?? []).map((l) => l.activityId))))
   const seen = new Set<string>()
   for (const r of remap(input.records)) {
     const written = (r.applied as AppliedTransaction | undefined)?.row
@@ -101,7 +102,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
     if ('status' in row && row.status === 'reconciled') reasons.push('reconciled')
     if (others.get(row.id)) reasons.push('other-source')
     if (!same(row, written)) reasons.push('edited')
-    if (table === 'activities' && data.activities.some((a) => a.lots?.some((l) => l.activityId === row.id) && !(a.batchId === batch.id))) reasons.push('in-use')
+    if (table === 'activities' && sold.has(row.id)) reasons.push('in-use')
     if (ask(table, row as unknown as Row, 'created', reasons)) { work.remove(table, row.id); removed++ }
   }
 

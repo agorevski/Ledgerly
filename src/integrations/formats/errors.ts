@@ -19,12 +19,14 @@ export interface Limits {
   unzippedBytes: number
   rows: number
   columns: number
+  /** Cells of a table, or the lines, elements or objects other formats are made of. Limits memory, which rows alone do not. */
+  cells: number
   milliseconds: number
 }
 
 const MB = 1024 * 1024
 export const LIMITS: Limits = {
-  textBytes: 50 * MB, sheetBytes: 25 * MB, unzippedBytes: 300 * MB, rows: 250_000, columns: 300, milliseconds: 120_000,
+  textBytes: 50 * MB, sheetBytes: 25 * MB, unzippedBytes: 300 * MB, rows: 250_000, columns: 300, cells: 4_000_000, milliseconds: 120_000,
 }
 
 export const throwIfAborted = (signal?: AbortSignal) => {
@@ -35,6 +37,9 @@ const n = (value: number) => value.toLocaleString('en-US')
 export const checkBytes = (size: number, max: number) => {
   if (!size) throw new ImportError('empty', 'The file is empty.')
   if (size > max) throw new ImportError('too-large', `The file is larger than ${n(Math.floor(max / MB) || 1)} MB. Export a shorter date range and try again.`)
+}
+export const checkCells = (cells: number, max: number) => {
+  if (cells > max) throw new ImportError('too-large', `The file has more than ${n(max)} separate values. Export a shorter date range and try again.`)
 }
 export const checkRows = (rows: number, max: number) => {
   if (rows > max) throw new ImportError('too-many-rows', `The file has more than ${n(max)} rows. Export a shorter date range and try again.`)

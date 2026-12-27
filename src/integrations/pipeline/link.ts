@@ -1,6 +1,6 @@
-import { addDays, diffDays } from '@/core/dates'
+import { addDays } from '@/core/dates'
 import { put, type Change } from '@/core/store'
-import type { Account, Cents, ISODate, LedgerData, SourceRecord, Transaction } from '@/core/types'
+import type { Account, Activity, Cents, ISODate, LedgerData, SourceRecord, Transaction } from '@/core/types'
 import { knownBalanceId } from '@/data/opening'
 import { balances, compareTx, txEffect } from '@/engine'
 import { same } from './equal'
@@ -41,27 +41,40 @@ export interface MergePlan {
   changes: Change[]
 }
 
+/** Rows of one day and amount that are looked at for a similar name. */
+const NEARBY = 200
+
 const byDay = (a: { date: ISODate }, b: { date: ISODate }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
 
 const findPairs = (data: LedgerData, from: string, into: string, choices: Record<string, boolean>): MergePair[] => {
   const between = (t: Transaction) => t.accountId === from && t.toAccountId === into || t.accountId === into && t.toAccountId === from
   const of = (id: string) => data.transactions.filter((t) => (t.accountId === id || t.toAccountId === id) && !between(t))
-  const slots = new Map<Cents, Transaction[]>()
-  for (const t of of(into)) slots.set(txEffect(t, into), [...(slots.get(txEffect(t, into)) ?? []), t])
+  const kind = (t: Transaction, id: string) => (t.type === 'transfer' ? (t.accountId === id ? t.toAccountId : t.accountId) : '')
+  /** Rows of the other account by what must agree. Rows already paired are dropped from the front, so equal rows stay quick. */
+  const slots = new Map<string, Transaction[]>()
+  const exactKey = (t: Transaction, id: string) => JSON.stringify([txEffect(t, id), t.date, exactText(t.payee), kind(t, id)])
+  const dayKey = (amount: Cents, date: ISODate) => `${amount}|${date}`
+  for (const t of of(into)) {
+    push(slots, exactKey(t, into), t)
+    push(slots, dayKey(txEffect(t, into), t.date), t)
+  }
   const taken = new Set<string>()
+  const find = (key: string, fits: (o: Transaction) => boolean = () => true) => {
+    const list = slots.get(key)
+    if (!list) return undefined
+    let gone = 0
+    while (gone < list.length && taken.has(list[gone].id)) gone++
+    if (gone) list.splice(0, gone)
+    return list.slice(0, NEARBY).find((o) => !taken.has(o.id) && fits(o))
+  }
   const pairs: MergePair[] = []
   const rows = of(from).sort(compareTx)
   const paired = new Set<string>()
-  const kind = (t: Transaction, id: string) => (t.type === 'transfer' ? (t.accountId === id ? t.toAccountId : t.accountId) : '')
   for (const match of ['exact', 'likely'] as const) for (const t of rows) {
     if (paired.has(t.id)) continue
-    const fits = (o: Transaction) => {
-      if (taken.has(o.id)) return false
-      const gap = Math.abs(diffDays(o.date, t.date))
-      if (match === 'exact') return gap === 0 && exactText(o.payee) === exactText(t.payee) && kind(o, into) === kind(t, from)
-      return gap <= 5 && (similarText(o.payee, t.payee) || gap <= 1)
-    }
-    const other = (slots.get(txEffect(t, from)) ?? []).filter(fits).sort((a, b) => Math.abs(diffDays(a.date, t.date)) - Math.abs(diffDays(b.date, t.date)))[0]
+    let other = match === 'exact' ? find(exactKey(t, from)) : undefined
+    for (let gap = 0; match === 'likely' && !other && gap <= 5; gap++) for (const day of [addDays(t.date, -gap), addDays(t.date, gap)])
+      other ??= find(dayKey(txEffect(t, from), day), gap <= 1 ? undefined : (o) => similarText(o.payee, t.payee))
     if (!other) continue
     taken.add(other.id)
     paired.add(t.id)
@@ -123,27 +136,32 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   }
   const holdingOf = (id: string | undefined) => (id ? holdingIds.get(id) ?? id : undefined)
   const activityIds = new Map<string, string>()
-  const usedActivities = new Set<string>()
+  const activityKey = (x: Activity) => JSON.stringify([x.date, x.kind, x.cash, x.holdingId, x.quantity])
+  const twins = new Map<string, string[]>()
+  for (const o of [...data.activities].reverse()) if (o.accountId === into) push(twins, activityKey(o), o.id)
   for (const x of data.activities) {
     if (x.accountId !== from) continue
     const next = { ...x, accountId: into, ...(x.holdingId ? { holdingId: holdingOf(x.holdingId)! } : {}) }
-    const twin = data.activities.find((o) => o.accountId === into && !usedActivities.has(o.id) && o.date === x.date && o.kind === x.kind && o.cash === x.cash && o.holdingId === next.holdingId && o.quantity === x.quantity)
-    if (twin) { usedActivities.add(twin.id); activityIds.set(x.id, twin.id); work.remove('activities', x.id) }
+    const twin = twins.get(activityKey(next))?.pop()
+    if (twin) { activityIds.set(x.id, twin); work.remove('activities', x.id) }
     else { work.put('activities', next); moved++ }
   }
   for (const x of work.all('activities')) if (x.lots?.some((l) => activityIds.has(l.activityId))) work.put('activities', { ...x, lots: x.lots.map((l) => ({ ...l, activityId: activityIds.get(l.activityId) ?? l.activityId })) })
   for (const t of data.trades) if (holdingIds.has(t.holdingId)) work.put('trades', { ...t, holdingId: holdingIds.get(t.holdingId)! })
 
   for (const r of data.recurring) if (r.accountId === from || r.toAccountId === from) work.put('recurring', swap(r))
+  // Rules limited to the account that goes away follow it. A limit to no account at all would apply everywhere.
+  for (const r of data.rules) if (r.when?.accountIds?.includes(from)) work.put('rules', { ...r, when: { ...r.when, accountIds: [...new Set(r.when.accountIds.map((i) => (i === from ? into : i)))] } })
   for (const g of data.goals) if (g.accountId === from) work.put('goals', { ...g, accountId: into })
   for (const s of data.sourceAccounts) if (s.accountId === from) work.put('sourceAccounts', { ...s, accountId: into })
   for (const s of data.retirementDetails) if (s.accountId === from) work.put('retirementDetails', { ...s, accountId: into, ...(s.employerStockId ? { employerStockId: holdingOf(s.employerStockId)! } : {}) })
   for (const x of data.importBatches) if (x.accountIds.includes(from)) work.put('importBatches', { ...x, accountIds: [...new Set(x.accountIds.map((i) => (i === from ? into : i)))] })
   for (const s of data.scenarios) if (s.items.some((i) => i.kind === 'extra-debt' && i.accountId === from)) work.put('scenarios', { ...s, items: s.items.map((i) => (i.kind === 'extra-debt' && i.accountId === from ? { ...i, accountId: into } : i)) })
+  const stated = new Set(data.balanceSnapshots.filter((s) => s.accountId === into).map((s) => [s.date, s.source, s.balance].join('|')))
   for (const s of data.balanceSnapshots) {
     if (s.id === knownBalanceId(from) || s.id === knownBalanceId(into)) work.remove('balanceSnapshots', s.id)
     else if (s.accountId === from) {
-      if (data.balanceSnapshots.some((o) => o.accountId === into && o.date === s.date && o.source === s.source && o.balance === s.balance)) work.remove('balanceSnapshots', s.id)
+      if (stated.has([s.date, s.source, s.balance].join('|'))) work.remove('balanceSnapshots', s.id)
       else work.put('balanceSnapshots', { ...s, accountId: into })
     }
   }

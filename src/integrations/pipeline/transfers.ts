@@ -27,8 +27,19 @@ const SURE = 4
  * and the wording or the source supports it. An equal amount alone is a coincidence until the user says otherwise.
  */
 export const pairSides = (sides: Side[]): Pair[] => {
-  const ins = new Map<string, Side[]>()
-  for (const s of sides) if (s.amount > 0) push(ins, s.amount + '|' + s.date, s)
+  /** Sides that differ in nothing but their id. Files can hold thousands of these, so each kind is compared once. */
+  interface Kind { side: Side; at: number[]; next: number; left: number }
+  const kinds = new Map<string, Kind>()
+  const kindOf = sides.map((s, i) => {
+    const key = JSON.stringify([s.accountId, s.date, s.amount, s.hint, s.named, s.free, s.incoming])
+    let k = kinds.get(key)
+    if (!k) kinds.set(key, (k = { side: s, at: [], next: 0, left: 0 }))
+    k.at.push(i)
+    k.left++
+    return k
+  })
+  const ins = new Map<string, Kind[]>()
+  for (const k of kinds.values()) if (k.side.amount > 0) push(ins, k.side.amount + '|' + k.side.date, k)
   const windows = new Map<ISODate, ISODate[]>()
   const around = (d: ISODate) => {
     let list = windows.get(d)
@@ -39,37 +50,47 @@ export const pairSides = (sides: Side[]): Pair[] => {
   const fits = (out: Side, into: Side) => out.accountId !== into.accountId && (out.incoming || into.incoming) && gapOf(out, into) <= WINDOW
     && (!out.named || out.named === into.accountId) && (!into.named || into.named === out.accountId)
     && (out.hint || into.hint || !!out.named || !!into.named || gapOf(out, into) <= 1)
-  const options = new Map<string, Side[]>()
-  const reverse = new Map<string, Side[]>()
-  const outs = sides.filter((s) => s.amount < 0)
-  for (const out of outs) for (const day of around(out.date)) for (const into of ins.get(-out.amount + '|' + day) ?? []) if (fits(out, into)) {
-    push(options, out.id, into)
-    push(reverse, into.id, out)
+  const options = new Map<Kind, Kind[]>()
+  const reverse = new Map<Kind, Kind[]>()
+  const add = (map: Map<Kind, Kind[]>, a: Kind, b: Kind) => { const list = map.get(a); if (list) list.push(b); else map.set(a, [b]) }
+  for (const out of kinds.values()) if (out.side.amount < 0) for (const day of around(out.side.date)) for (const into of ins.get(-out.side.amount + '|' + day) ?? []) if (fits(out.side, into.side)) {
+    add(options, out, into)
+    add(reverse, into, out)
   }
-  const used = new Set<string>()
-  const best = (s: Side, list: Side[]) => {
-    const open = list.filter((x) => !used.has(x.id))
-    const near = Math.min(...open.map((x) => gapOf(s, x)))
-    return { open, near: open.filter((x) => gapOf(s, x) === near), gap: near }
+  const count = (list: Kind[]) => list.reduce((n, k) => n + k.left, 0)
+  const best = (s: Side, list: Kind[]) => {
+    const open = list.filter((k) => k.left)
+    const gap = open.reduce((m, k) => Math.min(m, gapOf(s, k.side)), Infinity)
+    return { open, near: open.filter((k) => gapOf(s, k.side) === gap), gap }
   }
   /** Several equal transfers between the same two accounts on the same days are interchangeable. */
-  const alike = (list: Side[]) => list.every((x) => x.accountId === list[0].accountId && x.date === list[0].date)
+  const alike = (list: Kind[]) => list.every((k) => k.side.accountId === list[0].side.accountId && k.side.date === list[0].side.date)
+  const used = new Set<number>()
   const pairs: Pair[] = []
   for (const sure of [true, false]) {
-    for (const out of outs) {
-      if (used.has(out.id) || !options.has(out.id)) continue
-      const mine = best(out, options.get(out.id)!)
+    /** Kinds without a pair, and how many pairs there were then. The answer stays the same until another pair is made. */
+    const without = new Map<Kind, number>()
+    for (const [i, out] of sides.entries()) {
+      const kind = kindOf[i]
+      const list = options.get(kind)
+      if (out.amount >= 0 || !list || used.has(i) || without.get(kind) === pairs.length) continue
+      without.set(kind, pairs.length)
+      const mine = best(out, list)
       if (!mine.near.length) continue
-      const into = mine.near[0]
-      const theirs = best(into, reverse.get(into.id)!)
-      if (!theirs.near.includes(out)) continue
+      // The earlier day first, then the order in which the rows came.
+      const to = mine.near.reduce((a, b) => (b.side.date < a.side.date || (b.side.date === a.side.date && b.at[b.next] < a.at[a.next]) ? b : a))
+      const into = sides[to.at[to.next]]
+      const theirs = best(into, reverse.get(to)!)
+      if (!theirs.near.includes(kind)) continue
       const supported = out.hint || into.hint || out.named === into.accountId || into.named === out.accountId
-      const clear = alike(mine.near) && alike(theirs.near) && mine.near.length === theirs.near.length
+      const clear = alike(mine.near) && alike(theirs.near) && count(mine.near) === count(theirs.near)
       const certain = clear && supported && mine.gap <= SURE && out.free && into.free
       if (certain !== sure) continue
-      used.add(out.id)
-      used.add(into.id)
-      pairs.push({ out, into, state: certain ? 'certain' : 'possible', others: Math.max(mine.open.length, theirs.open.length) - 1 })
+      pairs.push({ out, into, state: certain ? 'certain' : 'possible', others: Math.max(count(mine.open), count(theirs.open)) - 1 })
+      used.add(i)
+      kind.left--
+      to.next++
+      to.left--
     }
   }
   return pairs

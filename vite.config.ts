@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -55,6 +56,41 @@ const documentToolsPlugin = (): Plugin => {
   }
 }
 
+/** Hashes of the inline elements of a finished page, as the browser sees them: it reads every line end as \n. */
+const inlineHashes = (html: string, tag: 'script' | 'style') =>
+  [...html.replace(/\r\n?/g, '\n').matchAll(new RegExp(`<${tag}(?![^>]*\\ssrc=)[^>]*>([\\s\\S]*?)</${tag}>`, 'g'))]
+    .map(([, text]) => ` 'sha256-${createHash('sha256').update(text).digest('base64')}'`).join('')
+
+/**
+ * Limits what the built app may run and contact, whatever the host sends. Development needs inline scripts and a socket for
+ * live updates, so it goes without. Only 127.0.0.1 is allowed for the optional local service: `localhost` can also be [::1].
+ */
+const contentSecurityPolicy = (): Plugin => ({
+  name: 'ledgerly-content-security-policy',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (html) => {
+      const policy = [
+        "default-src 'none'",
+        // WebAssembly is for pdf.js and Tesseract. It does not allow eval.
+        `script-src 'self' 'wasm-unsafe-eval'${inlineHashes(html, 'script')}`,
+        "worker-src 'self'",
+        `style-src 'self'${inlineHashes(html, 'style')}`,
+        "img-src 'self' blob: data:",
+        "font-src 'self' data:",
+        "connect-src 'self' http://127.0.0.1:*",
+        "manifest-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+      ].join('; ')
+      // Early in the head, because a policy does not cover what comes before it.
+      if (!/<meta charset[^>]*>/.test(html)) throw new Error('The page needs <meta charset>, which the content security policy follows.')
+      return html.replace(/<meta charset[^>]*>/, (at) => `${at}\n    <meta http-equiv="Content-Security-Policy" content="${policy}">`)
+    },
+  },
+})
+
 const ocrSupport = [...documentTools().keys()].filter((f) => /\/(wasm|standard_fonts)\/[^/]+\.(wasm|js|pfb|ttf)$/.test(f)).map((f) => `/${f}`)
 
 export default defineConfig({
@@ -95,6 +131,8 @@ export default defineConfig({
         }],
       },
     }),
+    // Last, so that it sees everything the others put into the page.
+    contentSecurityPolicy(),
   ],
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
 })

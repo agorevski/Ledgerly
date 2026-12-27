@@ -1,0 +1,42 @@
+.ig-steps { display: grid; gap: 14px; counter-reset: step }
+.ig-steps > li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 2px 12px; counter-increment: step }
+.ig-steps > li::before { content: counter(step); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--sunken); font-size: 13px; font-weight: 600 }
+.ig-steps > li > div { display: grid; gap: 8px; min-width: 0; padding-top: 2px }
+.ig-code { display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border) }
+.ig-code > code { flex: 1; min-width: 0; padding: 5px 0; font: 13px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.ig-share { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2) }
+.ig-share h3 { font-size: 14.5px; color: var(--text) }
+.ig-share ul { display: grid; gap: 6px; padding-left: 18px; list-style: disc }
+.ig-pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px }
+.ig-pair > .field { flex: 1 1 240px; max-width: 340px }
+.ig-pair > .btn { margin-top: 25px }
+.ig-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px }
+.ig-status > .grow { flex-basis: 200px }
+.ig-head { display: flex; align-items: center; gap: 13px; margin-bottom: 14px }
+.ig-head h3 { font-size: 15.5px }
+.ig-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; padding: 11px 14px; border-radius: var(--r-md); background: var(--warning-soft) }
+.ig-error > span { flex: 1 1 220px; min-width: 0 }
+.ig-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-top: 16px }
+.ig-actions > .field { flex: 0 1 220px }
+.ig-more { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border) }
+.ig-more > summary, .ig-original > summary { cursor: pointer; color: var(--text-2) }
+.ig-more > summary { font-weight: 500 }
+.ig-more h4 { margin: 16px 0 6px; font-size: 13.5px; color: var(--text-2) }
+.ig-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; padding: 9px 0 }
+.ig-line > .grow { flex-basis: 180px }
+.ig-chips { display: flex; flex-wrap: wrap; gap: 7px }
+.ig-warning { display: grid; gap: 10px; justify-items: start; padding: 14px 16px; border-radius: var(--r-md); background: var(--warning-soft) }
+.ig-warning > p:first-child { display: flex; gap: 9px }
+.ig-warning ul { display: grid; gap: 5px; padding-left: 18px; list-style: disc }
+.ig-waiting { display: flex; align-items: center; gap: 12px }
+.ig-spinner { flex: none; width: 18px; height: 18px; border: 2.5px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: ig-spin 900ms linear infinite }
+@keyframes ig-spin { to { transform: rotate(360deg) } }
+.ig-link > li { display: grid; gap: 10px; padding: 14px 0 }
+.ig-original { margin-top: 5px; font-size: 13px }
+.ig-original dl { display: grid; gap: 4px; margin-top: 6px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2) }
+.ig-original dl > div { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 12px }
+.ig-original dt { color: var(--text-3); overflow-wrap: anywhere }
+.ig-original dd { overflow-wrap: anywhere }
+.ig-provenance > ul > li, .ig-rows > li { padding: 10px 0 }
+.ig-reason { flex: 1 1 220px; text-align: right; font-size: 13.5px }
+.ig-service > .card-head > .card-aside { flex: none }

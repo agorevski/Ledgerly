@@ -2,11 +2,12 @@ import type { ActivityKind, Cents, ContributionSource, Decimal, ISODate, Securit
 import { parseDate, tidy } from '@/data/import/shared'
 import type { SourceAccountInfo, SourceActivity, SourceHolding, SourceRetirement, SourceSecurity, SourceTransaction } from '../core/types'
 import { emptyFileBatch, NO_QUANTITY, settlePrice } from './apply'
-import { checkRows, ImportError } from './errors'
+import { checkCells, checkRows, ImportError } from './errors'
 import type { Limits } from './errors'
 import { detectDecimalMark, Exact, isNegative, isZero, parseNumber, toCents } from './numbers'
 import { institutionIn } from './presets'
 import { OFX_ASSET_CLASS, securityKind } from './securities'
+import { countOf } from './text'
 import type { FileBatch } from './types'
 
 /** One OFX element. Leaves have `value`, aggregates have `children`. */
@@ -34,7 +35,7 @@ const parseTree = (text: string): { root: Node; complete: boolean } => {
       const node = stack.pop()!
       // A record that was never closed still owns its values.
       if (stack.length === depth || RECORD.test(node.name)) continue
-      stack[stack.length - 1].children.push(...node.children.splice(0))
+      for (const c of node.children.splice(0)) stack[stack.length - 1].children.push(c)
     }
   }
   const start = text.search(/<OFX>/i)
@@ -82,7 +83,11 @@ const findAll = (n: Node, name: string, out: Node[] = []): Node[] => {
 const plain = (n: Node): unknown => {
   if (!n.children.length) return n.value
   const groups = new Map<string, unknown[]>()
-  for (const c of n.children) groups.set(c.name, [...(groups.get(c.name) ?? []), plain(c)])
+  for (const c of n.children) {
+    const same = groups.get(c.name)
+    if (same) same.push(plain(c))
+    else groups.set(c.name, [plain(c)])
+  }
   return Object.fromEntries([...groups].map(([k, v]) => [k, v.length === 1 ? v[0] : v]))
 }
 const day = (s: string): ISODate | undefined => parseDate(s.slice(0, 8), 'ymd') ?? undefined
@@ -95,6 +100,7 @@ const ACCOUNT_KINDS: Record<string, SourceAccountInfo['kind']> = { CHECKING: 'ch
 export const isOfx = (head: string) => /OFXHEADER\s*[:=]|<\?OFX\b|<OFX>/i.test(head)
 
 export const readOfx = (input: string, file: string, limits: Limits): FileBatch => {
+  checkCells(countOf(input, '<'), limits.cells)
   const batch = emptyFileBatch()
   // CDATA is unwrapped in place, keeping its line breaks so line numbers stay right.
   const text = input.includes('<![CDATA[') ? input.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (_, s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')) : input

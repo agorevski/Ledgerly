@@ -35,10 +35,10 @@ export const PRESETS: InstitutionPreset[] = [
   {
     id: 'fidelity', name: 'Fidelity', kind: 'brokerage', match: /\bfidelity\b(?![\s_-]*net\s*benefits)/i, evidence: 'community', verified: false,
     layouts: [{
-      id: 'fidelity-activity', category: 'activity', sign: 'signed', accountKind: 'investment', also: ['type', 'cash balance'],
+      id: 'fidelity-activity', category: 'activity', sign: 'signed', accountKind: 'investment', also: ['type'],
       columns: {
         date: 'run date', action: 'action', symbol: 'symbol', security: 'description', quantity: 'quantity', price: 'price', commission: 'commission',
-        fees: 'fees', accruedInterest: 'accrued interest', amount: 'amount', settlementDate: 'settlement date',
+        fees: 'fees', accruedInterest: 'accrued interest', amount: 'amount', cashBalance: 'cash balance', settlementDate: 'settlement date',
       },
     }],
   },

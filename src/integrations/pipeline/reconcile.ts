@@ -1,4 +1,4 @@
-import { diffDays } from '@/core/dates'
+import { addDays, diffDays } from '@/core/dates'
 import type { BalanceSnapshot, Cents, ISODate, ImportBatch, LedgerData, Transaction } from '@/core/types'
 import { clearedBalance, positions, quantityChecks, txEffect, type HoldingFact } from '@/engine'
 import { moneyText } from '@/engine/text'
@@ -20,6 +20,10 @@ export const onlyAccount = (data: LedgerData, accountId: string): LedgerData => 
   }
 }
 
+/** What the ledger says at the end of a day. The opening balance is what the account held when its first day began, so it also holds for the day before. */
+const balanceOn = (data: LedgerData, accountId: string, date: ISODate): Cents =>
+  clearedBalance({ ...data, accounts: data.accounts.map((a) => (a.id === accountId && a.openingDate === addDays(date, 1) ? { ...a, openingDate: date } : a)) }, accountId, date)
+
 /** Whether swapping two neighbouring digits could explain a difference: such differences are 9 times a power of ten. */
 const swapped = (difference: Cents) => {
   let d = Math.abs(difference)
@@ -36,7 +40,7 @@ export const reconcileBalance = (all: LedgerData, stated: StatedBalance, held: H
   const data = onlyAccount(all, accountId)
   const account = data.accounts[0]
   const { exact: money } = moneyText(all)
-  const calculated = clearedBalance(data, accountId, date)
+  const calculated = balanceOn(data, accountId, date)
   const difference = stated.balance - calculated
   const causes: Reconciliation['causes'] = []
   const add = (cause: LikelyCause, text: string) => void causes.push({ ...cause, text })
@@ -44,7 +48,7 @@ export const reconcileBalance = (all: LedgerData, stated: StatedBalance, held: H
   if (!difference || !account) return done()
 
   if (stated.currency && stated.currency !== (account.currency ?? data.settings.currency)) add({ kind: 'currency' }, `The balance is in ${stated.currency}, not in the currency of this account.`)
-  if (date < account.openingDate) add({ kind: 'before-opening' }, 'The balance is from before the first day this account is tracked.')
+  if (addDays(date, 1) < account.openingDate) add({ kind: 'before-opening' }, 'The balance is from before the first day this account is tracked.')
   const effect = (t: Transaction) => txEffect(t, accountId)
   const pending = data.transactions.filter((t) => t.status === 'pending' && t.date <= date)
   const waiting = pending.reduce((s, t) => s + effect(t), 0)
@@ -57,7 +61,8 @@ export const reconcileBalance = (all: LedgerData, stated: StatedBalance, held: H
   const cleared = data.transactions.filter((t) => t.status !== 'pending' && t.date <= date)
   const recent = cleared.filter((t) => diffDays(t.date, date) <= 100)
   const extra = recent.filter((t) => effect(t) === -difference)
-  for (const t of extra) {
+  // A few of many equal entries are enough to find one that appears twice.
+  for (const t of extra.slice(0, 50)) {
     const twin = cleared.find((o) => o.id !== t.id && effect(o) === effect(t) && Math.abs(diffDays(o.date, t.date)) <= 5 && similarText(o.payee, t.payee))
     if (twin) { add({ kind: 'duplicate', transactionIds: [t.id, twin.id] }, `${t.payee} for ${money(Math.abs(difference))} appears twice.`); break }
   }
@@ -80,7 +85,7 @@ export const reconcileBalance = (all: LedgerData, stated: StatedBalance, held: H
   }
 
   const checks = data.balanceSnapshots.filter((s) => s.accountId === accountId && s.date < date && !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 24)
-  const off = checks.map((s) => ({ s, difference: s.balance - clearedBalance(data, accountId, s.date) }))
+  const off = checks.map((s) => ({ s, difference: s.balance - balanceOn(data, accountId, s.date) }))
   const good = off.find((x) => !x.difference)
   if (good) add({ kind: 'since', date: good.s.date }, `Both agreed on ${good.s.date}, so look for something missing or extra after that day.`)
   else if (off.some((x) => x.difference === difference) || !account.openingBalance) add({ kind: 'opening-balance' }, off.length ? 'The difference is the same on earlier dates, so the opening balance is probably wrong.' : 'The opening balance is zero and may never have been entered.')

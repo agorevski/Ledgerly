@@ -1,0 +1,110 @@
+# Financial data architecture
+
+For developers. How data from files and connected institutions becomes entries in the ledger. The stored tables are described in
+[financial-data-schema.md](financial-data-schema.md), and adding a source in
+[provider-integration-guide.md](provider-integration-guide.md).
+
+## Overview
+
+```
+ file ──► manual provider ──► formats / pdf ──┐
+                                              ├──► SourceBatch ──► pipeline ──► commit() ──► IndexedDB
+ bank ──► Plaid ──► local service ──► plaid ──┘        ▲
+                                     provider          │
+                                                  sync engine (schedule, retry, checkpoint)
+```
+
+| Part | Path | Responsibility |
+| --- | --- | --- |
+| Contract | `src/integrations/core` | The provider interface, the source records and the registry |
+| Providers | `src/integrations/providers` | Turn one source into a `SourceBatch`. They never touch the database |
+| File readers | `src/integrations/formats`, `src/integrations/pdf` | Detect, parse and map files |
+| Pipeline | `src/integrations/pipeline` | The only code that writes imported data |
+| Sync engine | `src/integrations/sync` | Runs, retries, locks and schedules. Knows nothing about Plaid |
+| Runtime | `src/app/sync.ts` | Connects the engine to the ledger and the registry |
+| Local service | `server/` | Optional Node program that holds the Plaid keys. A separate package |
+| Calculations | `src/engine` | Balances, lots, gains. Reads the ledger, knows nothing about sources |
+
+The app works without the service, without a network and without any connection. Provider and synchronisation code is loaded when it is first
+needed, and with no active connection nothing is requested.
+
+## From source to ledger
+
+`planImport` and `applyImport` in [`pipeline/store.ts`](../src/integrations/pipeline/store.ts) run these steps for files. `storeSync` runs
+the same steps for synchronised data.
+
+1. **Validation.** Dates, amounts and numbers must be valid. A bad row is rejected with its original values; the others continue.
+2. **Normalisation.** Payees are cleaned and amounts become signed cents. The original is kept in a source record.
+3. **Account matching.** An existing link between a source account and an account wins. Otherwise accounts are suggested by number,
+   institution, type, name and shared rows. A suggestion is never applied without the user.
+4. **Duplicate detection.** See below.
+5. **Classification.** The user's rules, then the category named by the source, then earlier choices for the same payee, then built-in
+   wording. Transfers between owned accounts are paired so that they count once.
+6. **Persistence.** Rows, originals, batch, audit entry, checkpoint and sync run are written in one database transaction.
+7. **Reconciliation.** Stated balances are compared with the ledger, with likely causes for a difference.
+
+Planning is pure and changes nothing. Before saving, the plan is made again. If the ledger changed in between, nothing is saved and the new
+plan is shown.
+
+### Duplicates
+
+Rows are compared in this order, within one account:
+
+1. The source's own id. Synchronised sources are trusted with it. Files reuse and change ids, so there the values must agree too.
+2. An exact fingerprint of date, amount and description, first within the same source, then across sources.
+3. Likeness: the same amount within a few days. This never decides alone. Those rows wait for review.
+
+Each existing entry answers for one incoming row at most, so two equal purchases stay two. A pending entry becomes the posted one by its id
+when the source gives one, and is otherwise proposed. A row the user deleted or declined does not come back.
+
+### When nobody can be asked
+
+A synchronisation runs unattended. Rows that need a decision, and rows of accounts that are not linked, are kept in review and are not part of
+any balance.
+
+### Later changes
+
+For each row the pipeline keeps what it last wrote. A later update changes only fields the user has not touched, and reports the rest as
+conflicts. Reconciled entries keep their date and amount.
+
+### Undo
+
+Undoing a batch removes or restores only what that batch did. Entries that were edited, reconciled, used elsewhere or confirmed by another
+source stay unless the user decides otherwise. The records and the audit entry remain, and the connection's checkpoint moves back if no later
+run has moved it. Imports clear the ordinary undo history, so they are undone from the import history instead.
+
+## Synchronisation
+
+- One run at a time per connection, across tabs, through Web Locks where the browser has them.
+- Up to 5 attempts for `network`, `rate-limited` and `not-ready`, with exponential backoff and jitter, never earlier than the source asked.
+  Other errors end the run at once.
+- The checkpoint is saved only together with its data. After a failure the same data is fetched again.
+- Schedules run only while Ledgerly is open, and only for providers that the user has turned on. They are checked every 5 minutes, when the tab becomes visible and when the network returns.
+  After a failure the next scheduled run waits at least an hour.
+- `moreExpected` in a batch plans a follow-up after 1 minute, then 2, 5, 15, 60 and 360.
+
+Plaid cannot send webhooks to a local app, so Ledgerly polls.
+
+## Investments
+
+`activities` are the facts. Lots, average cost, gains and holdings are calculated each time by
+[`src/engine/accounting.ts`](../src/engine/accounting.ts). Unknown cost stays unknown and makes the result incomplete rather than zero. When a
+statement lists shares but no history, the pipeline creates an opening position whose cost is unknown unless it is stated.
+
+## How it is tested
+
+| What | Command |
+| --- | --- |
+| App: readers, pipeline, engine, providers | `npm test` |
+| Local service against a mock Plaid server | `cd server && npm test` |
+| PDF reading and OCR in a browser | `node src/integrations/pdf/e2e/run.mjs` |
+| Connection screens with the real service and mock Plaid | `node src/pages/integrations/e2e/run.mjs` |
+
+The browser scripts need Playwright's Chromium (`npx playwright install chromium`), and the last one also needs `npm install` in `server/`.
+
+All test data is synthetic. No real statement, export or institution has been used, and there has been no run against the real Plaid.
+
+## Known limits
+
+- One currency per account. Other currencies are rejected or sent to review; nothing is converted.
+- The checkpoint and pairing belong to one browser. There is no sync between devices.

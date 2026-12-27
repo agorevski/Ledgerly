@@ -2,7 +2,7 @@ import { addDays, diffDays } from '@/core/dates'
 import { decimalOf, parseNumber as parse } from '@/core/number'
 import { del, put, useLedger, type Change } from '@/core/store'
 import { knownBalanceId } from '@/data/opening'
-import type { Account, AccountKind, Cents, ISODate, LedgerData, Recurring, ScenarioItem, Transaction } from '@/core/types'
+import type { Account, AccountKind, Cents, ISODate, LedgerData, Recurring, Rule, ScenarioItem, Transaction } from '@/core/types'
 import { isDebt, register, trackedFrom, type RegisterRow, type Step } from '@/engine'
 
 const ledgerLocale = () => useLedger.getState().settings.locale
@@ -76,6 +76,14 @@ export const moveTargets = (data: LedgerData, id: string): Account[] => {
   return data.accounts.filter((a) => a.id !== id && !a.archived && a.kind !== 'asset' && (!invested || a.kind === 'investment'))
 }
 
+/** Rules limited to an account that goes away follow it, or go when it was their only one: without the limit they would apply everywhere. */
+const rulesWithout = (rules: Rule[], id: string, targetId?: string): Change[] => rules.flatMap((r): Change[] => {
+  const accountIds = r.when?.accountIds
+  if (!accountIds?.includes(id)) return []
+  const next = [...new Set(accountIds.flatMap((x) => (x !== id ? [x] : targetId ? [targetId] : [])))]
+  return [next.length ? put('rules', { ...r, when: { ...r.when, accountIds: next } }) : del('rules', r.id)]
+})
+
 /**
  * Everything to change when an account is deleted, leaving no dangling references.
  * With a target, history moves there and the two balances are combined. Without one, history is deleted, and
@@ -143,6 +151,8 @@ export const planDelete = (data: LedgerData, id: string, targetId?: string): Cha
   for (const b of data.importBatches) {
     if (b.accountIds.includes(id)) changes.push(put('importBatches', { ...b, accountIds: [...new Set(b.accountIds.flatMap((x) => (x !== id ? [x] : target ? [target.id] : [])))] }))
   }
+
+  changes.push(...rulesWithout(data.rules, id, target?.id))
 
   for (const g of data.goals) {
     if (g.accountId !== id) continue

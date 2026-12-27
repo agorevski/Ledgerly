@@ -8,6 +8,9 @@ import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
 import { registerPWA } from './app/pwa'
 import { useLedger } from './core/store'
+import { registerProvider } from './integrations/core'
+
+registerProvider('manual', async () => (await import('./integrations/providers/manual')).createManualProvider())
 
 const root = createRoot(document.getElementById('root')!)
 

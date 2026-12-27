@@ -33,3 +33,10 @@
   .wl-page .table tr > :first-child { padding-left: var(--pad-card) }
   .wl-page .table tr > :last-child { padding-right: var(--pad-card) }
 }
+/* Radio choices with an explanation. Also used by Settings. */
+.acc-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0 }
+.acc-choice label { display: flex; gap: 11px; padding: 11px 14px; border: 1px solid var(--border-strong); border-radius: var(--r-md); cursor: pointer }
+.acc-choice label:has(:checked) { border-color: var(--accent); background: var(--accent-soft) }
+.acc-choice label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
+.acc-choice input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent); outline: none }
+.acc-choice b { font-weight: 550 }

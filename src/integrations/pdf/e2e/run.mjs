@@ -103,6 +103,13 @@ try {
   assert.equal((await image(page, scans.checking, 'recognising')).error, 'cancelled')
   step('cancelled during OCR')
 
+  const analysis = await page.evaluate(async () => {
+    const made = () => window.pdf.fixtures.makePdf(window.pdf.fixtures.card)
+    return [(await window.pdf.read(made(), {}, 'analysing')).error, (await window.pdf.read(made(), { limits: { analyseMs: 0 } })).error, (await window.pdf.read(made())).batch.transactions.length]
+  })
+  assert.deepEqual(analysis, ['cancelled', 'timeout', 4])
+  step('the analysis worker stops when cancelled or late')
+
   const md5 = (hex) => createHash('md5').update(Buffer.from(hex, 'hex')).digest('hex')
   await page.exposeFunction('md5hex', md5)
   const locked = await page.evaluate(async () => {

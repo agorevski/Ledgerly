@@ -43,6 +43,32 @@ class Doubts {
   }
 }
 
+interface CashRow { date: ISODate; /** Undefined when the row does not say how it moved cash. */ amount?: Cents; balance?: Cents; currency?: string; original: unknown; row: number; confidence: number }
+
+/**
+ * The latest cash balance at the end of a day, if every printed balance follows from the one before it and the rows in between.
+ * Files list days in either direction, and the rows of one day in either direction as well. Undefined when neither
+ * reading fits, or when both fit and give different results.
+ */
+const closingCash = (rows: CashRow[]): CashRow | undefined => {
+  if (new Set(rows.map((r) => r.currency)).size > 1) return undefined
+  const found = new Map<string, CashRow>()
+  for (const order of [rows, [...rows].reverse()]) {
+    const list = [...order].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    let expected: number | undefined
+    const follows = list.every((r) => {
+      if (expected !== undefined) expected += r.amount ?? NaN
+      if (r.balance === undefined) return true
+      const fits = expected === undefined || expected === r.balance
+      expected = r.balance
+      return fits
+    })
+    const last = follows && list.findLast((r, i) => r.balance !== undefined && list[i + 1]?.date !== r.date)
+    if (last) found.set(`${last.date}|${last.balance}`, last)
+  }
+  return found.size === 1 ? [...found.values()][0] : undefined
+}
+
 export const emptyFileBatch = (): FileBatch => ({ ...emptyBatch(), securities: [], prices: [] })
 
 /** Fixes bond prices quoted per 100 of face value, and reports totals that do not add up. */
@@ -119,6 +145,7 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
   const left: string[] = []
   let repeated = 0
   const running: { date: ISODate; amount: Cents; balance: Cents; account: string; original: unknown; row: number; confidence: number; currency?: string }[] = []
+  const cashRows = new Map<string, CashRow[]>()
   const vesting = new Map<string, { account: string; asOf: ISODate; balances: (Cents | undefined)[]; ratios: (Decimal | undefined)[]; sources: NonNullable<SourceRetirement['sources']>; schedule: NonNullable<SourceRetirement['vestingSchedule']>; formulas: Set<string>; originals: unknown[]; row: number; doubts: Doubts }>()
   /** Rows describe the plan rather than what happened in it, so a balance column is the balance of a source. */
   const describesPlan = category === 'retirement' && !has('amount') && !has('action') && !has('quantity') && !(Object.keys(WIDE_SOURCES) as Field[]).some(has)
@@ -396,6 +423,15 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
     }
     if ('review' in reading && reading.review) doubts.add(reading.review as string, 0.5)
 
+    const noteCash = (amount: Cents | undefined, on = date) => {
+      if (!has('cashBalance')) return
+      const printed = number('cashBalance')
+      const balance = printed ? toCents(printed) : null
+      const row: CashRow = { date: on, original, row: location.row, confidence: doubts.confidence, ...(amount !== undefined ? { amount } : {}), ...(balance?.exact ? { balance: balance.cents } : {}), ...(currency ? { currency } : {}) }
+      const list = cashRows.get(account)
+      if (list) list.push(row)
+      else cashRows.set(account, [row])
+    }
     const memo = get('description')
     const words = [action, ...[named, memo].filter((s) => s && !/^no description$/i.test(s) && !action.toLowerCase().includes(s.toLowerCase()))]
     const description = tidy([...new Set(words)].join(' ')) || 'No description'
@@ -404,6 +440,7 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
       if (!stated) { reject(stated === undefined ? 'The amount is missing' : 'The amount is zero'); continue }
       if (mapping.sign === 'by-action') doubts.add('The file does not say whether this is money in or out.', 0.4)
       addTransaction(date, stated, description, account, currency)
+      noteCash(stated, batch.transactions[batch.transactions.length - 1].date)
       continue
     }
     let kind: ActivityKind = reading.kind === 'cash' ? 'other' : reading.kind
@@ -454,6 +491,9 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
       else reject('The amount is zero')
       continue
     }
+    // As the import records it: shares moved in kind and splits leave the cash alone, and a trade in the cash fund is no simple payment.
+    const inKind = kind === 'split' || (moved && (kind === 'transfer-in' || kind === 'transfer-out'))
+    noteCash(security?.kind === 'cash' && moved ? undefined : cash ?? (inKind ? 0 : undefined))
     const settlementDate = otherDate('settlementDate')
     const [, effective] = splitAsOf(get('date'))
     if (effective) doubts.add(`The institution dates this as of ${effective}.`)
@@ -463,6 +503,16 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
       ...(price ? { price: abs(price) } : {}), ...(fee.length ? { fee: fee.reduce((s, f) => s + Math.abs(f), 0) } : {}),
       ...(cash !== undefined ? { cash } : {}), ...(ratio ? { ratio } : {}), ...(costBasis !== undefined ? { costBasis } : {}),
       ...(contribution ? { contribution } : {}), ...(currency ? { currency } : {}), ...(multiplier && !isZero(multiplier) ? { multiplier } : {}), ...(capitalGain ? { capitalGain } : {}), ...(get('externalId') ? { externalId: get('externalId') } : {}), ...doubts.fields,
+    })
+  }
+
+  for (const [account, rows] of cashRows) {
+    if (rows.filter((r) => r.balance !== undefined).length < 2) continue
+    const last = closingCash(rows)
+    if (!last) { batch.warnings.push('The cash balances in the file do not follow from the amounts, so they were not used. Rows may be missing or out of order.'); continue }
+    batch.holdings.push({
+      account, security: { name: 'Cash', kind: 'cash', ...(last.currency ? { currency: last.currency } : {}) }, assetClass: 'cash', date: last.date, value: last.balance!, original: last.original,
+      location: { file: context.file, row: last.row }, ...(last.confidence < 1 ? { confidence: last.confidence } : {}),
     })
   }
 

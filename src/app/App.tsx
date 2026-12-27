@@ -12,16 +12,15 @@ import { Onboarding } from './Onboarding'
 import { requestPersistence } from './pwa'
 import { ROUTES, useRoute, type RouteId } from './router'
 import { useShortcuts } from './shortcuts'
+import { startSync } from './sync'
 import { Sidebar } from './Sidebar'
-import { closeImport, closeTransaction, useUI } from './ui-store'
+import { closeTransaction, useUI } from './ui-store'
 
 const modules = import.meta.glob<{ default: ComponentType }>('../pages/*/index.tsx')
 const loader = (r: RouteId) => modules[`../pages/${r}/index.tsx`]
 const pages = Object.fromEntries(ROUTES.map((r) => [r, lazy(loader(r))])) as Record<RouteId, LazyExoticComponent<ComponentType>>
 const loadTransactionDialog = () => import('@/pages/transactions/TransactionDialog')
-const loadImportDialog = () => import('@/pages/transactions/ImportDialog')
 const TransactionDialog = lazy(loadTransactionDialog)
-const ImportDialog = lazy(loadImportDialog)
 
 class ErrorBoundary extends Component<{ children: ReactNode; onClose?: () => void }, { error: Error | null }> {
   state: { error: Error | null } = { error: null }
@@ -73,6 +72,7 @@ function Shell() {
   const shown = useRef(route)
   const Page = pages[route]
   useShortcuts()
+  useEffect(startSync, [])
 
   useEffect(() => { document.title = `${title} · Ledgerly` }, [title])
   useEffect(() => {
@@ -101,7 +101,7 @@ function Shell() {
     void requestPersistence()
     // Fetch the other pages while idle, so that switching is instant.
     const t = setTimeout(() => {
-      for (const load of [...ROUTES.map(loader), loadTransactionDialog, loadImportDialog]) load().catch(() => undefined)
+      for (const load of [...ROUTES.map(loader), loadTransactionDialog]) load().catch(() => undefined)
     }, 1500)
     return () => clearTimeout(t)
   }, [])
@@ -126,11 +126,9 @@ function Shell() {
 
 function Overlays() {
   const request = useUI((s) => s.transaction)
-  const importing = useUI((s) => s.importing)
   return (
     <>
       {request && <ErrorBoundary onClose={closeTransaction}><Suspense><TransactionDialog {...request} onClose={closeTransaction} /></Suspense></ErrorBoundary>}
-      {importing && <ErrorBoundary onClose={closeImport}><Suspense><ImportDialog onClose={closeImport} /></Suspense></ErrorBoundary>}
     </>
   )
 }

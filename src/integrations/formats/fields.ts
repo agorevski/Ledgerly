@@ -3,7 +3,7 @@ import type { DataCategory } from './types'
 
 export type Field =
   | 'date' | 'postedDate' | 'settlementDate' | 'asOf' | 'description' | 'merchant' | 'memo' | 'amount' | 'debit' | 'credit' | 'type' | 'category'
-  | 'balance' | 'available' | 'currency' | 'account' | 'accountName' | 'checkNumber' | 'externalId' | 'status'
+  | 'balance' | 'cashBalance' | 'available' | 'currency' | 'account' | 'accountName' | 'checkNumber' | 'externalId' | 'status'
   | 'action' | 'symbol' | 'cusip' | 'isin' | 'security' | 'securityType' | 'quantity' | 'price' | 'commission' | 'fees' | 'accruedInterest'
   | 'value' | 'costBasis' | 'averageCost' | 'ratio'
   | 'multiplier' | 'matchFormula' | 'serviceYears' | 'contributionSource' | 'vestedBalance' | 'vestedRatio'
@@ -11,7 +11,7 @@ export type Field =
 
 export const FIELD_LABELS: Record<Field, string> = {
   date: 'Date', postedDate: 'Posted date', settlementDate: 'Settlement date', asOf: 'As of date', description: 'Description', merchant: 'Merchant',
-  memo: 'Memo', amount: 'Amount', debit: 'Debit', credit: 'Credit', type: 'Debit or credit', category: 'Category', balance: 'Balance',
+  memo: 'Memo', amount: 'Amount', debit: 'Debit', credit: 'Credit', type: 'Debit or credit', category: 'Category', balance: 'Balance', cashBalance: 'Cash balance',
   available: 'Available balance', currency: 'Currency', account: 'Account number', accountName: 'Account name', checkNumber: 'Check number',
   externalId: 'Transaction ID', status: 'Status', action: 'Action', symbol: 'Symbol', cusip: 'CUSIP', isin: 'ISIN', security: 'Security name',
   securityType: 'Security type', quantity: 'Quantity', price: 'Price', commission: 'Commission', fees: 'Fees', accruedInterest: 'Accrued interest',
@@ -41,6 +41,7 @@ const TITLES: Record<Field, string[]> = {
   type: ['debit credit', 'credit debit', 'dr cr', 'cr dr', 'debit or credit', 'credit or debit', 'credit debit indicator', 'transaction type', 'type'],
   category: ['category', 'categories', 'category name'],
   balance: ['balance', 'running balance', 'account balance', 'ending balance', 'closing balance', 'current balance', 'ledger balance', 'total balance', 'saldo'],
+  cashBalance: ['cash balance', 'running cash balance', 'running balance', 'balance'],
   available: ['available balance', 'available'],
   currency: ['currency', 'currency code', 'ccy', 'price currency'],
   account: ['account number', 'account no', 'account', 'card no', 'card number', 'account id', 'account number last 4'],
@@ -80,7 +81,7 @@ const TITLES: Record<Field, string[]> = {
 /** Order matters: earlier fields claim a shared title first. */
 const USED: Record<DataCategory, Field[]> = {
   transactions: ['date', 'postedDate', 'debit', 'credit', 'amount', 'description', 'balance', 'available', 'category', 'type', 'merchant', 'memo', 'currency', 'account', 'accountName', 'checkNumber', 'externalId', 'status'],
-  activity: ['date', 'postedDate', 'settlementDate', 'symbol', 'cusip', 'isin', 'action', 'quantity', 'price', 'commission', 'fees', 'accruedInterest', 'debit', 'credit', 'amount', 'security', 'description', 'memo', 'ratio', 'multiplier', 'contributionSource', 'securityType', 'currency', 'account', 'accountName', 'externalId'],
+  activity: ['date', 'postedDate', 'settlementDate', 'symbol', 'cusip', 'isin', 'action', 'quantity', 'price', 'commission', 'fees', 'accruedInterest', 'debit', 'credit', 'amount', 'cashBalance', 'security', 'description', 'memo', 'ratio', 'multiplier', 'contributionSource', 'securityType', 'currency', 'account', 'accountName', 'externalId'],
   holdings: ['symbol', 'cusip', 'isin', 'security', 'quantity', 'averageCost', 'costBasis', 'price', 'value', 'asOf', 'securityType', 'vestedBalance', 'vestedRatio', 'currency', 'account', 'accountName'],
   balances: ['asOf', 'balance', 'available', 'currency', 'account', 'accountName'],
   retirement: ['date', 'asOf', 'employeeTraditional', 'employeeRoth', 'afterTax', 'employerMatch', 'employerOther', 'rollover', 'contributionSource', 'vestedBalance', 'vestedRatio', 'matchFormula', 'serviceYears', 'balance', 'action', 'symbol', 'cusip', 'security', 'quantity', 'price', 'fees', 'amount', 'description', 'currency', 'account', 'accountName'],

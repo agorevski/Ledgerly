@@ -6,11 +6,11 @@ import { balances, clearedBalance, Dec, dec, investmentBook, investmentEntries, 
 import type { SourceHolding, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { createClassifier } from './classify'
 import { same } from './equal'
-import { KnownRows } from './known'
+import { KnownRows, push } from './known'
 import { activityValues, runSteps, type Progress } from './plan'
 import { onlyAccount, reconcileBalance, type HeldAmount } from './reconcile'
 import { applyEdits, balanceDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
-import { completeSecurity, findHolding, findSecurity, impliedCash, newHolding, newSecurity } from './securities'
+import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
 import { securityKey } from './text'
 import type {
   AppliedActivity, AppliedTransaction, Decision, Decisions, Edits, Held, ImportAudit, ImportOpening, ImportPlan, ImportReport, PlanItem, SourceValues,
@@ -144,13 +144,15 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   /* Securities and holdings */
   const extras = new Map((batch.securities ?? []).map((s) => [securityKey(s), s]))
   const holdingIds = new Map<string, string>()
+  const index = new SecurityIndex(data.securities, data.holdings)
+  let holdingCount = data.holdings.length
   const ensureSecurity = (s: SourceSecurity) => {
     const more = { ...extras.get(securityKey(s)), ...Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) } as SourceSecurity
-    const there = findSecurity(more, work.all('securities'))
-    if (!there) work.put('securities', newSecurity(more, createId()))
+    const there = index.security(more)
+    if (!there) index.putSecurity(work.put('securities', newSecurity(more, createId())))
     else {
       const next = completeSecurity(there, more)
-      if (!same(next, there)) work.put('securities', next)
+      if (!same(next, there)) index.putSecurity(work.put('securities', next))
     }
     return more
   }
@@ -159,8 +161,9 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     let id = holdingIds.get(key)
     if (!id) {
       const more = ensureSecurity(s)
-      const there = findHolding(more, accountId, work.all('holdings'), work.all('securities'))
-      id = (there ?? work.put('holdings', newHolding(more, accountId, work.all('holdings').length, createId()))).id
+      const there = index.holding(more, accountId)
+      if (!there) index.addHolding(work.put('holdings', newHolding(more, accountId, holdingCount++, (id = createId()))))
+      id ??= there!.id
       holdingIds.set(key, id)
     }
     return id
@@ -357,7 +360,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     }
     if (h.quantity === undefined) {
       valueOnly.add(accountId)
-      const there = findHolding(h.security, accountId, work.all('holdings'), work.all('securities'))
+      const there = index.holding(h.security, accountId)
       return void record(item, 'created', { ...(there ? { targetId: there.id } : {}), applied: { ...(there ? { holdingId: there.id } : {}), date: h.date, value: h.value, ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) } })
     }
     const holdingId = ensureHolding(h.assetClass ? { ...h.security, assetClass: h.assetClass } : h.security, accountId)
@@ -380,7 +383,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
       ...(b.available !== undefined ? { available: b.available } : {}), ...(b.currency ? { currency: b.currency } : {}),
     }
     work.put('balanceSnapshots', row)
-    anchors.set(accountId, [...(anchors.get(accountId) ?? []), { date, balance: b.balance }])
+    push(anchors, accountId, { date, balance: b.balance })
     record(item, op === 'update' || there ? 'updated' : 'created', { targetId: row.id, applied: { row } })
     return there ? 'updated' as const : 'created' as const
   }
@@ -475,7 +478,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   let unpriced = 0
   for (const p of batch.prices ?? []) {
     const price = dec(p.price)
-    const targets = involved.flatMap((id) => findHolding(p.security, id, work.all('holdings'), work.all('securities')) ?? [])
+    const targets = involved.flatMap((id) => index.holding(p.security, id) ?? [])
     if (!price || !targets.length || p.security.kind === 'option') { unpriced++; continue }
     for (const h of targets) if (!prices.get(h.id)?.has(p.date)) addPrice(h.id, p.date, price)
   }
@@ -484,17 +487,28 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   for (const [id, days] of prices) {
     const h = work.get('holdings', id)!
     // A price that is already there stays: the user may have entered it.
-    const added = [...days].filter(([d]) => !h.prices.some((p) => p.date === d)).map(([date, price]) => ({ date, price }))
+    const priced = new Set(h.prices.map((p) => p.date))
+    const added = [...days].filter(([d]) => !priced.has(d)).map(([date, price]) => ({ date, price }))
     if (added.length) work.put('holdings', { ...h, prices: [...h.prices, ...added].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) })
   }
 
   /* Positions */
   const placed: { accountId: string; date: ISODate; value: Cents }[] = []
-  for (const date of [...new Set(facts.map((f) => f.date))].sort()) {
+  const factsOn = new Map<ISODate, typeof facts>()
+  for (const f of facts) push(factsOn, f.date, f)
+  const isPosition = (id: string) => id.startsWith(POSITION)
+  const before = facts.length ? new Set([...data.activities.map((a) => a.id), ...data.trades.map((t) => t.id)]) : new Set<string>()
+  for (const [date, onDay] of [...factsOn].sort(([a], [b]) => (a < b ? -1 : 1))) {
     yield { step: 'saving', done: n, total: plan.items.length }
     const next = work.ledger()
     const book = investmentBook(next, date)
-    for (const f of facts.filter((x) => x.date === date)) {
+    const tradesOf = new Map<string, LedgerData['trades']>()
+    for (const t of next.trades) push(tradesOf, t.holdingId, t)
+    const activitiesOf = new Map<string, Activity[]>()
+    for (const a of next.activities) if (a.holdingId) push(activitiesOf, a.holdingId, a)
+    let at = 0
+    for (const f of onDay) {
+      if (++at % 250 === 0) yield { step: 'saving', done: n, total: plan.items.length }
       const stated = dec(f.quantity)!
       const held = book.holdings.get(f.holdingId)!.held
       const gap = stated.minus(held)
@@ -506,9 +520,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
         work.put('activities', a)
         placed.push({ accountId: f.accountId, date: a.date, value })
       }
-      const entries = investmentEntries({ trades: next.trades.filter((t) => t.holdingId === f.holdingId), activities: next.activities.filter((a) => a.holdingId === f.holdingId), holdings: next.holdings })
-      const isPosition = (id: string) => id.startsWith(POSITION)
-      const before = new Set([...data.activities.map((a) => a.id), ...data.trades.map((t) => t.id)])
+      const entries = investmentEntries({ trades: tradesOf.get(f.holdingId) ?? [], activities: activitiesOf.get(f.holdingId) ?? [], holdings: [book.holdings.get(f.holdingId)!.holding] })
       const value = f.value ?? 0
       const last = entries.at(-1)
       if (wish !== 'leave') {

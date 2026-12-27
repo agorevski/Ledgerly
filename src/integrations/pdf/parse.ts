@@ -26,7 +26,7 @@ interface Row {
   unclearColumn: boolean
 }
 
-interface Draft { kind: ReviewItem['kind']; item: { confidence?: number; warnings?: string[] }; lines: TLine[]; verified: boolean; failed: boolean }
+interface Draft { kind: ReviewItem['kind']; /** Position in the batch. */ index: number; item: { confidence?: number; warnings?: string[] }; lines: TLine[]; verified: boolean; failed: boolean }
 
 interface TxDraft { row: Row; tx: SourceTransaction; draft: Draft; balance?: Cents }
 
@@ -58,6 +58,8 @@ const NOISE = /^(page \d+( of \d+)?|\d+ of \d+|\d+\s*\/\s*\d+)$|^continued\b|int
 const FILLER = /^(on|as|of|at|for|the|this|period|to|through|:|[.·…_ ]+|\*+|[-–—]|usd|\([^)]*\))$/i
 const TOTAL = /^(?:sub-?|grand |account |portfolio |plan )?totals?\b/i
 
+const MAX_LINE = 1000
+
 const digits = (s: string) => s.replace(/\D/g, '')
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 const abs = Math.abs
@@ -74,7 +76,10 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
     })),
   }
   const pageReview = new Map(review.pages.map((p) => [p.page, p]))
-  const raw = pages.flatMap(linesOf)
+  const printed = pages.flatMap(linesOf)
+  // No statement prints a line this long, and matching labels in it takes time that grows with its square.
+  const raw = printed.filter((l) => l.text.length <= MAX_LINE)
+  for (const l of printed) if (l.text.length > MAX_LINE) pageReview.get(l.page)?.unread.push({ text: `${l.text.slice(0, MAX_LINE)}…`, box: boxOf(l), reason: 'This line is too long to be part of a statement.', ocr: l.ocr })
   if (!raw.length) return { batch, review }
 
   const text = raw.map((l) => l.text).join('\n')
@@ -143,8 +148,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
 
     const drafts: Draft[] = []
     const add = <T extends Draft['item']>(kindOfItem: Draft['kind'], list: T[], item: T, from: TLine[]): Draft => {
-      list.push(item)
-      const draft = { kind: kindOfItem, item, lines: from, verified: false, failed: false }
+      const draft = { kind: kindOfItem, index: list.push(item) - 1, item, lines: from, verified: false, failed: false }
       drafts.push(draft)
       return draft
     }
@@ -191,9 +195,8 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
       const ocr = d.lines.some((l) => l.ocr)
       const warned = (d.item.warnings?.length ?? 0) > 0
       d.item.confidence = ocr ? (d.failed ? 0.25 : d.verified && !warned ? 0.7 : 0.4) : d.failed ? 0.4 : d.verified ? (warned ? 0.75 : 0.95) : warned ? 0.5 : 0.6
-      const list = batch[d.kind] as unknown[]
       pageReview.get(d.lines[0].page)?.items.push({
-        kind: d.kind, index: list.indexOf(d.item), text: d.lines.map((l) => l.text).join('\n'), boxes: d.lines.map(boxOf), confidence: d.item.confidence, ocr,
+        kind: d.kind, index: d.index, text: d.lines.map((l) => l.text).join('\n'), boxes: d.lines.map(boxOf), confidence: d.item.confidence, ocr,
       })
     }
 
@@ -207,8 +210,9 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         batch.warnings.push(`Check ${r.check} is listed twice on the statement and was read once.`)
         return false
       })
+      const styles = signStyles(rows)
       const money = rows.flatMap((r): { row: Row; cents?: Cents; balance?: Cents }[] => {
-        const cents = directed(r, rows, own)
+        const cents = directed(r, styles, own)
         const b = r.values.get('balance')?.money
         return [{ row: r, cents, balance: b && (owed ? -b.cents || 0 : b.cents) }]
       })
@@ -243,9 +247,12 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
       }
       const posted = txs.filter((t) => !t.tx.pending)
 
+      const bySection = new Map<Section | null, TxDraft[]>()
+      for (const x of posted) { const same = bySection.get(x.row.section); if (same) same.push(x); else bySection.set(x.row.section, [x]) }
+      const unreadable = new Set(rows.filter((r) => amountOf(r) === undefined).map((r) => r.section))
       for (const t of s.totals.filter((x) => x.role === 'rows' && x.count > 0)) {
-        const mine = posted.filter((x) => x.row.section === t.section)
-        if (!t.section || !mine.length || rows.some((r) => r.section === t.section && amountOf(r) === undefined)) continue
+        const mine = bySection.get(t.section) ?? []
+        if (!t.section || !mine.length || unreadable.has(t.section)) continue
         const agrees = check({
           kind: 'section-total', expected: abs(t.cents), actual: abs(mine.reduce((n, x) => n + x.tx.amount, 0)), box: boxOf(t.line),
           message: `Lines under "${t.section.title}" against its printed total.`,
@@ -432,7 +439,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         const q = quantity && parseNumber(quantity.text, style.mark)
         const security = securityOf(row)
         if (row.table?.clash) { reject(row, 'Two columns have the same heading, so it is not clear which figure is current.'); complete = false; continue }
-        if (!q && typeof cents === 'number' && isSubtotal(row)) { reject(row, 'This looks like a subtotal of the holdings beside it. It was not imported.'); continue }
+        if (!q && typeof cents === 'number' && isSubtotal(row, s.holdings)) { reject(row, 'This looks like a subtotal of the holdings beside it. It was not imported.'); continue }
         if (typeof cents === 'number') value += cents
         else complete = false
         if (!security) { reject(row, 'This holding has no name.'); continue }
@@ -473,8 +480,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
   }
 
   /** Asset class lines such as "Equities 9,000.00" repeat the value of the holdings above or below them. */
-  function isSubtotal(row: Row): boolean {
-    const all = segments.find((x) => x.holdings.includes(row))!.holdings
+  function isSubtotal(row: Row, all: Row[]): boolean {
     const cents = (r: Row) => { const t = r.values.get('balance'); return (t && parseColumnMoney(t.text, style.mark)) ?? null }
     const units = (r: Row) => { const t = r.values.get('quantity'); return t !== undefined && parseNumber(t.text, style.mark) !== null }
     const at = all.indexOf(row)
@@ -500,7 +506,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
   }
 
   /** Signed from the account's point of view, or undefined when the page does not say. */
-  function directed(r: Row, rows: Row[], own: StatementKind): Cents | undefined {
+  function directed(r: Row, styles: ReturnType<typeof signStyles>, own: StatementKind): Cents | undefined {
     const cents = amountOf(r)
     if (cents === undefined) return undefined
     const sign = (r.values.get('debit') ?? r.values.get('credit') ?? r.values.get('amount'))?.money?.sign
@@ -511,15 +517,25 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
       if (sign !== '-') return way * abs(cents)
       // A minus is only decoration when every line of the group carries one; otherwise it marks a reversal.
       const column: Role = r.values.has('debit') ? 'debit' : r.values.has('credit') ? 'credit' : 'amount'
-      const group = rows.filter((o) => o.section === r.section && o.values.has(column))
-      const allNegative = group.every((o) => (amountOf(o) ?? 0) <= 0)
+      const allNegative = !styles.get(r.section)!.positive.has(column)
       const reversal = own === 'card' && column === 'amount' && way === -1 ? true : !allNegative
       return reversal && !(way === 1 && own === 'card') ? -way * abs(cents) : way * abs(cents)
     }
     if (own === 'card') return -cents || 0
     if (sign) return cents
-    const signedColumn = rows.some((o) => o.section === r.section && o.values.get('amount')?.money?.sign === '-')
-    return signedColumn ? cents : undefined
+    return styles.get(r.section)!.minus ? cents : undefined
+  }
+
+  /** How each section prints its amounts: columns with a positive one, and whether any carries a minus sign. */
+  function signStyles(rows: Row[]) {
+    const styles = new Map<Section | null, { positive: Set<Role>; minus: boolean }>()
+    for (const r of rows) {
+      const style = styles.get(r.section) ?? { positive: new Set<Role>(), minus: false }
+      styles.set(r.section, style)
+      if ((amountOf(r) ?? 0) > 0) for (const c of ['debit', 'credit', 'amount'] as const) if (r.values.has(c)) style.positive.add(c)
+      if (r.values.get('amount')?.money?.sign === '-') style.minus = true
+    }
+    return styles
   }
 
   function securityOf(row: Row): SourceSecurity | undefined {
@@ -571,7 +587,9 @@ const repeatedText = (lines: TLine[], pages: number): Set<TLine> => {
   const groups = new Map<string, TLine[]>()
   for (const l of lines) {
     const key = `${Math.round(l.top / 4)}|${l.text.replace(/\d+/g, '#')}`
-    groups.set(key, [...(groups.get(key) ?? []), l])
+    const same = groups.get(key)
+    if (same) same.push(l)
+    else groups.set(key, [l])
   }
   const out = new Set<TLine>()
   for (const g of groups.values()) {

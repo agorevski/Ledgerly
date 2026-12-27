@@ -22,14 +22,16 @@ test('refuses foreign hosts, foreign origins and unpaired callers', async () => 
   // DNS rebinding: the page's own name arrives in Host, even with everything else right.
   expect((await status({ host: `evil.example:${h.port}` })).status).toBe(421)
   expect((await send(h.port, 'GET', '/setup', { host: 'evil.example' })).status).toBe(421)
+  // Another program can answer to this name on [::1], so nothing of value is accepted or served under it.
+  expect((await status({ host: `localhost:${h.port}` })).status).toBe(421)
   for (const origin of ['https://evil.example', 'null', 'http://localhost:5173.evil.example', h.base]) {
     const r = await status({ origin })
     expect(r.status).toBe(403)
     expect(r.headers['access-control-allow-origin']).toBeUndefined()
   }
-  expect((await send(h.port, 'GET', '/v1/status', { host: `127.0.0.1:${h.port}`, authorization: `Bearer ${h.bearer()}` })).status).toBe(403)
-  expect((await status({ authorization: 'Bearer wrong' })).status).toBe(401)
-  // A token belongs to the origin that paired it, even if another origin is also allowed.
+  expect((await send(h.port, 'GET', '/v1/status', { host: `127.0.0.1:${h.port}`, authorization: await h.authorize('GET', '/v1/status') })).status).toBe(403)
+  expect((await status({ authorization: 'Ledgerly wrong' })).status).toBe(401)
+  // A key belongs to the origin that paired it, even if another origin is also allowed.
   expect((await status({ origin: 'http://localhost:4173' })).status).toBe(401)
 })
 
@@ -40,23 +42,25 @@ test('preflight answers only allowed origins', async () => {
 })
 
 test('pairing codes are single use, limited and revocable', async () => {
-  const pair = (code: string) => send(h.port, 'POST', '/v1/pair', { host: `127.0.0.1:${h.port}`, origin: APP, 'content-type': 'application/json' }, JSON.stringify({ code }))
   const good = h.codes[0]
-  for (let i = 0; i < 5; i++) expect((await pair('0000-0000')).status).toBe(401)
-  expect((await pair(good)).status).toBe(429)
+  expect(good).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){5}[0-9A-HJKMNP-TV-Z]{4}$/)
+  for (let i = 0; i < 5; i++) await expect(h.provider.pair('0000-'.repeat(6))).rejects.toMatchObject({ code: 'not-configured' })
+  await expect(h.provider.pair(good)).rejects.toMatchObject({ code: 'rate-limited' })
 
   await h.close()
   h = await start()
-  await h.pair()
-  expect((await pair(h.codes[0])).status).toBe(401)
-  const old = h.bearer()
+  await h.provider.pair(h.codes[0].toLowerCase().replaceAll('-', ' '))
+  await expect(h.provider.pair(h.codes[0])).rejects.toMatchObject({ code: 'not-configured' })
+  const old = h.keyStore.value!
+  expect(await h.provider.status()).toMatchObject({ message: 'Add your Plaid keys on the setup page.' })
   await h.provider.unpair()
-  expect((await h.api('GET', '/v1/status', undefined, { authorization: `Bearer ${old}` })).status).toBe(401)
+  expect(h.keyStore.value).toBeUndefined()
+  expect((await h.call('POST', '/v1/challenge', { id: old.id, nonce: 'n'.repeat(43) })).status).toBe(401)
 })
 
 test('page requests need the page’s own origin and secret', async () => {
   await h.pair()
-  const { url } = (await h.api('POST', '/v1/setup-session', {})).json
+  const url = `${h.base}/setup?ticket=${(await h.api('POST', '/v1/setup-session', {})).json.ticket}`
   const { call, token, page: shown } = await h.openPage(url)
   expect(shown.headers['content-security-policy']).toContain("frame-ancestors 'none'")
   expect(shown.headers['set-cookie']).toBeUndefined()
@@ -109,17 +113,19 @@ test('OAuth return works once, only for the window that started it', async () =>
   const redirectUri = `http://localhost:${h.port}/oauth/return`
   expect((await h.setup({ redirectUri })).status).toBe(200)
 
-  const { url } = (await h.api('POST', '/v1/link-sessions', {})).json
-  expect(new URL(url).hostname).toBe('localhost')
-  const { call } = await h.openPage(url)
+  const { call } = await h.visitPage('link')
   expect((await call('link/resume', { oauthState: 'early' })).status).toBe(400)
   await call('link/start', { kind: 'banking', acknowledged: false })
   expect(h.plaid.to('/link/token/create')[0].redirect_uri).toBe(redirectUri)
 
-  const back = await send(h.port, 'GET', '/oauth/return?oauth_state_id=state-1', { host: `localhost:${h.port}` })
+  // The name in the redirect only forwards. The page itself, which holds the token of the attempt, is at the numeric address.
+  const forward = await send(h.port, 'GET', '/oauth/return?oauth_state_id=state-1', { host: `localhost:${h.port}` })
+  expect([forward.status, forward.headers.location, forward.text]).toEqual([302, `${h.base}/oauth/return?oauth_state_id=state-1`, ''])
+  const back = await send(h.port, 'GET', '/oauth/return?oauth_state_id=state-1', { host: `127.0.0.1:${h.port}` })
+  expect(back.text).toContain('Finishing sign-in')
   expect(back.text).not.toContain('link-sandbox')
-  expect((await send(h.port, 'GET', `/oauth/return?oauth_state_id=${encodeURIComponent('"><script>')}`, { host: `localhost:${h.port}` })).status).toBe(410)
-  const other = await h.openPage((await h.api('POST', '/v1/link-sessions', {})).json.url)
+  expect((await send(h.port, 'GET', `/oauth/return?oauth_state_id=${encodeURIComponent('"><script>')}`, { host: `127.0.0.1:${h.port}` })).status).toBe(410)
+  const other = await h.visitPage('link')
   expect((await other.call('link/resume', { oauthState: 'state-1' })).status).toBe(400)
 
   expect((await call('link/resume', { oauthState: 'state-1' })).json).toEqual({ linkToken: 'link-sandbox-mock-token', receivedRedirectUri: `${redirectUri}?oauth_state_id=state-1` })
@@ -131,8 +137,7 @@ test('Production: HTTPS redirect only, and the connection limit must be acknowle
   expect((await h.setup({ environment: 'production', redirectUri: `http://localhost:${h.port}/oauth/return` })).status).toBe(400)
   // The mock server stands in for Plaid here; nothing is sent to Production.
   expect((await h.setup({ environment: 'production' })).status).toBe(200)
-  const { url } = (await h.api('POST', '/v1/link-sessions', {})).json
-  const { call, page: shown } = await h.openPage(url)
+  const { call, page: shown } = await h.visitPage('link')
   expect(shown.text).toMatch(/10 in total\. Removing one does not give it back/)
   expect((await call('link/start', { kind: 'banking', acknowledged: false })).status).toBe(400)
   expect(h.plaid.to('/link/token/create')).toHaveLength(0)
@@ -141,7 +146,7 @@ test('Production: HTTPS redirect only, and the connection limit must be acknowle
 
 test('the same institution is not connected twice by accident', async () => {
   await h.ready()
-  const { call } = await h.openPage((await h.api('POST', '/v1/link-sessions', {})).json.url)
+  const { call } = await h.visitPage('link')
   await call('link/start', { kind: 'banking', acknowledged: false })
   expect((await call('link/complete', { publicToken: 'public-sandbox-second', institutionId: 'ins_1' })).json.duplicate).toBe(true)
   expect(h.plaid.to('/item/public_token/exchange')).toHaveLength(1)
@@ -149,7 +154,7 @@ test('the same institution is not connected twice by accident', async () => {
 
 test('keys cannot be deleted while a connection still needs them', async () => {
   await h.ready()
-  const { call } = await h.openPage((await h.api('POST', '/v1/setup-session', {})).json.url)
+  const { call } = await h.visitPage('setup')
   expect((await call('setup/forget', { environment: 'sandbox' })).status).toBe(400)
   expect(h.vault.data.has('keys:sandbox')).toBe(true)
 })
@@ -162,7 +167,7 @@ test('secrets never reach the browser or the log', async () => {
   await h.provider.synchronize({ connection: c }).catch(() => undefined)
   h.plaid.on('/item/remove', () => plaidError('INVALID_API_KEYS', 'INVALID_INPUT'))
   await h.provider.disconnect(c).catch(() => undefined)
-  await h.openPage((await h.api('POST', '/v1/setup-session', {})).json.url)
+  await h.visitPage('setup')
   await h.api('GET', '/v1/connections')
 
   const said = h.said.join('\n')
@@ -173,9 +178,10 @@ test('secrets never reach the browser or the log', async () => {
     expect(said).not.toContain(secret)
     expect(logged).not.toContain(secret)
   }
-  for (const value of [h.bearer(), h.codes[0].replace('-', ''), 'link-sandbox-mock-token', 'ticket=', 'First Test Bank', 'cursor-value', c.id]) expect(logged).not.toContain(value)
-  // The pairing token itself is stored only as a hash.
-  expect([...h.vault.data.values()].join()).not.toContain(h.bearer())
+  const { key } = JSON.parse(h.vault.data.get('pairings')!)[0] as { key: string }
+  expect(key).toHaveLength(43)
+  expect(said).not.toContain(key)
+  for (const value of [key, h.codes[0], h.codes[0].replaceAll('-', ''), 'link-sandbox-mock-token', 'ticket=', 'First Test Bank', 'cursor-value', c.id]) expect(logged).not.toContain(value)
 })
 
 test('the log redacts values it was told about and Plaid-shaped tokens', () => {

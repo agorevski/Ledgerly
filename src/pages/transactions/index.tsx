@@ -11,7 +11,6 @@ import { Button, Checkbox, EmptyState, Money } from '@/ui'
 import { BulkBar } from './BulkBar'
 import { allTags, createMatcher, linkedDates, NO_CATEGORY, parseFilters, sortTransactions, type Lookup, type Sort, type SortKey } from './filters'
 import { ListRow, TableRow } from './rows'
-import { RulesDialog } from './RulesDialog'
 import { confirmReconciled, count, useLookup } from './shared'
 import { clearFilters, Toolbar } from './Toolbar'
 import './transactions.css'
@@ -36,7 +35,6 @@ export default function TransactionsPage() {
   const [sort, setSort] = useState<Sort>({ key: 'date', desc: true })
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set())
   const [selecting, setSelecting] = useState(false)
-  const [rules, setRules] = useState(false)
 
   const filters = useMemo(() => parseFilters(query, [...lookup.accounts.values()], [...lookup.categories.values()]), [query, lookup])
   const { from, to } = linkedDates(query)
@@ -91,11 +89,10 @@ export default function TransactionsPage() {
         {header}
         <EmptyState
           icon={<ReceiptText size={22} />} title="No transactions yet"
-          action={<><Button variant="primary" onClick={() => openTransaction()}>Add transaction</Button><Button onClick={openImport}>Import a bank file</Button></>}
+          action={<><Button variant="primary" onClick={() => openTransaction()}>Add transaction</Button><Button onClick={openImport}>Import files</Button></>}
         >
-          Add what you spend and earn by hand, or bring in a CSV, OFX, QFX or QIF file from your bank.
+          Add what you spend and earn by hand, or bring in files and statements from your bank.
         </EmptyState>
-        {rules && <RulesDialog onClose={() => setRules(false)} />}
       </div>
     )
   }
@@ -107,7 +104,7 @@ export default function TransactionsPage() {
       {header}
       <Toolbar
         filters={filters} tags={tags} mobile={mobile} sort={sort} onSort={setSort} shown={shown.length} selecting={selecting}
-        onSelecting={(on) => (on ? setSelecting(true) : clear())} onExport={exportCsv} onRules={() => setRules(true)}
+        onSelecting={(on) => (on ? setSelecting(true) : clear())} onExport={exportCsv}
       />
       <section className="card tx-card" aria-label="Transactions">
         <div className="tx-strip">
@@ -137,7 +134,6 @@ export default function TransactionsPage() {
       {shown.length > 0 && outside > 0 && filtered && (
         <p className="tx-outside">{outside.toLocaleString('en-US')} more {outside === 1 ? 'match' : 'matches'} outside this date range. <button type="button" className="link" onClick={showAll}>Show all time</button></p>
       )}
-      {rules && <RulesDialog onClose={() => setRules(false)} />}
     </div>
   )
 }

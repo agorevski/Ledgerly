@@ -23,7 +23,18 @@ const shared = `
 const $=(id)=>document.getElementById(id);
 const say=(text,bad)=>{const s=$('status');s.textContent=text;s.className=bad?'bad':''};
 let page=boot.token;
+const bytes=new TextEncoder(),b64=(b)=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=/g,'');
+const unproven='This page has expired, or the service that opened it has stopped. Nothing was sent. Close this window and open it again from Ledgerly.';
+/* The service may have stopped since this page was opened, and another program may have taken its place. */
+const prove=async()=>{
+  const nonce=b64(crypto.getRandomValues(new Uint8Array(32))),id=b64(await crypto.subtle.digest('SHA-256',bytes.encode(page)));
+  let r;try{r=await fetch('/page/prove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,nonce})})}
+  catch{throw new Error('The local service is not responding.')}
+  const data=await r.json().catch(()=>({})),key=await crypto.subtle.importKey('raw',bytes.encode(page),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  if(data.proof!==b64(await crypto.subtle.sign('HMAC',key,bytes.encode(JSON.stringify(['ledgerly-page',nonce])))))throw new Error(unproven)};
 const call=async(path,body,more)=>{
+  /* A closing page cannot wait for a proof. It sends nothing but its own token, which is worthless once the service has stopped. */
+  if(!more)await prove();
   let r;try{r=await fetch('/page/'+path,{method:'POST',headers:{'content-type':'application/json','x-ledgerly-page':page},body:JSON.stringify(body||{}),...more})}
   catch{throw new Error('The local service is not responding.')}
   const data=await r.json();if(!r.ok)throw new Error(data.error.message);return data};

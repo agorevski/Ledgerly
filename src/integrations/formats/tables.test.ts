@@ -210,6 +210,29 @@ describe('presets', () => {
     expect(b.transactions).toMatchObject([{ date: '2026-01-12', amount: 200000, description: 'DIRECT DEPOSIT ACME PAYROLL (Cash)' }])
     expect(b.warnings.join()).toContain('Left out 3 lines')
   })
+  test('cash that an investment file states after each row', async () => {
+    const HEAD = 'Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Commission ($),Fees ($),Accrued Interest ($),Amount ($),Cash Balance ($),Settlement Date\n'
+    const L = {
+      in: '12/02/2026,ELECTRONIC FUNDS TRANSFER RECEIVED (Cash),,No Description,Cash,,0.000,,,,5000.00,5000.00,', buy: '12/03/2026,YOU BOUGHT EXAMPLE INDEX ETF (EXMP) (Cash),EXMP,EXAMPLE INDEX ETF,Cash,100.25,20,,,,-2005.00,2995.00,12/04/2026',
+      div: '12/18/2026,DIVIDEND RECEIVED EXAMPLE INDEX ETF (EXMP) (Cash),EXMP,EXAMPLE INDEX ETF,Cash,,0.000,,,,12.34,3007.34,', sell: '12/18/2026,YOU SOLD EXAMPLE INDEX ETF (EXMP) (Cash),EXMP,EXAMPLE INDEX ETF,Cash,110.00,-5,,0.02,,549.98,3557.32,12/22/2026',
+    }
+    const cash = async (...rows: string[]) => { const b = await read(HEAD + rows.join('\n')); return [b.holdings.map((h) => [h.date, h.security.kind, h.value]), /cash balances/.test(b.warnings.join())] }
+    const known = [[['2026-12-18', 'cash', 355732]], false]
+    expect(await cash(L.in, L.buy, L.div, L.sell)).toEqual(known)
+    expect(await cash(L.sell, L.div, L.buy, L.in)).toEqual(known)
+    // Newest day first, but each day from its first row to its last.
+    expect(await cash(L.div, L.sell, L.buy, L.in)).toEqual(known)
+    // A row without a balance still counts towards the next one.
+    expect(await cash(L.in, L.buy, L.div.replace('3007.34', ''), L.sell)).toEqual(known)
+    // The last day has rows after its last balance, so only the day before is known.
+    expect(await cash(L.in, L.buy, L.div, L.sell.replace('3557.32', ''))).toEqual([[['2026-12-03', 'cash', 299500]], false])
+    expect(await cash(L.in, L.buy, L.div.replace('3007.34', '3007.35'), L.sell)).toEqual([[], true])
+    expect(await cash(L.in, L.div, L.sell)).toEqual([[], true])
+    // Two rows of one day that fit in either order say nothing about which balance came last.
+    const day = (amount: string, balance: string) => `12/02/2026,ELECTRONIC FUNDS TRANSFER (Cash),,No Description,Cash,,0.000,,,,${amount},${balance},`
+    expect(await cash(day('5.00', '5.00'), day('-5.00', '0.00'))).toEqual([[], true])
+    expect(await cash(L.in)).toEqual([[], false])
+  })
   test('Schwab with a line above and a total below', async () => {
     const b = await read(SCHWAB)
     expect(b.errors).toEqual([])

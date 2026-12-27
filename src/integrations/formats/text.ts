@@ -56,6 +56,14 @@ export const decodeText = (bytes: Uint8Array, override?: string): DecodedText =>
   }
 }
 
+/** How often any of these characters occurs, to judge a file before anything is built from it. */
+export const countOf = (text: string, characters: string) => {
+  const codes = new Set([...characters].map((c) => c.charCodeAt(0)))
+  let n = 0
+  for (let i = 0; i < text.length; i++) if (codes.has(text.charCodeAt(i))) n++
+  return n
+}
+
 /** Rows end in LF, CRLF or CR. Counting first rejects oversized files before they are parsed. */
 export const countLines = (text: string) => {
   let n = 1

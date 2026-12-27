@@ -42,6 +42,9 @@ export const orderRules = (rules: Rule[]): ImportRule[] =>
 
 /* Built-in recognition */
 
+/** A file can put megabytes into one description, and some patterns take time that grows with the square of its length. */
+export const forMatching = (s: string | undefined) => (s ?? '').slice(0, 500)
+
 export interface Recognised { classification: TxClass; /** First one that exists is used. */ categoryIds: string[] }
 type Test = [RegExp, TxClass, string[], ('in' | 'out')?]
 
@@ -78,12 +81,12 @@ const SOURCE_CATEGORIES: [RegExp, TxClass | undefined, string[]][] = [
 
 /** What kind of money movement the wording describes, or null. Never guesses from the amount alone. */
 export const recognise = (s: Pick<Subject, 'payee' | 'description' | 'memo' | 'amount' | 'category' | 'accountKind'>): Recognised | null => {
-  const text = `${s.payee} ${s.description} ${s.memo ?? ''}`
+  const text = [s.payee, s.description, s.memo].map(forMatching).join(' ')
   const direction = s.amount < 0 ? 'out' : 'in'
   const debt = s.accountKind === 'credit' || s.accountKind === 'loan'
   if (debt && s.amount > 0 && PAYMENT_WORDS.test(text)) return { classification: s.accountKind === 'loan' ? 'loan-payment' : 'transfer', categoryIds: [] }
   if (/\b(credit card|card|crd|cc) (?:\w+ )?(payment|pymt|pmt|autopay|epay)\b/i.test(text) && !debt) return { classification: 'transfer', categoryIds: [] }
-  const named = s.category?.toLowerCase().replace(/[^\p{L}\p{N}:]+/gu, ' ').trim()
+  const named = forMatching(s.category).toLowerCase().replace(/[^\p{L}\p{N}:]+/gu, ' ').trim()
   const fromSource = named ? SOURCE_CATEGORIES.find(([t]) => t.test(named)) : undefined
   // The source's own statement of what this is beats wording, unless it only names a kind of shop.
   if (fromSource?.[1]) return { classification: fromSource[1], categoryIds: fromSource[2] }

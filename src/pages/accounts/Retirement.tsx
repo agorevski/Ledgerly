@@ -6,7 +6,7 @@ import { pct } from '@/core/money'
 import { del, newId, put } from '@/core/store'
 import type { Account, BalanceSnapshot, Cents, ContributionSource, ISODate, LedgerData, RetirementDetail } from '@/core/types'
 import {
-  balanceChecks, contributionYears, Dec, dec, employerStockId, planFees, positions, unmarkedTransfers, vesting,
+  contributionYears, Dec, dec, employerStockId, isDebt, planFees, positions, unmarkedTransfers, vesting,
   type EmployerStock, type VestingFact,
 } from '@/engine'
 import { Badge, Button, Card, DatePicker, Dialog, EmptyState, IconButton, Money, MoneyInput, ProgressBar, Select, TextField, toastUndo } from '@/ui'
@@ -14,8 +14,11 @@ import { decimalText, toDecimal } from '../investments/activity'
 import { ActivityDialog } from '../investments/ActivityDialog'
 import '../investments/investments.css'
 import { SOURCES } from '../investments/parts'
+import { reconcileBalance } from '@/integrations/pipeline'
+import { onlyAccount } from '@/integrations/pipeline/reconcile'
 import { save } from './actions'
-import { parseNumber } from './logic'
+import { DifferenceDialog, SOURCE_LABEL, useEvidence } from './Causes'
+import { parseNumber, signed } from './logic'
 import { plural } from './shared'
 
 type Open = 'vesting' | 'contribution' | { limit: number } | null
@@ -223,35 +226,43 @@ function LimitDialog({ account, data, year, onClose }: { account: Account; data:
   )
 }
 
-const SOURCE_LABEL: Record<BalanceSnapshot['source'], string> = { statement: 'Statement', provider: 'Bank connection', user: 'Entered by you' }
-
 /** Balances somebody stated, beside what the ledger works out for the same day. Nothing is adjusted. */
 export function StatedBalances({ account, data }: { account: Account; data: LedgerData }) {
   const [open, setOpen] = useState<BalanceSnapshot | 'new' | null>(null)
-  const [all, setAll] = useState(false)
-  const checks = useMemo(() => balanceChecks(data, account.id), [data, account.id])
-  if (account.kind !== 'investment' && !checks.length) return null
+  const [why, setWhy] = useState<string | null>(null)
+  const [limit, setLimit] = useState(8)
+  // Rows named "opening-" remember a starting balance and are not statements.
+  const all = useMemo(() => data.balanceSnapshots.filter((s) => s.accountId === account.id && !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)), [data.balanceSnapshots, account.id])
+  const { held, facts } = useEvidence(account, data)
+  const checks = useMemo(() => {
+    const own = onlyAccount(data, account.id)
+    return all.slice(0, limit).map((snapshot) => ({ snapshot, result: reconcileBalance(own, snapshot, held, facts) }))
+  }, [data, account.id, all, limit, held, facts])
+  const asked = checks.find((c) => c.snapshot.id === why)
+  if (account.kind !== 'investment' && !all.length) return null
+  const show = (v: Cents) => (isDebt(account.kind) ? -v || 0 : v)
   return (
-    <Card padded={false} title="Balances on your statements" aside={<Button size="sm" icon={<Plus size={16} />} onClick={() => setOpen('new')}>Add</Button>}>
+    <Card padded={false} title="Balances to compare" aside={<Button size="sm" icon={<Plus size={16} />} onClick={() => setOpen('new')}>Add</Button>}>
       {checks.length ? (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Date</th><th>Source</th><th className="t-right">Stated</th><th className="t-right">Ledgerly</th><th className="t-right">Difference</th><th aria-label="Edit" /></tr></thead>
+            <thead><tr><th>Date</th><th>Source</th><th className="t-right">{isDebt(account.kind) ? 'Owed' : 'Stated'}</th><th className="t-right">Ledgerly</th><th className="t-right">Difference</th><th aria-label="Edit" /></tr></thead>
             <tbody>
-              {checks.slice(0, all ? undefined : 8).map(({ snapshot: s, calculated, difference }) => (
+              {checks.map(({ snapshot: s, result: { calculated, difference } }) => (
                 <tr key={s.id}>
-                  <td className="acc-nowrap num">{fmtDate(s.date)}</td><td className="text-2">{SOURCE_LABEL[s.source]}</td><td className="t-right strong"><Money value={s.balance} /></td><td className="t-right"><Money value={calculated} /></td>
-                  <td className="t-right">{difference ? <Money value={difference} tone="warning" sign="always" /> : <Badge tone="positive">Matches</Badge>}</td>
+                  <td className="acc-nowrap num">{fmtDate(s.date)}</td><td className="text-2">{SOURCE_LABEL[s.source]}</td><td className="t-right strong"><Money value={show(s.balance)} /></td><td className="t-right"><Money value={show(calculated)} /></td>
+                  <td className="t-right">{difference ? <button type="button" className="link acc-why" aria-label={`Why the balance on ${fmtDate(s.date)} differs`} onClick={() => setWhy(s.id)}><Money value={show(difference)} tone="warning" sign="always" /> Why?</button> : <Badge tone="positive">Matches</Badge>}</td>
                   <td className="t-right acc-cell-action">{!s.batchId && <IconButton size="sm" label={`Edit balance on ${fmtDate(s.date)}`} icon={<Pencil size={15} />} onClick={() => setOpen(s)} />}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {checks.length > 8 && <div className="wl-more"><Button size="sm" variant="ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${checks.length}`}</Button></div>}
-          {account.kind === 'investment' && <p className="inv-foot hint">Ledgerly uses the prices saved for that day or before, so a small difference can come from an older price.</p>}
+          {all.length > 8 && <div className="wl-more"><Button size="sm" variant="ghost" onClick={() => setLimit(limit >= all.length ? 8 : limit + 50)}>{limit >= all.length ? 'Show fewer' : 'Show more'}</Button></div>}
+          <p className="inv-foot hint">{account.kind === 'investment' ? 'Ledgerly uses the prices saved for that day or before, so a small difference can come from an older price.' : 'Statements, balances the institution reported, and figures you entered. Pending entries are left out.'}</p>
         </div>
       ) : <EmptyState compact title="Nothing to compare yet">Enter the total value from a statement to check it against Ledgerly.</EmptyState>}
       {open && <BalanceDialog account={account} original={open === 'new' ? undefined : open} onClose={() => setOpen(null)} />}
+      {asked && <DifferenceDialog account={account} data={data} snapshot={asked.snapshot} result={asked.result} onClose={() => setWhy(null)} />}
     </Card>
   )
 }
@@ -259,12 +270,12 @@ export function StatedBalances({ account, data }: { account: Account; data: Ledg
 function BalanceDialog({ account, original, onClose }: { account: Account; original?: BalanceSnapshot; onClose: () => void }) {
   const today = useToday()
   const [date, setDate] = useState(original?.date ?? today)
-  const [balance, setBalance] = useState<Cents | null>(original?.balance ?? null)
+  const [balance, setBalance] = useState<Cents | null>(original ? signed(account.kind, original.balance) : null)
   const [tried, setTried] = useState(false)
   const submit = () => {
     setTried(true)
     if (balance === null) return
-    save('Save stated balance', [put('balanceSnapshots', { ...(original ?? { id: newId(), accountId: account.id, source: 'user' }), date, balance })])
+    save('Save stated balance', [put('balanceSnapshots', { ...(original ?? { id: newId(), accountId: account.id, source: 'user' }), date, balance: signed(account.kind, balance) })])
     onClose()
     toastUndo('Balance saved')
   }
@@ -279,7 +290,7 @@ function BalanceDialog({ account, original, onClose }: { account: Account; origi
       footer={<>{original && <><Button variant="danger-ghost" onClick={remove}>Delete</Button><span className="grow" /></>}<Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Save</Button></>}
     >
       <div className="stack-sm">
-        <MoneyInput label={account.kind === 'investment' ? 'Total value, with holdings and cash' : 'Balance'} value={balance} onChange={setBalance} allowNegative error={tried && balance === null ? 'Enter the balance.' : null} hint="Only used for comparing. It does not change your account." data-autofocus />
+        <MoneyInput label={account.kind === 'investment' ? 'Total value, with holdings and cash' : isDebt(account.kind) ? 'You owe' : 'Balance'} value={balance} onChange={setBalance} allowNegative error={tried && balance === null ? 'Enter the balance.' : null} hint="Only used for comparing. It does not change your account." data-autofocus />
         <DatePicker label="On" value={date} onChange={setDate} max={today} />
       </div>
     </Dialog>

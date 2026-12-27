@@ -6,14 +6,17 @@ import { PdfImportError, type PdfImportOptions, type PdfLimits, type PdfProgress
 
 type PdfJs = typeof import('pdfjs-dist')
 
-export const LIMITS: PdfLimits = { bytes: 50 * 1024 * 1024, pages: 200, ocrPages: 40, pageMs: 20_000, ocrPageMs: 120_000 }
+export const LIMITS: PdfLimits = { bytes: 50 * 1024 * 1024, pages: 200, ocrPages: 40, pageMs: 20_000, ocrPageMs: 120_000, analyseMs: 30_000 }
 const MAX_RUNS = 60_000
+/** Characters on one page, and words in the whole file. A dense page has about 6,000 characters. */
+const MAX_TEXT = 200_000
+const MAX_WORDS = 400_000
 const MAX_PIXELS = 12_000_000
 
 /** Replaced in unit tests, which run without a browser. */
-export interface ReaderDeps { pdfjs(): Promise<PdfJs>; recogniser(onProgress: (ratio: number) => void): Promise<Recogniser> }
+export interface ReaderDeps { pdfjs(): Promise<PdfJs>; recogniser(onProgress: (ratio: number) => void): Promise<Recogniser>; /** Runs the analysis on the page when there is none. */ createWorker?(): Worker }
 
-const browserDeps: ReaderDeps = {
+export const browserDeps: ReaderDeps = {
   async pdfjs() {
     await readyToCache()
     try {
@@ -25,6 +28,7 @@ const browserDeps: ReaderDeps = {
     }
   },
   recogniser: createRecogniser,
+  createWorker: () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'statement' }),
 }
 
 export interface ReadResult { pages: PageText[]; problems: { page: number; message: string }[] }
@@ -39,6 +43,7 @@ const guard = <T>(work: Promise<T>, ms: number, signal: AbortSignal | undefined,
     if (signal?.aborted) cancel()
     work.then((v) => finish(() => resolve(v)), (e) => finish(() => reject(e)))
   })
+const tooMuchText = () => new PdfImportError('too-large', 'This PDF holds far more text than a statement. It was not read.')
 const cancelled = () => new PdfImportError('cancelled', 'Reading the PDF was cancelled.')
 
 const isPdf = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes.subarray(0, 1024)).includes('%PDF-')
@@ -82,11 +87,13 @@ export const readPdf = async (bytes: Uint8Array, options: PdfImportOptions, deps
     }
     const result: ReadResult = { pages: [], problems: [] }
     const scans: number[] = []
+    let total = 0
     for (let n = 1; n <= pages; n++) {
       report('reading', n, 0.05 + (0.35 * (n - 1)) / pages)
       try {
         const page = await guard(doc.getPage(n), limits.pageMs, signal, `Page ${n} took too long to read.`)
         const { text, needsOcr, rotated } = await guard(readPage(lib, page), limits.pageMs, signal, `Page ${n} took too long to read.`)
+        if ((total += text.words.length) > MAX_WORDS) throw tooMuchText()
         result.pages.push(text)
         if (needsOcr) scans.push(n)
         else if (rotated > 200 && rotated > text.words.length) {
@@ -156,7 +163,7 @@ const toImportError = (e: unknown, lib: PdfJs): PdfImportError => {
 const readPage = async (lib: PdfJs, page: PDFPageProxy) => {
   const viewport = page.getViewport({ scale: 1 })
   const content = await page.getTextContent({ includeMarkedContent: false })
-  if (content.items.length > MAX_RUNS) throw new PdfImportError('too-large', `Page ${page.pageNumber} holds far more text than a statement. The file was not read.`)
+  if (content.items.length > MAX_RUNS || content.items.reduce((n, i) => n + ('str' in i ? i.str.length : 0), 0) > MAX_TEXT) throw tooMuchText()
   const runs = content.items.flatMap((i): TextRun[] =>
     'str' in i ? [{ str: i.str, transform: i.transform as number[], width: i.width, monospace: content.styles[i.fontName]?.fontFamily === 'monospace' }] : [])
   const { words, rotated } = wordsFromRuns(runs, viewport.transform)

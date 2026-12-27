@@ -1,5 +1,6 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { Plaid, PlaidClient } from 'plaid'
+import { acceptPairing, createAuthenticator, newCode, pageProof, showCode, type Pairing } from './auth.ts'
 import { ServiceError } from './errors.ts'
 import type { Log } from './log.ts'
 import {
@@ -16,7 +17,6 @@ interface StoredConnection {
   institutionName: string
   products: Product[]
 }
-interface Pairing { hash: string; origin: string }
 export interface PublicConnection { id: string; name: string; environment: Environment; products: Product[] }
 
 export interface LinkSession {
@@ -51,7 +51,6 @@ export interface ServiceOptions {
 const MINUTE = 60_000
 const MAX_CONNECTIONS = 50
 const MAX_PAIRINGS = 8
-const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
 const token = () => randomBytes(32).toString('base64url')
 const digest = (value: string) => createHash('sha256').update(value).digest('base64url')
@@ -87,9 +86,19 @@ export const createService = ({ vault, log, port, announce, plaidBaseUrl, now = 
     if (text) throw new ServiceError('not-configured', text)
   }
 
-  // Pairing. Only hashes are kept, and each token works from one origin.
+  // Pairing. Each key works from one origin. It is a secret like the Plaid keys, so it is kept in the same place.
   let pairings: Pairing[] | undefined
-  const allPairings = async () => (pairings ??= (await vaultProblem()) ? [] : ((await load<Pairing[]>('pairings')) ?? []))
+  const allPairings = async () => {
+    if (!pairings) {
+      // Not remembered, so that unlocking the credential store brings the pairings back.
+      if (await vaultProblem()) return []
+      const saved = (await load<Partial<Pairing>[]>('pairings')) ?? []
+      // Pairings made before keys were used hold only the hash of a token. They cannot prove anything, so they have ended.
+      pairings = saved.filter((p): p is Pairing => !!p.id && !!p.origin && !!p.key)
+      for (const p of pairings) log.hide(p.key)
+    }
+    return pairings
+  }
   const storePairings = async (next: Pairing[]) => {
     pairings = next
     if (!(await vaultProblem())) await save('pairings', next)
@@ -97,18 +106,21 @@ export const createService = ({ vault, log, port, announce, plaidBaseUrl, now = 
   let code: { value: string; expires: number; attempts: number } | undefined
   let codeBlockedUntil = 0
   const newPairingCode = () => {
-    const value = Array.from({ length: 8 }, () => alphabet[randomInt(32)]).join('')
+    const value = newCode()
     code = { value, expires: now() + 10 * MINUTE, attempts: 0 }
     log.hide(value)
-    announce(`${value.slice(0, 4)}-${value.slice(4)}`)
+    log.hide(showCode(value))
+    announce(showCode(value))
   }
-  const pair = async (input: string, origin: string) => {
+  const address = () => `127.0.0.1:${port()}`
+  const pair = async (appKey: string, proof: string, origin: string) => {
     if (now() < codeBlockedUntil) throw new ServiceError('rate-limited', 'Too many wrong codes. Wait a minute, then use the new code.', { retryAfterMs: codeBlockedUntil - now() })
     if (!code || code.expires < now()) {
       newPairingCode()
       throw new ServiceError('unauthorized', 'That code has expired. A new one is shown in the service window.')
     }
-    if (digest(input.replace(/[\s-]/g, '').toUpperCase()) !== digest(code.value)) {
+    const accepted = acceptPairing(code.value, address(), origin, appKey, proof)
+    if (!accepted) {
       if (++code.attempts >= 5) {
         codeBlockedUntil = now() + MINUTE
         newPairingCode()
@@ -116,15 +128,13 @@ export const createService = ({ vault, log, port, announce, plaidBaseUrl, now = 
       throw new ServiceError('unauthorized', 'That code is not right. Check the service window.')
     }
     code = undefined
-    const value = token()
-    await exclusive(async () => storePairings([...(await allPairings()), { hash: digest(value), origin }].slice(-MAX_PAIRINGS)))
-    return value
+    log.hide(accepted.pairing.key)
+    await exclusive(async () => storePairings([...(await allPairings()), accepted.pairing].slice(-MAX_PAIRINGS)))
+    return accepted.reply
   }
-  const isPaired = async (value: string, origin: string) => {
-    const hash = digest(value)
-    return (await allPairings()).some((p) => p.hash === hash && p.origin === origin)
-  }
-  const unpair = (value: string) => exclusive(async () => storePairings((await allPairings()).filter((p) => p.hash !== digest(value))))
+  const findPairing = async (id: string, origin: string) => (await allPairings()).find((p) => p.id === id && p.origin === origin)
+  const unpair = (id: string) => exclusive(async () => storePairings((await allPairings()).filter((p) => p.id !== id)))
+  const authenticator = createAuthenticator({ address, now })
 
   // Settings and keys.
   const settings = async (): Promise<Settings> =>
@@ -214,7 +224,7 @@ export const createService = ({ vault, log, port, announce, plaidBaseUrl, now = 
   // Pages opened from the app. A one-time ticket becomes a page token held only in that page's memory, so there is no
   // cookie for another site to abuse.
   const tickets = new Map<string, PageSession>()
-  const pages = new Map<string, PageSession>()
+  const pages = new Map<string, PageSession & { token: string }>()
   const links = new Map<string, LinkSession>()
   const prune = () => {
     for (const map of [tickets, pages, links] as Map<string, { expires: number }>[])
@@ -234,14 +244,22 @@ export const createService = ({ vault, log, port, announce, plaidBaseUrl, now = 
     tickets.delete(key)
     if (!session || session.purpose !== purpose) return undefined
     const value = token()
-    pages.set(digest(value), { ...session, expires: now() + 30 * MINUTE })
+    pages.set(digest(value), { ...session, expires: now() + 30 * MINUTE, token: value })
     return { token: value, session }
   }
   const pageSession = <P extends PageSession['purpose']>(value: string, purpose: P) => {
     prune()
-    const session = pages.get(digest(value))
+    const session: PageSession | undefined = pages.get(digest(value))
     if (session?.purpose !== purpose) throw new ServiceError('unauthorized', 'This page has expired. Close it and open it again from Ledgerly.')
     return session as Extract<PageSession, { purpose: P }>
+  }
+
+  /** `id` is the hash of the page's token, so that the token is not sent to a program that has taken over the port. */
+  const provePage = (id: string, nonce: string) => {
+    prune()
+    const page = pages.get(id)
+    if (!page) throw new ServiceError('unauthorized', 'This page has expired. Close it and open it again from Ledgerly.')
+    return pageProof(page.token, nonce)
   }
 
   const startLink = async (origin: string, reconnect?: string) => {
@@ -251,11 +269,10 @@ export const createService = ({ vault, log, port, announce, plaidBaseUrl, now = 
     await clientFor(environment)
     if (!reconnect && (await ids()).length >= MAX_CONNECTIONS) throw new ServiceError('unsupported', `This service supports up to ${MAX_CONNECTIONS} connections.`)
     prune()
-    // A page reached through localhost must return to localhost, or the browser would not find its saved page token.
     const redirectUri = s.environment === environment ? s.redirectUri : undefined
     const session: LinkSession = { id: token(), origin, state: 'open', expires: now() + 30 * MINUTE, reconnect, environment, redirectUri }
     links.set(session.id, session)
-    return { id: session.id, ticket: issueTicket({ purpose: 'link', expires: 0, link: session }), localhost: !!redirectUri?.startsWith('http://localhost:') }
+    return { id: session.id, ticket: issueTicket({ purpose: 'link', expires: 0, link: session }) }
   }
   const linkSession = (id: string, origin: string) => {
     prune()
@@ -430,7 +447,7 @@ export const createService = ({ vault, log, port, announce, plaidBaseUrl, now = 
     })
 
   return {
-    newPairingCode, pair, isPaired, unpair, status, setup, forgetKeys, issueTicket, openPage, pageSession,
+    newPairingCode, pair, findPairing, unpair, authenticator, status, setup, forgetKeys, issueTicket, openPage, pageSession, provePage,
     startLink, linkSession, cancelLink, linkContext, linkToken, resumeLink, completeLink, failLink,
     connections: async () => (await connections()).map(({ institutionId: _, ...c }) => c),
     sync, accounts, refresh, disconnect, publicSettings: async () => {

@@ -16,9 +16,7 @@ export interface ServerOptions extends Omit<ServiceOptions, 'log' | 'port'> {
   write: Write
 }
 
-const readBody = async (request: IncomingMessage): Promise<unknown> => {
-  if ((request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/json')
-    throw new ServiceError('bad-request', 'Send JSON.', { status: 415 })
+const readBytes = async (request: IncomingMessage): Promise<Buffer> => {
   const tooLarge = () => new ServiceError('bad-request', 'The request is too large.', { status: 413 })
   if (Number(request.headers['content-length'] ?? 0) > MAX_BODY) throw tooLarge()
   const chunks: Buffer[] = []
@@ -28,12 +26,18 @@ const readBody = async (request: IncomingMessage): Promise<unknown> => {
     if (size > MAX_BODY) throw tooLarge()
     chunks.push(chunk)
   }
+  return Buffer.concat(chunks)
+}
+const parseJson = (request: IncomingMessage, data: Buffer): unknown => {
+  if ((request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() !== 'application/json')
+    throw new ServiceError('bad-request', 'Send JSON.', { status: 415 })
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return JSON.parse(data.toString('utf8'))
   } catch {
     throw new ServiceError('bad-request', 'The request is not valid JSON.')
   }
 }
+const readBody = async (request: IncomingMessage) => parseJson(request, await readBytes(request))
 
 const parameter = (url: URL, name: string, max: number) => {
   const value = url.searchParams.get(name) ?? ''
@@ -41,12 +45,17 @@ const parameter = (url: URL, name: string, max: number) => {
 }
 
 const key = text(128, /^[\w-]{8,}$/)
+/** 32 bytes in base64url. */
+const bytes32 = text(43, /^[\w-]{43}$/)
+const AUTHORIZATION = /^Ledgerly ([\w-]{12})\.([\w-]{43})\.(\d{1,15})\.([\w-]{43})$/
 
 export const createLocalServer = ({ origins, write, ...options }: ServerOptions) => {
   const log = createLog(write)
   let port = 0
   const service = createService({ ...options, log, port: () => port })
   const allowed = new Set(origins)
+  /** Set once a request is known to come from a paired app, which then expects a signed answer, errors included. */
+  const signers = new WeakMap<ServerResponse, (status: number, data: Buffer) => string>()
 
   const headers = (response: ServerResponse) => {
     response.setHeader('Cache-Control', 'no-store')
@@ -57,6 +66,8 @@ export const createLocalServer = ({ origins, write, ...options }: ServerOptions)
   }
   const json = (response: ServerResponse, status: number, body: unknown) => {
     const data = Buffer.from(JSON.stringify(body))
+    const sign = signers.get(response)
+    if (sign) response.setHeader('X-Ledgerly-Proof', sign(status, data))
     response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length }).end(data)
   }
   const html = (response: ServerResponse, nonce: string, body: string, plaid?: string, status = 200) => {
@@ -69,33 +80,45 @@ export const createLocalServer = ({ origins, write, ...options }: ServerOptions)
     response.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }).end(body)
   }
 
-  /** Requests from the app: allow-listed origin, then a pairing token. No cookies are used anywhere. */
+  /** Requests from the app: allow-listed origin, then a signature over a fresh challenge. No cookies are used anywhere. */
   const api = async (request: IncomingMessage, response: ServerResponse, url: URL, origin: string, signal: AbortSignal) => {
     const route = `${request.method} ${url.pathname}`
     if (route === 'POST /v1/pair') {
-      const { code } = parse(await readBody(request), { code: text(20) })
-      return json(response, 200, { token: await service.pair(code, origin) })
+      const { key: appKey, proof } = parse(await readBody(request), { key: text(87, /^[\w-]{87}$/), proof: bytes32 })
+      return json(response, 200, await service.pair(appKey, proof, origin))
     }
-    const token = /^Bearer ([\w-]{43})$/.exec(request.headers.authorization ?? '')?.[1]
-    if (!token || !(await service.isPaired(token, origin))) throw new ServiceError('unauthorized', 'Pair Ledgerly with the local service first.')
+    const unpaired = () => new ServiceError('unauthorized', 'Pair Ledgerly with the local service first.')
+    if (route === 'POST /v1/challenge') {
+      const { id, nonce } = parse(await readBody(request), { id: text(12, ID), nonce: bytes32 })
+      const pairing = await service.findPairing(id, origin)
+      if (!pairing) throw unpaired()
+      return json(response, 200, service.authenticator.challenge(pairing, nonce))
+    }
+    const [, id = '', nonce = '', time = '', signature = ''] = AUTHORIZATION.exec(request.headers.authorization ?? '') ?? []
+    const pairing = id ? await service.findPairing(id, origin) : undefined
+    if (!pairing) throw unpaired()
+    const data = await readBytes(request)
+    const sign = service.authenticator.verify(pairing, { id, nonce, time, signature }, request.method ?? '', request.url ?? '', data)
+    if (!sign) throw unpaired()
+    signers.set(response, sign)
+    const body = () => parseJson(request, data)
 
     switch (route) {
       case 'DELETE /v1/pair':
-        await service.unpair(token)
+        await service.unpair(pairing.id)
         return json(response, 200, {})
       case 'GET /v1/status':
         return json(response, 200, await service.status())
       case 'POST /v1/validate':
-        parse(await readBody(request), {})
+        parse(body(), {})
         await service.validate()
         return json(response, 200, {})
       case 'POST /v1/setup-session':
-        parse(await readBody(request), {})
-        return json(response, 200, { url: `http://127.0.0.1:${port}/setup?ticket=${service.issueTicket({ purpose: 'setup', expires: 0 })}` })
+        parse(body(), {})
+        return json(response, 200, { ticket: service.issueTicket({ purpose: 'setup', expires: 0 }) })
       case 'POST /v1/link-sessions': {
-        const { reconnect } = parse(await readBody(request), { reconnect: optional(text(40, ID)) })
-        const { id, ticket, localhost } = await service.startLink(origin, reconnect)
-        return json(response, 200, { id, url: `http://${localhost ? 'localhost' : '127.0.0.1'}:${port}/link?ticket=${ticket}` })
+        const { reconnect } = parse(body(), { reconnect: optional(text(40, ID)) })
+        return json(response, 200, await service.startLink(origin, reconnect))
       }
       case 'GET /v1/connections':
         return json(response, 200, { connections: await service.connections() })
@@ -118,11 +141,11 @@ export const createLocalServer = ({ origins, write, ...options }: ServerOptions)
       }
       if (request.method === 'GET' && action === 'accounts') return json(response, 200, await service.accounts(id, signal))
       if (request.method === 'POST' && action === 'sync') {
-        const { checkpoint } = parse(await readBody(request), { checkpoint: optional(text(2048)) })
+        const { checkpoint } = parse(body(), { checkpoint: optional(text(2048)) })
         return json(response, 200, await service.sync(id, checkpoint, signal))
       }
       if (request.method === 'POST' && action === 'refresh') {
-        parse(await readBody(request), {})
+        parse(body(), {})
         await service.refresh(id, signal)
         return json(response, 200, {})
       }
@@ -132,6 +155,10 @@ export const createLocalServer = ({ origins, write, ...options }: ServerOptions)
 
   /** Requests from this service's own pages: same origin, plus the secret given to that one page. */
   const pageApi = async (request: IncomingMessage, response: ServerResponse, url: URL) => {
+    if (request.method === 'POST' && url.pathname === '/page/prove') {
+      const { id, nonce } = parse(await readBody(request), { id: bytes32, nonce: bytes32 })
+      return json(response, 200, { proof: service.provePage(id, nonce) })
+    }
     const token = request.headers['x-ledgerly-page']
     if (typeof token !== 'string' || !/^[\w-]{43}$/.test(token)) throw new ServiceError('unauthorized', 'This page has expired. Open it again from Ledgerly.')
     if (request.method !== 'POST') throw new ServiceError('bad-request', 'There is nothing at this address.', { status: 404 })
@@ -197,7 +224,7 @@ export const createLocalServer = ({ origins, write, ...options }: ServerOptions)
     headers(response)
     const started = Date.now()
     const { origin, host } = request.headers
-    const own = [`127.0.0.1:${port}`, `localhost:${port}`]
+    const address = `127.0.0.1:${port}`
     const abort = new AbortController()
     response.on('close', () => {
       if (!response.writableFinished) abort.abort()
@@ -206,13 +233,23 @@ export const createLocalServer = ({ origins, write, ...options }: ServerOptions)
     let outcome = ''
     try {
       // A DNS rebinding page reaches this port but still sends its own name in Host.
-      if (!host || !own.includes(host)) throw new ServiceError('bad-request', 'Unexpected host.', { status: 421 })
+      const local = host === `localhost:${port}`
+      if (host !== address && !local) throw new ServiceError('bad-request', 'Unexpected host.', { status: 421 })
       const url = new URL(request.url ?? '/', `http://${host}`)
+      if (local) {
+        // Plaid allows only this name for a Sandbox redirect, but another program may answer to it on [::1]. So it carries
+        // nothing except Plaid's state id, and everything else happens at the numeric address.
+        const state = parameter(url, 'oauth_state_id', 200)
+        if (request.method !== 'GET' || url.pathname !== '/oauth/return' || !state) throw new ServiceError('bad-request', 'Unexpected host.', { status: 421 })
+        response.writeHead(302, { Location: `http://${address}/oauth/return?oauth_state_id=${state}` }).end()
+        return
+      }
       if (url.pathname.startsWith('/v1/')) {
         area = 'api'
         response.setHeader('Vary', 'Origin')
         if (!origin || !allowed.has(origin)) throw new ServiceError('unauthorized', 'This address is not allowed to use the local service.', { status: 403 })
         response.setHeader('Access-Control-Allow-Origin', origin)
+        response.setHeader('Access-Control-Expose-Headers', 'X-Ledgerly-Proof')
         if (request.method === 'OPTIONS') {
           response.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE')
           response.setHeader('Access-Control-Allow-Headers', 'authorization, content-type')

@@ -13,9 +13,53 @@ export const findSecurity = (s: SourceSecurity, list: Security[]): Security | un
 export const findHolding = (s: SourceSecurity, accountId: string, holdings: Holding[], securities: Security[]): Holding | undefined => {
   const mine = holdings.filter((h) => h.accountId === accountId)
   if (!mine.length) return undefined
-  const known = findSecurity(s, securities)
+  return matchHolding(s, findSecurity(s, securities), mine)
+}
+const matchHolding = (s: SourceSecurity, known: Security | undefined, mine: Holding[]): Holding | undefined => {
   const symbols = [s.symbol, known?.symbol, s.cusip, s.isin].filter(Boolean)
   return mine.find((h) => symbols.some((x) => eq(x, h.symbol))) ?? mine.find((h) => (!h.symbol || !s.symbol) && (eq(h.name, s.name) || eq(h.name, known?.name)))
+}
+
+const norm = (s: string) => s.trim().toUpperCase()
+/** The same answers as `findSecurity` and `findHolding` while an import adds rows, without going through all of them each time. */
+export class SecurityIndex {
+  private readonly securities: Security[] = []
+  private readonly holdings: Holding[] = []
+  private readonly at = new Map<string, number>()
+  private readonly bySecurity = new Map<string, Set<number>>()
+  private readonly byHolding = new Map<string, Set<number>>()
+
+  constructor(securities: Security[], holdings: Holding[]) {
+    for (const s of securities) this.putSecurity(s)
+    for (const h of holdings) this.addHolding(h)
+  }
+  private static keys(s: Pick<SourceSecurity, 'cusip' | 'isin' | 'symbol' | 'name'>) {
+    return (['cusip', 'isin', 'symbol', 'name'] as const).flatMap((k) => (s[k] ? [k + '|' + norm(s[k])] : []))
+  }
+  private static note(map: Map<string, Set<number>>, key: string, i: number) {
+    const set = map.get(key)
+    if (set) set.add(i)
+    else map.set(key, new Set([i]))
+  }
+  private static pick<T>(list: T[], map: Map<string, Set<number>>, keys: string[]) {
+    return [...new Set(keys.flatMap((k) => [...(map.get(k) ?? [])]))].sort((a, b) => a - b).map((i) => list[i])
+  }
+  putSecurity(s: Security) {
+    const i = this.at.get(s.id) ?? this.securities.length
+    this.at.set(s.id, i)
+    this.securities[i] = s
+    for (const k of SecurityIndex.keys(s)) SecurityIndex.note(this.bySecurity, k, i)
+  }
+  addHolding(h: Holding) {
+    const i = this.holdings.push(h) - 1
+    for (const x of new Set([h.symbol, h.name])) if (x) SecurityIndex.note(this.byHolding, h.accountId + '|' + norm(x), i)
+  }
+  security(s: SourceSecurity) { return findSecurity(s, SecurityIndex.pick(this.securities, this.bySecurity, SecurityIndex.keys(s))) }
+  holding(s: SourceSecurity, accountId: string) {
+    const known = this.security(s)
+    const words = [s.symbol, s.cusip, s.isin, s.name, known?.symbol, known?.name].flatMap((x) => (x ? [accountId + '|' + norm(x)] : []))
+    return matchHolding(s, known, SecurityIndex.pick(this.holdings, this.byHolding, words))
+  }
 }
 
 const CLASS: Partial<Record<Security['kind'], Holding['assetClass']>> = { bond: 'bond', crypto: 'crypto', cash: 'cash' }
