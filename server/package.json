@@ -1,0 +1,22 @@
+{
+  "name": "ledgerly-service",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Optional local service that connects Ledgerly to Plaid. The app works without it.",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@napi-rs/keyring": "^2.1.3",
+    "plaid": "^53.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

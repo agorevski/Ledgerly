@@ -109,6 +109,8 @@ export interface SourceBatch {
   warnings: string[]
   /** Saved on the connection together with this data. */
   checkpoint?: string
+  /** The source is still preparing older data, so sync again soon even if nothing seems missing. */
+  moreExpected?: boolean
 }
 
 export const emptyBatch = (): SourceBatch => ({
@@ -134,6 +136,8 @@ export interface IntegrationProvider {
   readonly name: string
   readonly capabilities: ReadonlySet<Capability>
   status(): Promise<ProviderStatus>
+  /** What one connection really offers, when that is less than the provider's full set. */
+  capabilitiesOf?(connection: Connection): Promise<ReadonlySet<Capability>>
   validateCredentials?(): Promise<ProviderStatus>
   connect?(options: { signal?: AbortSignal; reconnect?: Connection }): Promise<Pick<Connection, 'id' | 'name'> & { accounts: SourceAccountInfo[]; institution?: Pick<Institution, 'name' | 'kind'> }>
   disconnect?(connection: Connection): Promise<void>
