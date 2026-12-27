@@ -31,8 +31,8 @@ Node.js must be 22 (22.18 or newer) or 24. If it is missing or older, ask the us
 
 ### 2. Get the code
 
-If you are already in a Ledgerly folder (`package.json` has `"name": "ledgerly"`), use it. Otherwise ask where to put it,
-or use the user's home folder:
+If the user named a location, use it. Otherwise, if you are already in a Ledgerly folder (`package.json` has
+`"name": "ledgerly"`), use that, or else ask where to put it. The user's home folder is a good default:
 
 ```bash
 git clone https://github.com/agorevski/Ledgerly.git
@@ -46,8 +46,10 @@ npm ci
 npm run build
 ```
 
-Use `npm ci`, not `npm install`, so the tested versions are used. The build must end with `built in` and create
-`dist/index.html`.
+Use `npm ci`, not `npm install`, so the tested versions are used. The build must exit with code 0, print
+`built in` and create `dist/index.html`. PWA lines after that are normal.
+
+Deprecation, audit and chunk-size warnings are expected. Do not run `npm audit fix`, which changes the tested versions.
 
 ### 4. Start it
 
@@ -55,8 +57,19 @@ Use `npm ci`, not `npm install`, so the tested versions are used. The build must
 npm run preview
 ```
 
-This keeps running, so start it as a background process that outlives your session, and note how to stop it. Check it
-from another shell:
+This keeps running, so it must outlive your session. Use your tool's option for detached processes, or on macOS and Linux:
+
+```bash
+nohup npm run preview > preview.log 2>&1 &
+```
+
+In Windows PowerShell:
+
+```powershell
+Start-Process npm.cmd -ArgumentList "run","preview" -WindowStyle Hidden
+```
+
+Check it from another shell:
 
 ```bash
 curl -fsS http://localhost:4173 | grep -i "<title>Ledgerly"
@@ -71,6 +84,19 @@ In Windows PowerShell:
 If the port is in use, the command stops with an error. If the check above already succeeds, Ledgerly is running and
 there is nothing to start. Otherwise find out what uses the port and ask the user. Do not switch ports.
 
+**To stop it,** end the process that listens on port 4173. Ending only the `npm` process can leave the server running. Make
+sure that it is Ledgerly first.
+
+```bash
+lsof -nP -iTCP:4173 -sTCP:LISTEN
+kill <PID>
+```
+
+```powershell
+Get-NetTCPConnection -LocalPort 4173 -State Listen | Select-Object OwningProcess
+Stop-Process -Id <PID>
+```
+
 ### 5. Hand over to the user
 
 Open `http://localhost:4173` in the browser they normally use, not a private window or an automated one. Then tell them:
@@ -83,10 +109,11 @@ Open `http://localhost:4173` in the browser they normally use, not a private win
 5. Where the folder is, and how to start and stop the server.
 
 You are done when the check in step 4 succeeds and the user confirms that they see the welcome page or their ledger.
+If the user is away, report that their confirmation is still open.
 
 ### Update an existing installation
 
-Ask the user to download a backup first. Then, in the Ledgerly folder:
+Ask the user to download a backup first, from **Settings > Data and backup**. Then, in the Ledgerly folder:
 
 ```bash
 git status --short
@@ -95,7 +122,8 @@ npm ci
 npm run build
 ```
 
-If `git status` lists changes, stop and ask. Restart the server from step 4, and have the user reload the page and accept
+If `git status` lists changes, stop and ask. If `git pull` says `Already up to date` and the app works, you are finished.
+Otherwise stop the old server, check that the port is free, start it again as in step 4, and have the user reload the page and accept
 the update message if one appears.
 
 ### Optional: automatic bank updates
