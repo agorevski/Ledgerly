@@ -58,6 +58,12 @@ export const send = (port: number, method: string, path: string, headers: Record
     r.end(body)
   })
 
+/**
+ * fetch as the app has it in a browser. Node keeps connections open and, unlike browsers, does not send a POST again when a
+ * kept connection turns out to be closed. These tests put another server on the same port, so each request gets its own.
+ */
+export const browserFetch: typeof fetch = (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), origin: APP, connection: 'close' } })
+
 export const start = async (clock?: { now: number }) => {
   const plaid = await startMockPlaid()
   const store = memoryVault()
@@ -74,7 +80,7 @@ export const start = async (clock?: { now: number }) => {
   /** Everything the service has said, for checking that nothing secret leaks. */
   const said: string[] = []
   const appFetch: typeof fetch = async (input, init) => {
-    const response = await fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), origin: APP } })
+    const response = await browserFetch(input, init)
     said.push(await response.clone().text())
     return response
   }

@@ -96,7 +96,7 @@ export interface InvestmentIncome {
 }
 
 export type IssueCode =
-  | 'oversold' | 'missing-quantity' | 'missing-amount' | 'missing-ratio' | 'lots-short' | 'merger-basis' | 'merger-incomplete'
+  | 'oversold' | 'missing-quantity' | 'missing-amount' | 'missing-ratio' | 'lots-short' | 'merger-basis' | 'merger-incomplete' | 'merger-direction'
   | 'spin-off-basis' | 'spin-off-parent' | 'cash-unexplained' | 'quantity-ignored'
 export interface Issue { code: IssueCode; entryId: string; holdingId?: string; accountId: string; date: ISODate; /** Shares, for 'oversold' and 'lots-short'. */ quantity?: Dec }
 
@@ -190,6 +190,31 @@ export const investmentEntries = (data: Pick<LedgerData, 'trades' | 'activities'
   const activities = [...data.activities].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(activityEntry)
   return [...trades, ...activities].filter((e) => !through || e.date <= through)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : rank(a.kind) - rank(b.kind)))
+}
+
+/**
+ * Which rows of a merger give shares up and which receive them. The source's own direction counts first. Rows stored
+ * before directions were kept are read only where one reading is possible: shares of something not held must have
+ * come in, and a merger takes all shares of the company that disappears. Undefined where both are possible.
+ */
+const mergerDirections = (group: Entry[], held: (e: Entry) => Dec): Map<Entry, 'in' | 'out' | undefined> => {
+  const out = new Map<Entry, 'in' | 'out' | undefined>()
+  const open: Entry[] = []
+  for (const e of group) {
+    const a = e.activity!
+    if (a.direction) out.set(e, a.direction)
+    else if (a.ratio || a.costBasis !== undefined || held(e).lte(0)) out.set(e, 'in')
+    // A row typed in without shares gives up the whole holding. In an imported row they are missing.
+    else if (!e.quantity) out.set(e, a.batchId ? undefined : 'out')
+    else open.push(e)
+  }
+  const total = (id: string | undefined) => sum(open.filter((e) => e.holdingId === id).map((e) => e.quantity!))
+  const whole = new Set(open.filter((e) => total(e.holdingId).eq(held(e))).map((e) => e.holdingId))
+  const known = [...out.values()]
+  const settled = known.includes('out') ? !whole.size
+    : whole.size === 1 && (known.includes('in') || open.some((e) => !whole.has(e.holdingId)) || open.some((e) => e.cash > 0))
+  for (const e of open) out.set(e, !settled || known.includes(undefined) ? undefined : whole.has(e.holdingId) ? 'out' : 'in')
+  return out
 }
 
 interface Taken { lot?: Lot; quantity: Dec; cost: Dec | null; /** Set when the proceeds do not follow the number of shares. */ share?: Dec }
@@ -321,7 +346,8 @@ const build = (data: LedgerData, through?: ISODate): Book => {
     const held = s.held
     if (held.isZero()) return undefined
     const stated = dec(e.activity?.ratio)
-    const ratio = stated ?? (e.quantity ? held.plus(e.quantity).div(held) : undefined)
+    const added = e.activity?.direction === 'out' ? e.quantity?.neg() : e.quantity
+    const ratio = stated ?? (added ? held.plus(added).div(held) : undefined)
     if (!ratio || ratio.lte(0)) return void issue('missing-ratio', e)
     // Twelve places hide the rounding of a ratio such as 3 for 7.
     for (const l of s.lots) l.quantity = l.quantity.times(ratio).toDecimalPlaces(12)
@@ -366,12 +392,14 @@ const build = (data: LedgerData, through?: ISODate): Book => {
 
   const stateOf = (e: Entry) => (e.holdingId ? book.holdings.get(e.holdingId) : undefined)
   const merger = (group: Entry[]) => {
-    const leaving = (e: Entry) => !e.activity!.ratio && e.activity!.costBasis === undefined && stateOf(e)!.held.gt(0)
-    const outs = group.filter(leaving)
-    const ins = group.filter((e) => !outs.includes(e))
+    const directions = mergerDirections(group, (e) => stateOf(e)!.held)
+    const outs = group.filter((e) => directions.get(e) === 'out')
+    const ins = group.filter((e) => directions.get(e) === 'in')
+    const unclear = group.filter((e) => !directions.get(e))
+    for (const e of unclear) issue('merger-direction', e)
     const quantityOut = (e: Entry) => e.quantity ?? stateOf(e)!.held
     const cash = group.reduce((n, e) => n + e.cash, 0)
-    if (outs.length === 1 && ins.length) {
+    if (outs.length === 1 && ins.length && !unclear.length) {
       const [out] = outs
       const from = stateOf(out)!
       const surrendered = quantityOut(out)
@@ -400,7 +428,13 @@ const build = (data: LedgerData, through?: ISODate): Book => {
       if (e.quantity) arrive(stateOf(e)!, e, false)
     }
   }
-  const spinOff = (group: Entry[]) => {
+  const spinOff = (all: Entry[]) => {
+    const group = all.filter((e) => !e.quantity || e.activity!.direction !== 'out')
+    for (const e of all) if (!group.includes(e)) {
+      // Shares given up for the new company, or a correction. What they were worth is not stated.
+      issue('merger-incomplete', e)
+      dispose(stateOf(e)!, e, take(stateOf(e)!, e, e.quantity!), null, 'fifo')
+    }
     const ins = group.filter((e) => e.quantity)
     const parents = group.filter((e) => !e.quantity)
     const [e] = ins

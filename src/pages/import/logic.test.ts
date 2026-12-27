@@ -1,7 +1,7 @@
 import { describe as suite, expect, test } from 'vitest'
 import { emptyBatch } from '@/integrations/core'
 import type { ImportPlan, PlanItem } from '@/integrations/pipeline'
-import { dateOrderOf, describe, isUnnamed, nameAccounts, needsMapping, originalFields, outcomeOf, possibleTransfers, settleStatement } from './logic'
+import { dateOrderOf, describe, isUnnamed, nameAccounts, needsDirection, needsMapping, originalFields, outcomeOf, possibleTransfers, settleStatement } from './logic'
 
 const row = (account: string | undefined, description: string) => ({ ...(account ? { account } : {}), date: '2026-01-02', amount: -100, description, original: { description } })
 const item = (key: string, more: Partial<PlanItem> = {}): PlanItem => ({ key, kind: 'transaction', index: 0, accountKey: 'a', action: 'create', fingerprint: '', ...more })
@@ -76,4 +76,9 @@ test('original values of any shape become plain text', () => {
 
 test('the day order follows the locale', () => {
   expect([dateOrderOf('en-US'), dateOrderOf('en-GB'), dateOrderOf('de-DE')]).toEqual(['mdy', 'dmy', 'dmy'])
+})
+
+test('the way shares went is asked for where the kind can mean both', () => {
+  const at = (kind: string, reason: PlanItem['reason'], more = {}) => needsDirection(item('activity:0', { kind: 'activity', reason, draft: { table: 'activities', row: { kind, ...more } as never } }))
+  expect([at('merger', 'direction'), at('merger', 'missing-cash'), at('merger', 'missing-cash', { direction: 'in' }), at('buy', 'direction'), at('dividend', 'missing-cash')]).toEqual(['choose', 'choose', 'no', 'fixed', 'no'])
 })

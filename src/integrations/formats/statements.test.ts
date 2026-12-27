@@ -29,6 +29,13 @@ const BANK = `${HEAD}${SIGNON('Example Bank')}<BANKMSGSRSV1><STMTTRNRS><TRNUID>1
 <BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260120<TRNAMT>-20.00<FITID>C1<NAME>SHOP<CURRENCY><CURRATE>1.1<CURSYM>EUR</CURRENCY></STMTTRN></BANKTRANLIST>
 <LEDGERBAL><BALAMT>-20.00<DTASOF>20260131</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`
 
+const SAVINGS = `${HEAD}${SIGNON('Example Bank')}<BANKMSGSRSV1><STMTTRNRS><TRNUID>1<STATUS><CODE>0<SEVERITY>INFO</STATUS><STMTRS><CURDEF>USD<BANKACCTFROM><BANKID>021000021<ACCTID>000987654321<ACCTTYPE>SAVINGS</BANKACCTFROM>
+<BANKTRANLIST><DTSTART>20260101<DTEND>20260131
+<STMTTRN><TRNTYPE>XFER<DTPOSTED>20260105<TRNAMT>500.00<FITID>S1<NAME>Transfer from checking<BANKACCTTO><BANKID>021000021<ACCTID>000123456789<ACCTTYPE>CHECKING</BANKACCTTO></STMTTRN>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260120<TRNAMT>-120.00<FITID>S2<NAME>Withdrawal</STMTTRN>
+<STMTTRN><TRNTYPE>INT<DTPOSTED>20260130<TRNAMT>4.17<FITID>S3<NAME>Interest paid</STMTTRN>
+</BANKTRANLIST><LEDGERBAL><BALAMT>12384.17<DTASOF>20260131</LEDGERBAL></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`
+
 const sec = (id: string, type = 'CUSIP') => `<SECID><UNIQUEID>${id}</UNIQUEID><UNIQUEIDTYPE>${type}</UNIQUEIDTYPE></SECID>`
 const tran = (id: string, day = '20260113', extra = '') => `<INVTRAN><FITID>${id}</FITID><DTTRADE>${day}160000.000[-5:EST]</DTTRADE>${extra}</INVTRAN>`
 const INVESTMENT = `<?xml version="1.0" encoding="UTF-8"?><?OFX OFXHEADER="200" VERSION="211" SECURITY="NONE" OLDFILEUID="NONE" NEWFILEUID="NONE"?>
@@ -80,6 +87,18 @@ describe('OFX and QFX', () => {
     expect(b.errors).toMatchObject([{ message: '"2026" is not a valid date' }])
     expect(b.balances.map((x) => [x.date, x.balance, x.available, x.role])).toEqual([['2026-01-31', 150025, 149725, 'closing'], ['2026-01-31', -2000, undefined, 'closing']])
     expect(await inspectFile(file(BANK, 'a.qfx'))).toMatchObject({ format: { value: 'qfx' }, category: { value: 'transactions' }, contains: ['transactions', 'balances'], ready: true })
+  })
+  test('a savings account as OFX and as QFX', async () => {
+    const b = await read(SAVINGS)
+    expect(b.accounts).toMatchObject([{ externalId: '021000021:000987654321', name: 'Example Bank savings ••4321', kind: 'savings', mask: '4321', currency: 'USD' }])
+    expect(b.transactions.map((t) => [t.date, t.description, t.amount, t.externalId, t.confidence])).toEqual([
+      ['2026-01-05', 'Transfer from checking', 50000, 'S1', undefined], ['2026-01-20', 'Withdrawal', -12000, 'S2', undefined], ['2026-01-30', 'Interest paid', 417, 'S3', undefined],
+    ])
+    expect(b.transactions[0].transferAccount).toBe('000123456789')
+    expect(b.balances).toMatchObject([{ date: '2026-01-31', balance: 1238417, role: 'closing' }])
+    expect([b.errors, b.warnings]).toEqual([[], []])
+    expect((await read(SAVINGS, 'savings.qfx')).transactions).toHaveLength(3)
+    expect(await inspectFile(file(SAVINGS, 'savings.qfx'))).toMatchObject({ format: { value: 'qfx' }, contains: ['transactions', 'balances'], ready: true })
   })
   test('brokerage statement with every common activity', async () => {
     const b = await read(INVESTMENT)
@@ -245,6 +264,12 @@ describe('QIF', () => {
     expect(b.prices).toMatchObject([{ price: '150.5', date: '2026-01-05', security: { name: 'Apple Inc', symbol: 'AAPL' } }])
     expect(b.errors).toMatchObject([{ message: 'The price could not be read' }])
     expect(b.warnings).toEqual([])
+  })
+  test('a savings account', async () => {
+    const b = await read("!Account\nNRainy Day Savings\nTBank\n^\n!Type:Bank\nD1/31'26\nT12.50\nPInterest Earned\nLInterest Income\n^\nD1/15'26\nT500.00\nPTransfer\nL[Checking]\n^\nD1/20'26\nT-120.00\nPWithdrawal\n^\n", 'savings.qif')
+    expect(b.accounts).toMatchObject([{ externalId: 'qif:Rainy Day Savings', name: 'Rainy Day Savings', kind: 'savings' }])
+    expect(b.transactions.map((t) => [t.date, t.amount, t.category, t.transferAccount])).toEqual([['2026-01-31', 1250, 'Interest Income', undefined], ['2026-01-15', 50000, undefined, 'Checking'], ['2026-01-20', -12000, undefined, undefined]])
+    expect(b.errors).toEqual([])
   })
   test('unclear dates go to review unless the order is given', async () => {
     const text = '!Type:Bank\nD01/02/2026\nT-1.00\nPA\n^\n'

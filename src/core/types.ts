@@ -362,8 +362,10 @@ export interface Activity {
   date: ISODate
   settlementDate?: ISODate
   kind: ActivityKind
-  /** Positive; `kind` gives the direction. */
+  /** Positive; `kind` gives the direction, and `direction` does where the kind can mean both. */
   quantity?: Decimal
+  /** Mergers, spin-offs and splits: which way the shares moved. Undefined means the source did not say. */
+  direction?: 'in' | 'out'
   /** Per share, in currency units (not cents). */
   price?: Decimal
   fee: Cents

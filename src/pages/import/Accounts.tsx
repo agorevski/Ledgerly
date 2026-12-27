@@ -67,7 +67,7 @@ export function Accounts({ job }: { job: Job }) {
 const firstDay = (job: Job, key: string) => {
   const b = job.draft!.batch
   const only = b.accounts.length === 1 ? b.accounts[0].externalId : ''
-  const dates = [...b.transactions, ...b.activities].filter((r) => (r.account ?? only) === key).map((r) => r.date)
+  const dates = [...b.transactions, ...b.activities, ...b.balances.filter((x) => x.role === 'opening')].filter((r) => (r.account ?? only) === key).map((r) => r.date)
   return dates.reduce((m, d) => (d < m ? d : m), dates[0] ?? todayISO())
 }
 

@@ -238,6 +238,12 @@ const mapActivity = (t: Row, securities: Map<string, SourceSecurity>): SourceAct
     cash = kind === 'transfer-in' || kind === 'transfer-out' || kind === 'split' ? 0 : undefined
     if (cash === undefined) doubt(0.5, 'The source reports a value but does not say whether cash moved.')
   }
+  // Units are positive when they arrive and negative when they leave. The kind says the same for most, but not for these.
+  const direction = units && (kind === 'merger' || kind === 'spin-off' || kind === 'split') ? quantity.isNegative() ? 'out' as const : 'in' as const : undefined
+  const arriving = kind === 'buy' || kind === 'reinvest' || kind === 'transfer-in' || kind === 'contribution' || kind === 'spin-off'
+  const leaving = kind === 'transfer-out' || kind === 'distribution'
+  if (units && (quantity.isNegative() ? arriving : leaving)) doubt(0.5, 'The kind of activity and the direction of the shares do not agree.')
+  if (kind === 'merger' && security && !units) doubt(0.5, 'The source did not say how many shares this merger moved.')
   if (kind === 'split') doubt(0.5, 'The source did not give the split ratio.')
   if (kind === 'other') doubt(0.6, `This activity has no direct equivalent${t.subtype || t.type ? ` (${text(t.type, 40) ?? 'unknown'}, ${text(t.subtype, 60) ?? 'no detail'})` : ''}.`)
   if (String(t.subtype).startsWith('pending ')) doubt(0.5, 'This cash movement is still pending.')
@@ -251,7 +257,7 @@ const mapActivity = (t: Row, securities: Map<string, SourceSecurity>): SourceAct
     date: traded ?? posted,
     // Plaid's date is "typically" the settlement date, so it is only called that when a separate trade date exists.
     settlementDate: traded ? posted : undefined,
-    quantity: quantity && !quantity.isZero() ? plain(quantity.abs()) : undefined,
+    quantity: quantity && !quantity.isZero() ? plain(quantity.abs()) : undefined, direction,
     price: plain(decimal(t.price)),
     fee: cents(t.fees, 'fee', warnings),
     cash, costBasis,

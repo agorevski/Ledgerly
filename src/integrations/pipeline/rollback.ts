@@ -2,11 +2,13 @@ import { put, type Change } from '@/core/store'
 import type { Activity, ImportBatch, ISODate, LedgerData, SourceRecord, TableName, Transaction } from '@/core/types'
 import { knownBalanceId, openingChanges, planOpenings, type EntryChange } from '@/data/opening'
 import { same } from './equal'
-import { isUndone } from './known'
+import { isUndone, push, waitsFor } from './known'
+import { isPosition, settlePositions, type StatedCount } from './positions'
+import { oneSide } from './sides'
 import type { AppliedTransaction, UndoEntry } from './types'
 import { Work } from './work'
 
-export type KeepReason = 'edited' | 'reconciled' | 'other-source' | 'in-use' | 'changed-since'
+export type KeepReason = 'edited' | 'reconciled' | 'other-source' | 'maybe-other' | 'in-use' | 'changed-since'
 export type RollbackDecision = 'keep' | 'undo'
 export interface RollbackItem {
   table: TableName
@@ -28,6 +30,14 @@ export interface RollbackInput {
   undo: UndoEntry[]
   /** Ids replaced by later merges. */
   merged: Record<string, string>
+  /** Entries that a merge combined with one typed by hand. */
+  absorbed?: ReadonlySet<string>
+  /** Share counts that other imports stated, for holdings with shares taken from a statement. */
+  stated?: StatedCount[]
+  /** Records of other imports that repeat a row which waits for review in this one. */
+  waiting?: SourceRecord[]
+  /** Later imports that also have rows of these accounts, without a note of which. */
+  unsure?: ImportBatch[]
   /** Source accounts that other imports also used. */
   busySources: ReadonlySet<string>
   data: LedgerData
@@ -54,6 +64,9 @@ const replaceIds = <T>(value: T, ids: Record<string, string>): T => {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceIds(v, ids)])) as T
   return value
 }
+const sourceOf = (r: SourceRecord | undefined) => (r?.applied as AppliedTransaction | undefined)?.source
+/** Equal, apart from the import the row belongs to. */
+const alike = (a: object, b: object | undefined) => !!b && same({ ...a, batchId: undefined }, { ...b, batchId: undefined })
 const labelOf = (row: Row) => String(row.payee ?? row.name ?? row.description ?? row.symbol ?? row.kind ?? 'Entry')
 
 /**
@@ -63,8 +76,11 @@ const labelOf = (row: Row) => String(row.payee ?? row.name ?? row.description ??
 export const planRollback = (input: RollbackInput): RollbackPlan => {
   const { batch, data, today, now, createId, decisions = {} } = input
   const remap = Object.keys(input.merged).length ? <T>(v: T) => replaceIds(v, input.merged) : <T>(v: T) => v
-  const undo = remap(input.undo)
+  // A row that a merge combined with another is gone. What was done to it says nothing about the row that stayed.
+  const replaced = (u: UndoEntry) => u.table !== 'sourceRecords' && u.table !== 'connections' && input.merged[u.id] !== undefined
+  const undo = remap(input.undo.filter((u) => !replaced(u)))
   const work = new Work(data)
+  const shared = (id: string) => !!input.absorbed?.has(id)
   const items: RollbackItem[] = []
   const warnings: string[] = []
   const kept = new Set<string>()
@@ -72,13 +88,16 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   let restored = 0
 
   const others = new Map<string, number>()
-  for (const r of input.others) if (r.batchId !== batch.id && r.targetId && !isUndone(r) && r.outcome !== 'review') others.set(r.targetId, (others.get(r.targetId) ?? 0) + 1)
+  // A row decided in a later review is vouched for by that review. Its first record only says that it was asked about.
+  const vouches = (r: SourceRecord) => r.batchId !== batch.id && !!r.targetId && !isUndone(r) && r.outcome !== 'review' && !(r.outcome === 'duplicate' && r.applied === undefined)
+  for (const r of input.others) if (vouches(r) && r.targetId) others.set(r.targetId, (others.get(r.targetId) ?? 0) + 1)
   const retargeted = new Map(undo.flatMap((u) => (u.table === 'sourceRecords' && (u.before as SourceRecord).targetId !== (u.after as SourceRecord).targetId ? [[u.id, u] as const] : [])))
   // Records this batch pointed to its own rows are its doing, not support from elsewhere.
   for (const u of retargeted.values()) {
     const id = (u.after as SourceRecord).targetId
     if (id && others.has(id)) others.set(id, others.get(id)! - 1)
   }
+  if (input.undo.some((u) => replaced(u) && u.before && (u.table === 'transactions' || u.table === 'activities'))) warnings.push('An entry that this import changed was later combined with another one, so it stays as it is.')
   /** Decides about one row, and lists it. */
   const ask = (table: TableName, row: Row, did: RollbackItem['did'], reasons: KeepReason[]): boolean => {
     const decision = !reasons.length ? 'undo' as const : decisions[row.id] ?? 'keep'
@@ -88,22 +107,71 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
     return decision === 'undo'
   }
 
+  /**
+   * When another import has a row as well, the row becomes that import's own. Nothing of this import is left in it, and
+   * undoing the other one later removes it.
+   */
+  const live = new Map<string, SourceRecord[]>()
+  for (const r of input.others) if (vouches(r) && r.targetId && r.outcome !== 'removed' && !undo.some((u) => u.table === 'sourceRecords' && u.id === r.id)) push(live, r.targetId, r)
+  const accountOf = (r: SourceRecord) => data.sourceAccounts.find((s) => s.id === r.sourceAccountId)?.accountId
+  const handed = new Set<string>()
+  /** Transfers of which only the other account's side is left. */
+  const detached = new Set<string>()
+  /** Changes that another import confirms. Undoing that one takes them back. */
+  const inherited = new Map<string, UndoEntry[]>()
+  const undone = new Set(data.importBatches.filter((b) => b.status !== 'applied').map((b) => b.id))
+  /** Whether the import that brought a row no longer stands for it. */
+  const abandoned = (id: string, from: unknown) => undone.has(from as string) && !live.get(id)?.some((r) => r.batchId === from)
+  const handOver = (table: 'transactions' | 'activities' | 'balanceSnapshots' | 'retirementDetails', row: Row, base: Row, heir: SourceRecord) => {
+    handed.add(row.id)
+    work.put(table, { ...row, batchId: heir.batchId } as never)
+    work.changeRecord(heir, { ...heir, outcome: 'created', applied: { ...(heir.applied as object | undefined), row: { ...base, batchId: heir.batchId } } })
+  }
+  const maybe = (accountId: unknown, to?: unknown) => !!input.unsure?.some((b) => b.accountIds.includes(accountId as string) || (to !== undefined && b.accountIds.includes(to as string)))
+
   /* Rows the import created */
   const sold = new Set(data.activities.flatMap((a) => (a.batchId === batch.id ? [] : (a.lots ?? []).map((l) => l.activityId))))
   const seen = new Set<string>()
   for (const r of remap(input.records)) {
     const written = (r.applied as AppliedTransaction | undefined)?.row
-    if (r.outcome !== 'created' || (r.kind !== 'transaction' && r.kind !== 'activity') || !r.targetId || !written || seen.has(r.targetId)) continue
+    if (r.outcome !== 'created' || r.kind === 'holding' || !r.targetId || !written || written.batchId !== batch.id || seen.has(r.targetId)) continue
+    if (r.kind !== 'transaction' && r.kind !== 'activity' && undo.some((u) => u.id === r.targetId)) continue
     seen.add(r.targetId)
-    const table = 'payee' in written ? 'transactions' as const : 'activities' as const
-    const row = work.get(table, r.targetId)
+    const table = r.kind === 'balance' ? 'balanceSnapshots' as const : r.kind === 'retirement' ? 'retirementDetails' as const : 'payee' in written ? 'transactions' as const : 'activities' as const
+    const row = work.get(table, r.targetId) as Transaction | Activity | undefined
     if (!row) continue
     const reasons: KeepReason[] = []
+    const supporters = live.get(row.id) ?? []
+    // Joining the sides of a transfer or a correction by another import is not an edit by the user.
+    const untouched = alike(row, written) || supporters.some((x) => alike(row, (x.applied as AppliedTransaction | undefined)?.row))
+      || undo.some((u) => u.id === row.id && !!u.after && alike(row, u.after as object))
+    if ('type' in row && accountOf(r) && ![row.accountId, row.toAccountId].includes(accountOf(r)!)) {
+      // Only the side of another account is left of this entry, and an import of that account has it.
+      const heir = supporters.find((x) => accountOf(x) === row.accountId)
+      if (heir) { handOver('transactions', row as unknown as Row, row as unknown as Row, heir); continue }
+    }
+    if ('type' in row && row.type === 'transfer' && supporters.length && untouched && row.status !== 'reconciled' && !shared(row.id)) {
+      const mine = accountOf(r)
+      const rest = supporters.filter((x) => accountOf(x) !== mine)
+      const other = row.accountId === mine ? row.toAccountId : row.accountId
+      if (mine && other && rest.length === supporters.length && rest.every((x) => accountOf(x) === other)) {
+        // Only the other account's side has another source, so only this side goes.
+        const heir = rest.find((x) => x.outcome === 'created') ?? rest[0]
+        const left = oneSide(row, other, (rest.findLast((x) => (x.applied as AppliedTransaction | undefined)?.source)?.applied as AppliedTransaction | undefined)?.source)
+        items.push({ table: 'transactions', id: row.id, did: 'changed', label: labelOf(row as unknown as Row), reasons: [], decision: 'undo' })
+        restored++
+        detached.add(row.id)
+        handOver('transactions', left as unknown as Row, left as unknown as Row, heir)
+        continue
+      }
+    }
     if ('status' in row && row.status === 'reconciled') reasons.push('reconciled')
-    if (others.get(row.id)) reasons.push('other-source')
-    if (!same(row, written)) reasons.push('edited')
+    if (others.get(row.id) || shared(row.id)) reasons.push('other-source')
+    else if (maybe(row.accountId, (row as Transaction).toAccountId)) reasons.push('maybe-other')
+    if (!untouched) reasons.push('edited')
     if (table === 'activities' && sold.has(row.id)) reasons.push('in-use')
     if (ask(table, row as unknown as Row, 'created', reasons)) { work.remove(table, row.id); removed++ }
+    else if (supporters.length) handOver(table, row as unknown as Row, written as unknown as Row, supporters.find((x) => accountOf(x) === accountOf(r)) ?? supporters[0])
   }
 
   /* Rows the import changed or removed */
@@ -112,6 +180,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   const isOpening = (u: UndoEntry) => u.table === 'balanceSnapshots' && u.id.startsWith(knownBalanceId(''))
   const blocked = new Set<string>()
   for (const u of retargeted.values()) if (kept.has((u.after as SourceRecord).targetId ?? '') || (work.get('transactions', (u.after as SourceRecord).targetId) && (u.before as SourceRecord).targetId)) blocked.add((u.before as SourceRecord).targetId ?? '')
+  const positions: UndoEntry[] = []
   for (const u of undo) {
     if (u.table === 'sourceRecords' || u.table === 'connections') continue
     if (isOpening(u) || (u.table === 'accounts' && u.before)) {
@@ -119,15 +188,20 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
       openings.set(id, [...(openings.get(id) ?? []), u])
       continue
     }
+    if (u.table === 'activities' && isPosition(u.id)) { positions.push(u); continue }
     const table = u.table as Hot
     const row = work.get(table, u.id) as unknown as Row | undefined
     const [before, after] = [u.before as Row | null, u.after as Row | null]
     if (!before) {
       if (table === 'activities' || table === 'balanceSnapshots' || table === 'retirementDetails') {
-        if (row && ask(table, row, 'created', same(row, after) ? [] : ['edited'])) { work.remove(table, u.id); removed++ }
+        if (row && ask(table, row, 'created', [...(others.get(row.id) || shared(row.id) ? ['other-source' as const] : []), ...(same(row, after) ? [] : ['edited' as const])])) { work.remove(table, u.id); removed++ }
+        else if (row && live.has(row.id) && table !== 'activities') handOver(table, row, after!, live.get(row.id)![0])
       } else containers.push(u)
     } else if (!after) {
       if (row || blocked.has(u.id)) continue
+      // The import that brought it is undone as well, so nothing vouches for it unless another import has it.
+      const orphan = abandoned(u.id, before.batchId)
+      if (orphan && !live.has(u.id)) continue
       const known = (before.accountId === undefined || data.accounts.some((a) => a.id === before.accountId)) && (before.toAccountId === undefined || data.accounts.some((a) => a.id === before.toAccountId))
       if (!known) { warnings.push(`${labelOf(before)} could not be put back, because its account no longer exists.`); continue }
       const { categoryId, ...rest } = before
@@ -135,13 +209,29 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
       work.put(table, (lost ? rest : before) as never)
       items.push({ table, id: u.id, did: 'removed', label: labelOf(before), reasons: [], decision: 'undo' })
       restored++
+      if (orphan && (table === 'transactions' || table === 'activities')) handOver(table, work.get(table, u.id) as unknown as Row, work.get(table, u.id) as unknown as Row, live.get(u.id)![0])
     } else if (table === 'sourceAccounts') {
-      if (row && row.accountId === after.accountId) work.put('sourceAccounts', { ...row, accountId: before.accountId } as never)
+      if (row && row.accountId === after.accountId && !input.busySources.has(u.id)) work.put('sourceAccounts', { ...row, accountId: before.accountId } as never)
     } else if (row) {
+      if (detached.has(u.id)) continue
+      // This import took a side off a transfer. It only comes back when an import that has it is still there.
+      if (before.batchId !== undefined && table === 'transactions' && [before.accountId, before.toAccountId].some((id) => id !== undefined && id !== row.accountId && id !== row.toAccountId
+        && !live.get(u.id)?.some((r) => accountOf(r) === id) && !undo.some((x) => x.table === 'sourceRecords' && (x.before as SourceRecord).targetId === u.id && !isUndone(input.others.find((r) => r.id === x.id) ?? (x.before as SourceRecord)) && accountOf(x.before as SourceRecord) === id))) {
+        const own = input.records.findLast((r) => r.targetId === u.id && r.outcome !== 'review' && accountOf(r) === row.accountId)
+        const heir = live.get(u.id)?.find((r) => accountOf(r) === row.accountId)
+        if (heir) handOver('transactions', row, row, heir)
+        else if (own && row.toAccountId === undefined && ask(table, row, 'created', alike(row, (own.applied as AppliedTransaction | undefined)?.row) ? [] : ['edited'])) { work.remove(table, u.id); removed++ }
+        continue
+      }
       const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => k !== 'prices' && !same(before[k], after[k]))
       const changed = fields.filter((k) => !same(row[k], before[k]))
       const reasons: KeepReason[] = []
       if (changed.some((k) => !same(row[k], after[k]))) reasons.push('changed-since')
+      // Another import confirmed the side of the transfer that this one added.
+      const added = [after.accountId, after.toAccountId].filter((id) => id !== undefined && id !== before.accountId && id !== before.toAccountId)
+      const own = input.records.findLast((r) => r.targetId === u.id && r.outcome !== 'review')
+      const confirmed = table === 'transactions' || table === 'activities' ? live.get(u.id)?.find((r) => (added.length ? added.includes(accountOf(r)) : r.sourceAccountId === own?.sourceAccountId && sourceOf(r) !== undefined && same(sourceOf(r), sourceOf(own)))) : undefined
+      if (confirmed) reasons.push('other-source')
       if (row.status === 'reconciled' && changed.some((k) => k !== 'status')) reasons.push('reconciled')
       const next: Row = { ...row }
       for (const k of changed) {
@@ -150,9 +240,32 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
       }
       if (table === 'holdings') next.prices = withoutAdded(row, before, after)
       if (same(next, row)) continue
-      if (ask(table, row, 'changed', reasons)) { work.put(table, next as never); restored++ }
+      // Every import that brought the entry is undone, so there is nothing to go back to.
+      const orphaned = table === 'transactions' && row.batchId !== undefined && !live.has(u.id) && (row.batchId === batch.id || abandoned(u.id, row.batchId))
+      if (orphaned) { if (ask(table, row, 'created', reasons)) { work.remove(table, u.id); removed++ } }
+      else if (ask(table, row, 'changed', reasons)) { work.put(table, next as never); restored++ }
+      else if (confirmed) {
+        handed.add(u.id)
+        push(inherited, confirmed.batchId, u)
+      }
     }
   }
+
+  /* Shares taken from statements stand in for activity, so they follow what is left of both */
+  const written = new Map(positions.map((u) => [u.id, u.after as Activity | null]))
+  for (const a of data.activities) {
+    if (!isPosition(a.id) || a.batchId !== batch.id) continue
+    const was = written.get(a.id)
+    // Another import may have changed the count, and the cost with it. A cost alone is only ever changed by the user.
+    const typed = !!was && a.costBasis !== was.costBasis && a.quantity === was.quantity && a.kind === was.kind && a.date === was.date
+    if (ask('activities', a as unknown as Row, 'created', typed ? ['edited'] : [])) { work.remove('activities', a.id); removed++ }
+  }
+  for (const u of positions) {
+    const before = u.before as Activity | null
+    if (!before || before.batchId === batch.id || undone.has(before.batchId ?? '') || !work.get('holdings', before.holdingId)) continue
+    if (same(work.get('activities', u.id) ?? null, u.after)) { work.put('activities', before); restored++ }
+  }
+  settlePositions(work, input.stated ?? [], { createId, now })
 
   /* Starting balances */
   const touches = (e: Transaction | Activity | null | undefined, id: string) => !!e && (e.accountId === id || ('toAccountId' in e && e.toAccountId === id))
@@ -236,28 +349,50 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   for (const r of input.records) {
     if (isUndone(r)) continue
     const target = r.targetId && (input.merged[r.targetId] ?? r.targetId)
-    if (target && kept.has(target) && r.outcome !== 'duplicate') continue
+    // A holding can stay for the sake of others. What this statement said about it is undone all the same.
+    const stays = r.kind === 'holding' ? data.activities.some((x) => x.holdingId === target && isPosition(x.id) && kept.has(x.id)) : !!target && kept.has(target)
+    if (stays && r.outcome !== 'duplicate' && !handed.has(target!)) continue
+    if (r.outcome === 'review') {
+      const heir = input.waiting?.find((x) => waitsFor(x) === r.id)
+      if (heir) {
+        work.changeRecord(heir, { ...heir, outcome: 'review', applied: r.applied, ...(r.targetId ? { targetId: r.targetId } : {}), ...(r.message ? { message: r.message } : {}) })
+        for (const x of input.waiting!) if (x !== heir && waitsFor(x) === r.id) work.changeRecord(x, { ...x, applied: { waitsFor: heir.id } })
+        const b = work.get('importBatches', heir.batchId)
+        if (b) work.put('importBatches', { ...b, counts: { ...b.counts, review: b.counts.review + 1 } })
+      }
+    }
     const { targetId: _t, applied: _a, ...rest } = r
     work.changeRecord(r, { ...rest, outcome: 'removed', message: `Rolled back. It was ${r.outcome} before.` })
   }
   const current = new Map(input.others.map((r) => [r.id, r]))
   for (const u of undo) {
     if (u.table !== 'sourceRecords') continue
-    const now = current.get(u.id)
+    const now = work.record(u.id) ?? current.get(u.id)
     const target = (u.after as SourceRecord).targetId
-    if (now && !isUndone(now) && !(target && kept.has(target)) && !blocked.has((u.before as SourceRecord).targetId ?? '-')) work.changeRecord(now, u.before as SourceRecord)
+    if (now && !isUndone(now) && !(target && kept.has(target)) && !blocked.has((u.before as SourceRecord).targetId ?? '-')) {
+      const [before, after] = [u.before as SourceRecord, u.after as SourceRecord]
+      const row = (r: SourceRecord) => (r.applied as AppliedTransaction | undefined)?.row
+      // The row became this record's own in the meantime. Only what this import wrote into it is taken back.
+      if (now.outcome !== after.outcome && now.outcome === 'created' && row(now) && row(before)) work.changeRecord(now, { ...now, applied: { ...(before.applied as object), row: { ...row(before)!, batchId: row(now)!.batchId } } })
+      else if (now.outcome === after.outcome || before.outcome === 'review') work.changeRecord(now, before)
+    }
   }
-  const keptItems = items.filter((i) => i.decision === 'keep')
+  const keptItems = items.filter((i) => i.decision === 'keep' && !handed.has(i.id))
+  if (items.some((i) => i.reasons.includes('maybe-other'))) {
+    const names = input.unsure!.map((b) => (b.fileName ? `“${b.fileName}”` : 'a later import')).join(', ')
+    warnings.push(`Entries of this import may also be in ${names}. An earlier version of Ledgerly did not note which ones, so all are kept unless you choose otherwise. Import that file again first, and only what it does not contain is removed.`)
+  }
   work.put('importBatches', { ...batch, status: keptItems.length ? 'partly-rolled-back' : 'rolled-back' })
   if (dropped.size) for (const b of work.all('importBatches')) if (b.accountIds.some((id) => dropped.has(id))) work.put('importBatches', { ...b, accountIds: b.accountIds.filter((id) => !dropped.has(id)) })
   const changes = [
     ...work.changes(),
+    ...[...inherited].map(([to, entries]) => put('auditLog', { id: createId(), at: now, action: 'import.inherited', batchId: to, detail: { from: batch.id, undo: entries } })),
     put('auditLog', {
       id: createId(), at: now, action: 'import.rolled-back', batchId: batch.id,
       detail: { removed, restored, kept: keptItems.map(({ table, id, reasons }) => ({ table, id, reasons })), forced: items.filter((i) => i.reasons.length && i.decision === 'undo').map(({ table, id }) => ({ table, id })) },
     }),
   ]
-  return { batchId: batch.id, items, removed, restored, kept: keptItems.length, warnings: [...new Set(warnings)], changes }
+  return { batchId: batch.id, items, removed, restored, kept: items.filter((i) => i.decision === 'keep').length, warnings: [...new Set(warnings)], changes }
 }
 
 /** Takes out the price points the import added, unless they were corrected since. */

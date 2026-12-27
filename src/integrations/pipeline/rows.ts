@@ -133,7 +133,9 @@ export const applyEdits = (row: Transaction, e: Edits | undefined, accountId: st
 }
 
 export const buildActivity = (a: SourceActivity, accountId: string, cash: Cents, holdingId: string | undefined, id: string): Activity => {
-  const q = dec(a.quantity)?.abs()
+  const signed = dec(a.quantity)
+  const q = signed?.abs()
+  const direction = a.kind === 'merger' || a.kind === 'spin-off' || a.kind === 'split' ? a.direction ?? (signed?.isNegative() && !signed.isZero() ? 'out' as const : undefined) : undefined
   // Options are quoted per share but held per contract.
   const price = dec(a.price)?.times(dec(a.multiplier) ?? 1)
   const gain = a.capitalGain && `${a.capitalGain === 'unspecified' ? '' : `${a.capitalGain}-term `}capital gain`
@@ -141,10 +143,20 @@ export const buildActivity = (a: SourceActivity, accountId: string, cash: Cents,
   return {
     id, accountId, date: a.date, kind: a.kind, fee: Math.abs(a.fee ?? 0), cash: cash || 0, createdAt: 0,
     ...(holdingId ? { holdingId } : {}), ...(isDate(a.settlementDate) ? { settlementDate: a.settlementDate } : {}),
-    ...(q && !q.isZero() ? { quantity: q.toFixed() } : {}), ...(price ? { price: price.toFixed() } : {}),
+    ...(q && !q.isZero() ? { quantity: q.toFixed() } : {}), ...(direction ? { direction } : {}), ...(price ? { price: price.toFixed() } : {}),
     ...(dec(a.ratio) ? { ratio: dec(a.ratio)!.toFixed() } : {}), ...(a.costBasis !== undefined ? { costBasis: a.costBasis } : {}),
     ...(a.contribution ? { contribution: a.contribution } : {}), ...(description ? { description } : {}),
   }
+}
+
+const INWARD: ActivityKind[] = ['buy', 'reinvest', 'transfer-in', 'contribution', 'spin-off']
+/** Why it is not certain which way the shares of a source's row moved, or null. Nothing may add or remove shares on a guess. */
+export const directionDoubt = (a: SourceActivity, row: Activity): string | null => {
+  const q = dec(a.quantity)
+  if (row.kind === 'merger' && a.security && !row.direction && !row.ratio && row.costBasis === undefined) return 'The source does not say whether these shares came in or went out.'
+  if (row.kind === 'split' && row.quantity && !row.ratio && !row.direction) return 'The source does not say whether the split added or removed shares.'
+  if (INWARD.includes(row.kind) && (row.direction === 'out' || (q?.isNegative() && !q.isZero()))) return 'This kind of activity adds shares, but the source says that shares went out.'
+  return null
 }
 
 /** A stated opening balance is what was there before the day began, so it is filed under the day before. */
@@ -159,6 +171,7 @@ const MESSAGES: Record<Reason, string> = {
   future: 'The date is more than a week away.', 'ignored-account': 'You chose not to import this account.', 'missing-cash': 'The source does not state the effect on cash.',
   sweep: 'This only moves money between cash and a cash fund.', invalid: 'This row is not valid.', currency: 'The currency is different from the account’s.', 'wrong-account': 'This kind of record does not belong in this type of account.',
   edited: 'You changed this entry, so it was not removed.', reconciled: 'This entry is reconciled, so it was not removed.', linked: 'Another source also has this entry, so it was not removed.',
+  direction: 'It is not certain whether these shares came in or went out.',
   'unknown-id': 'The source removed something that was never imported.', 'balance-conflict': 'A different balance is already recorded for this day.',
 }
 export const messageOf = (reason: Reason) => MESSAGES[reason]

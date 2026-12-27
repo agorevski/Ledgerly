@@ -1,4 +1,4 @@
-import { addDays, diffDays } from '@/core/dates'
+import { addDays, diffDays, fmtDate } from '@/core/dates'
 import type { BalanceSnapshot, Cents, ISODate, ImportBatch, LedgerData, Transaction } from '@/core/types'
 import { clearedBalance, positions, quantityChecks, txEffect, type HoldingFact } from '@/engine'
 import { moneyText } from '@/engine/text'
@@ -87,7 +87,7 @@ export const reconcileBalance = (all: LedgerData, stated: StatedBalance, held: H
   const checks = data.balanceSnapshots.filter((s) => s.accountId === accountId && s.date < date && !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 24)
   const off = checks.map((s) => ({ s, difference: s.balance - balanceOn(data, accountId, s.date) }))
   const good = off.find((x) => !x.difference)
-  if (good) add({ kind: 'since', date: good.s.date }, `Both agreed on ${good.s.date}, so look for something missing or extra after that day.`)
+  if (good) add({ kind: 'since', date: good.s.date }, `Both agreed on ${fmtDate(good.s.date)}, so look for something missing or extra after that day.`)
   else if (off.some((x) => x.difference === difference) || !account.openingBalance) add({ kind: 'opening-balance' }, off.length ? 'The difference is the same on earlier dates, so the opening balance is probably wrong.' : 'The opening balance is zero and may never have been entered.')
   if (swapped(difference) && !causes.length) add({ kind: 'digits-swapped' }, 'The difference is typical of two digits being swapped in an amount.')
   if (!causes.length) add({ kind: 'missing-row', amount: difference, held: 0 }, `One or more entries that total ${money(difference)} may be missing.`)

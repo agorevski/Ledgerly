@@ -3,7 +3,7 @@ import type { ISODate, SourceRecord } from '@/core/types'
 import { same } from './equal'
 import { push, type KnownRows } from './known'
 import { bodyOf, merchantKey, similarText } from './text'
-import type { Candidate, Reason, Target } from './types'
+import type { Candidate, Held, Reason, Target } from './types'
 
 /** An incoming row, reduced to what can be compared. */
 export interface Incoming {
@@ -41,11 +41,15 @@ export interface Existing extends Target {
   openTransfer: boolean
 }
 
-export type Match =
+export type Match = (
   | { state: 'new' }
   | { state: 'known'; reason: Reason; record?: SourceRecord; target?: Target }
   | { state: 'match'; reason: Reason; target: Target }
   | { state: 'review'; reason: Reason; candidates: Candidate[] }
+) & {
+  /** An older version of this row waits for review. This one takes its place there. */
+  outdated?: SourceRecord
+}
 
 export interface MatchContext {
   known: KnownRows
@@ -91,6 +95,11 @@ const core = (body: string) => {
   const parts = body.split('|')
   return parts[1] === 't' ? parts[2] : parts.slice(2, 4).join('|')
 }
+/** What a fingerprint says in words, with the kind of activity. */
+const wordsOf = (body: string) => {
+  const parts = body.split('|')
+  return parts[1] === 't' ? parts.slice(3).join('|') : [parts[4], ...parts.slice(6)].join(' ')
+}
 const idOf = (sourceId: string, externalId: string) => sourceId + '|' + externalId
 const family = (legacy: string | undefined) => legacy?.slice(0, 3)
 
@@ -113,12 +122,17 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
   let n = 0
   const pause = () => ++n % 1000 === 0
   const targetOf = (r: SourceRecord) => (r.targetId ? c.find(r.targetId) : undefined)
+  const sourcesOf = (id: string) => (c.known.byTarget.get(id) ?? []).filter((r) => r.outcome !== 'review')
 
   /** Rows of one earlier import that the user matched to the same entry are each recognised again. */
   const answered = new Set<string>()
   const open = (r: SourceRecord) => !used.has(r.id) && !(r.targetId && taken.has(r.targetId) && !answered.has(r.targetId + r.batchId))
+  const outdated = new Map<string, SourceRecord>()
   const settle = (row: Incoming, record: SourceRecord, reason: Reason) => {
     used.add(record.id)
+    const held = record.outcome === 'review' ? (record.applied as Held | undefined)?.item as { pending?: boolean } | undefined : undefined
+    // The source changed a row nobody has decided about yet, so the new version is looked at instead.
+    if (held && record.sourceAccountId === row.sourceId && (bodyOf(record.fingerprint) !== row.body || !!held.pending !== row.pending)) return void outdated.set(row.key, record)
     if (record.targetId) answered.add(record.targetId + record.batchId)
     const target = targetOf(record)
     if (record.outcome === 'review') return void out.set(row.key, { state: 'known', reason: 'waiting', record })
@@ -127,35 +141,88 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     out.set(row.key, target ? { state: 'known', reason, record, target } : { state: 'known', reason: 'deleted', record })
   }
 
+  const range = new Map<string, [ISODate, ISODate]>()
+  const present = new Set<string>()
+  for (const r of rows) {
+    const [a, b] = range.get(r.sourceId) ?? [r.date, r.date]
+    range.set(r.sourceId, [r.date < a ? r.date : a, r.date > b ? r.date : b])
+    present.add(idOf(r.sourceId, r.body))
+  }
+  /**
+   * Some banks number the rows of every file from 1, so an equal reference and amount prove nothing by themselves. It is
+   * the same row when the payee agrees and the date did not move, or when this file covers the old day without the row.
+   */
+  const reused = (row: Incoming, old: string): 'same' | 'maybe' | 'different' => {
+    const date = old.slice(0, 10)
+    const gap = Math.abs(diffDays(date, row.date))
+    const [from, to] = range.get(row.sourceId)!
+    const moved = date >= from && date <= to && !present.has(idOf(row.sourceId, old))
+    if (gap > POSTING && !moved) return 'different'
+    const payee = merchantKey(wordsOf(old))
+    return gap <= POSTING && (!gap || moved) && (payee === merchantKey(wordsOf(row.body)) || payee === merchantKey(row.text)) ? 'same' : 'maybe'
+  }
+
   /* 1 and 2: the source's own id */
   const inBatch = new Map<string, Incoming[]>()
   for (const r of rows) if (r.externalId !== undefined) push(inBatch, idOf(r.sourceId, r.externalId), r)
   const replaced = new Set(rows.flatMap((r) => (r.replaces ? [idOf(r.sourceId, r.replaces)] : [])))
+  /** One pending charge can post as several rows. The one closest in amount takes its place, and the others are new. */
+  const heirs = new Map<string, Incoming>()
+  let posted: Map<string, Existing[]> | undefined
+  if (c.trustIds) for (const r of rows) {
+    if (!r.replaces || (r.externalId !== undefined && c.known.byId.has(idOf(r.sourceId, r.externalId)))) continue
+    const id = idOf(r.sourceId, r.replaces)
+    const before = c.known.byId.get(id)?.at(-1)
+    if (!before) continue
+    // Another posted row may have taken its place in an earlier import.
+    const last = sourcesOf(before.targetId ?? '').findLast((x) => x.sourceAccountId === r.sourceId && x.externalId !== undefined)
+    if (last && last.externalId !== r.replaces) continue
+    const off = (x: Incoming) => Math.abs((x.amount ?? 0) - Number(core(bodyOf(before.fingerprint))))
+    // Another source may already have brought the final amount. Then that is the entry, and the pending one only goes away.
+    if (off(r)) {
+      if (!posted) for (const e of (posted = new Map()) && c.existing) if (!e.pending) push(posted, e.bucket, e)
+      const there = posted.get(r.bucket)?.some((e) => e.id !== before.targetId && Math.abs(diffDays(e.date, r.date)) <= NEAR && similarText(e.text, r.text) && !sourcesOf(e.id).some((x) => x.sourceAccountId === r.sourceId))
+      if (there) continue
+    }
+    const best = heirs.get(id)
+    if (!best || off(r) < off(best)) heirs.set(id, r)
+  }
+  /** Rows that are known word for word go first, so that a row that only shares the reference cannot take their place. */
+  const claim = (row: Incoming, known: SourceRecord) => {
+    settle(row, known, 'same-id')
+    for (const r of c.known.byId.get(idOf(row.sourceId, row.externalId!))!) if ((r.targetId ?? r.id) === (known.targetId ?? known.id)) used.add(r.id)
+  }
+  const optionsFor = (row: Incoming) => {
+    const latest = new Map<string, SourceRecord>()
+    for (const r of c.known.byId.get(idOf(row.sourceId, row.externalId!)) ?? []) if (!used.has(r.id)) latest.set(r.targetId ?? r.id, r)
+    return [...latest.values()].filter(open)
+  }
+  const maybes: { row: Incoming; record: SourceRecord; equal: boolean; old: string }[] = []
+  if (!c.trustIds) for (const row of rows) {
+    if (pause()) yield
+    const known = row.externalId === undefined ? undefined : optionsFor(row).find((r) => bodyOf(r.fingerprint) === row.body)
+    if (known) claim(row, known)
+  }
   for (const row of rows) {
     if (pause()) yield
-    if (row.externalId === undefined) continue
+    if (row.externalId === undefined || out.has(row.key) || outdated.has(row.key)) continue
     const id = idOf(row.sourceId, row.externalId)
     const twins = inBatch.get(id)!
     if (c.trustIds) {
       // The final version of a row, or its posted form, is in this batch as well.
       if (twins[twins.length - 1] !== row || replaced.has(id)) { out.set(row.key, { state: 'known', reason: 'superseded' }); continue }
       const record = c.known.byId.get(id)?.at(-1)
-      const before = row.replaces ? c.known.byId.get(idOf(row.sourceId, row.replaces))?.at(-1) : undefined
+      const heir = row.replaces !== undefined && heirs.get(idOf(row.sourceId, row.replaces)) === row
       if (record) settle(row, record, 'same-id')
-      else if (before && before.outcome !== 'review') settle(row, before, 'pending-posted')
+      else if (heir) settle(row, c.known.byId.get(idOf(row.sourceId, row.replaces!))!.at(-1)!, 'pending-posted')
       continue
     }
-    const latest = new Map<string, SourceRecord>()
-    for (const r of c.known.byId.get(id) ?? []) if (!used.has(r.id)) latest.set(r.targetId ?? r.id, r)
-    const options = [...latest.values()].filter(open)
-    const known = options.find((r) => bodyOf(r.fingerprint) === row.body) ?? options.find((r) => core(bodyOf(r.fingerprint)) === core(row.body))
-    if (known) {
-      settle(row, known, 'same-id')
-      for (const r of c.known.byId.get(id)!) if ((r.targetId ?? r.id) === (known.targetId ?? known.id)) used.add(r.id)
-    } else if (options.length && twins.length === 1) {
-      const target = targetOf(options[0])
-      if (target) out.set(row.key, { state: 'review', reason: 'amount-changed', candidates: [{ ...target, score: 0.6, gap: 0, similar: true }] })
-    } else if (twins.findIndex((t) => t.body === row.body) < twins.indexOf(row)) out.set(row.key, { state: 'review', reason: 'repeated-id', candidates: [] })
+    const options = optionsFor(row).map((r) => ({ r, body: bodyOf(r.fingerprint) })).map((o) => ({ ...o, equal: core(o.body) === core(row.body), verdict: reused(row, o.body) }))
+    const same = options.find((o) => o.equal && o.verdict === 'same')
+    const maybe = options.find((o) => o.equal && o.verdict === 'maybe') ?? (twins.length === 1 ? options.find((o) => !o.equal && o.verdict !== 'different' && targetOf(o.r)) : undefined)
+    if (same) claim(row, same.r)
+    else if (maybe) maybes.push({ row, record: maybe.r, equal: maybe.equal, old: maybe.body })
+    else if (twins.findIndex((t) => t.body === row.body) < twins.indexOf(row)) out.set(row.key, { state: 'review', reason: 'repeated-id', candidates: [] })
   }
 
   /* 3: exact fingerprint */
@@ -165,7 +232,6 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     if (e.legacy) push(legacy, e.legacy, e)
     if (e.body && !c.known.byTarget.has(e.id)) push(plain, e.body, e)
   }
-  const sourcesOf = (id: string) => (c.known.byTarget.get(id) ?? []).filter((r) => r.outcome !== 'review')
   const named = (id: string, sourceId: string) => sourcesOf(id).filter((r) => r.sourceAccountId === sourceId)
   /**
    * The first entry that fits. Entries never become available again in this step, so rows that ask the same question
@@ -206,11 +272,30 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
       return free(t) && !(row.externalId !== undefined && named(t.id, row.sourceId).some((n) => n.externalId !== undefined))
     })
     const other = theirs && targetOf(theirs)
-    const old = other || !row.legacy ? undefined : next(legacy.get(row.legacy), 'legacy' + row.legacy, free)
+    const byId = !!row.legacy?.startsWith('fit|')
+    const old = other || !row.legacy ? undefined : next(legacy.get(row.legacy), 'legacy' + row.legacy + (byId ? row.body + row.text : ''), (e) => free(e) && (!byId || reused(row, e.body!) === 'same'))
+    const doubt = other || old || !byId ? undefined : legacy.get(row.legacy!)?.find((e) => free(e) && reused(row, e.body!) === 'maybe')
+    if (doubt) {
+      taken.add(doubt.id)
+      out.set(row.key, { state: 'review', reason: 'possible', candidates: [{ table: doubt.table, id: doubt.id, score: 0.6, gap: Math.abs(diffDays(doubt.date, row.date)), similar: similarText(doubt.text, row.text) }] })
+      continue
+    }
     const match = other ?? old ?? next(plain.get(row.body), 'plain' + row.body, free)
     if (!match) continue
     taken.add(match.id)
     out.set(row.key, { state: 'match', reason: other || old ? 'same-row' : 'same-entry', target: { table: match.table, id: match.id } })
+  }
+
+  // Only now is it clear whether the older row is somewhere else in the file.
+  for (const { row, record, equal, old } of maybes) {
+    if (out.has(row.key) || used.has(record.id) || (record.targetId && taken.has(record.targetId))) continue
+    const target = targetOf(record)
+    used.add(record.id)
+    if (target) taken.add(target.id)
+    out.set(row.key, {
+      state: 'review', reason: equal ? 'possible' : 'amount-changed',
+      candidates: target ? [{ ...target, score: 0.6, gap: Math.abs(diffDays(old.slice(0, 10), row.date)), similar: similarText(wordsOf(old), row.text) }] : [],
+    })
   }
 
   /* 4: likeness */
@@ -221,11 +306,6 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     for (const e of left) push(buckets, e.bucket, e)
     for (const list of buckets.values()) list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
     const pending = left.filter((e) => e.pending && e.amount !== undefined)
-    const range = new Map<string, [ISODate, ISODate]>()
-    for (const r of rows) {
-      const [a, b] = range.get(r.sourceId) ?? [r.date, r.date]
-      range.set(r.sourceId, [r.date < a ? r.date : a, r.date > b ? r.date : b])
-    }
     const habits = new Map<string, number>()
     const habit = (e: { bucket: string; text: string }) => e.bucket + '|' + merchantKey(e.text)
     const contested = new Set(rest.filter((r) => buckets.has(r.bucket)).map((r) => r.bucket))
@@ -251,10 +331,11 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
         if (similar ? gap <= NEAR : gap <= ANY_TEXT) add(similar ? 0.8 : 0.45)
         return
       }
-      if (c.trustIds || (row.externalId !== undefined && mine.some((r) => r.externalId !== undefined))) return
+      if (c.trustIds) return
       // When the file covers the day of the older row but no longer has it, that row may have changed its date or text.
       const [from, to] = range.get(row.sourceId)!
       const covered = e.date >= from && e.date <= to
+      if (!covered && row.externalId !== undefined && mine.some((r) => r.externalId !== undefined)) return
       if (covered ? gap <= (similar ? NEAR : 0) : similar && gap <= ANY_TEXT && habits.get(habit(row))! < HABIT) add(covered ? 0.75 : 0.55)
     }
     const turns = new Map<string, number>()
@@ -302,5 +383,6 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     if (!twin) first.set(row.body, row)
     out.set(row.key, twin && twin.sourceId !== row.sourceId ? { state: 'review', reason: 'two-sources', candidates: [] } : { state: 'new' })
   }
+  for (const [key, record] of outdated) out.set(key, { ...out.get(key)!, outdated: record })
   return out
 }

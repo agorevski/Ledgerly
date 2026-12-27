@@ -1,5 +1,6 @@
 import { addDays } from '@/core/dates'
 import type { AccountKind, Cents, ISODate } from '@/core/types'
+import { readSigns } from '../formats/signs'
 import { emptyBatch, type SourceAccountInfo, type SourceActivity, type SourceBalance, type SourceSecurity, type SourceTransaction } from '../core/types'
 import {
   activityKind, AVAILABLE, CARDHOLDER, CASH_CLOSING, CASH_OPENING, classify, CLOSING, CONTRIBUTION, contributionSource, CREDIT_LIMIT, FEES, findInstitution, GAIN,
@@ -217,6 +218,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         return [{ row: r, cents, balance: b && (owed ? -b.cents || 0 : b.cents) }]
       })
       directFromBalances(money, opening)
+      if (owed) settleCardSigns(money, opening, closing)
 
       const txs: TxDraft[] = []
       let undirected = 0
@@ -637,6 +639,28 @@ const directFromBalances = (rows: { cents?: Cents; balance?: Cents; row: Row }[]
       previous = r.balance ?? (previous !== undefined && r.cents !== undefined ? previous + r.cents : undefined)
     }
   }
+}
+
+/**
+ * Cards print charges as plain amounts, which `directed` assumes where no heading or column gives a direction. A few print them
+ * with a minus instead. The printed balances decide, and without them the wording.
+ */
+const settleCardSigns = (rows: { cents?: Cents; row: Row }[], opening: Cents | undefined, closing: Cents | undefined) => {
+  const open = rows.filter((r) => {
+    const sign = r.row.values.get('amount')?.money?.sign
+    return r.cents && !r.row.section?.sign && !r.row.values.has('debit') && !r.row.values.has('credit') && sign !== 'CR' && sign !== 'DR'
+  })
+  if (!open.length) return
+  const total = (list: typeof rows) => list.reduce((n, r) => n + (r.row.section?.pending ? 0 : r.cents ?? 0), 0)
+  if (opening !== undefined && closing !== undefined) {
+    const sum = total(rows)
+    if (opening + sum === closing) return
+    if (opening + sum - 2 * total(open) !== closing) return
+  } else {
+    const found = readSigns(open.map((r) => ({ amount: -r.cents!, text: r.row.desc.join(' ') })), 'credit')
+    if (found.sign !== 'signed' || !found.sure || found.lead < 1.5) return
+  }
+  for (const r of open) r.cents = -r.cents!
 }
 
 interface WalkContext { kind: StatementKind; style: Style; repeated: Set<TLine>; unread: Map<TLine, string> }

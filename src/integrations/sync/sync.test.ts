@@ -110,6 +110,32 @@ test('a failed save moves nothing, and the same data is fetched again', async ()
   expect(w.connections.get(id)?.checkpoint).toBe('new')
 })
 
+test('data fetched from a checkpoint that has moved since is fetched again', async () => {
+  const seen: (string | undefined)[] = []
+  const w = world(({ connection }, call) => {
+    seen.push(connection.checkpoint)
+    // An earlier update is undone while the first answer is on its way.
+    if (call === 1) w.connections.set(connection.id, { ...connection, checkpoint: 'c0' })
+    return batch(`c${call + 1}`)
+  })
+  const stale = Object.assign(new Error('moved'), { code: 'stale-checkpoint' })
+  const strict = { store: async (i: StoreInput) => {
+    if (w.connections.get(i.connection.id)!.checkpoint !== i.connection.checkpoint) throw stale
+    w.stored.push(i)
+    w.connections.set(i.connection.id, { ...i.connection, ...i.patch })
+    return {}
+  } }
+  const id = w.add({ checkpoint: 'c1' })
+  expect(await w.tab(strict).sync(id, { refresh: true })).toMatchObject({ outcome: 'succeeded', run: { attempts: 2 } })
+  expect([seen, w.connections.get(id)!.checkpoint, w.refreshed]).toEqual([['c1', 'c0'], 'c3', 1])
+  // It gives up when that never ends, and stops when the connection has been ended.
+  expect(await w.tab({ store: async () => { throw stale } }).sync(id)).toMatchObject({ outcome: 'failed', run: { error: { message: expect.stringMatching(/could not be saved/) } } })
+  expect(w.calls).toBe(6)
+  const ended = async () => { w.connections.set(id, { ...w.connections.get(id)!, status: 'disconnected' }); throw stale }
+  expect(await w.tab({ store: ended }).sync(id)).toMatchObject({ outcome: 'failed', run: { error: { code: 'cancelled' } } })
+  expect(w.connections.get(id)!.status).toBe('disconnected')
+})
+
 test('one run per connection, in this tab and across tabs', async () => {
   let release = (_: SourceBatch) => undefined as void
   const w = world((_o, call) => (call === 1 ? new Promise<SourceBatch>((r) => (release = r)) : batch('two')))

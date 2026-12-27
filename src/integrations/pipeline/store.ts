@@ -1,20 +1,20 @@
 import { todayISO } from '@/core/dates'
 import { coldTable, hasUnsavedChanges, newId, put, snapshot, TABLES, useLedger, type Change } from '@/core/store'
-import type { AuditEntry, Connection, Institution, ISODate, LedgerData, SourceRecord, SyncRun } from '@/core/types'
+import type { AuditEntry, Connection, ImportBatch, Institution, ISODate, LedgerData, SourceRecord, SyncRun } from '@/core/types'
 import { openingChanges, planOpenings } from '@/data/opening'
 import type { HoldingFact } from '@/engine'
 import { emptyBatch, type SourceAccountInfo, type SourceBatch } from '@/integrations/core'
 import { MANUAL, resolveAccounts } from './accounts'
 import { buildSteps, type Built } from './build'
 import { learnedRule } from './classify'
-import { isUndone, loadKnown, recordsBy } from './known'
+import { isUndone, waitsFor, loadKnown, loadStated, recordsBy } from './known'
 import { joinTransfer, MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
 import { planDifferences, planSteps, runResponsive, type Progress } from './plan'
 import { reconcileAccount, type HeldAmount } from './reconcile'
 import { planRollback, type RollbackDecision, type RollbackPlan } from './rollback'
 import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource, IncomingBatch } from './types'
 
-export type PipelineErrorCode = 'unsaved-changes' | 'not-saved' | 'busy' | 'not-found' | 'not-allowed'
+export type PipelineErrorCode = 'unsaved-changes' | 'not-saved' | 'busy' | 'not-found' | 'not-allowed' | 'stale-checkpoint'
 export class PipelineError extends Error {
   constructor(readonly code: PipelineErrorCode, message: string, options?: ErrorOptions) { super(message, options) }
 }
@@ -79,6 +79,11 @@ export type ApplyResult =
 const apply = async (plan: ImportPlan, decisions: Decisions, o: RunOptions & { unattended?: boolean }): Promise<ApplyResult> => {
   for (let i = 0; i < 10; i++) {
     const { data, read: known } = await onCurrentData((d) => loadKnown(plan.batch, plan.source, d))
+    if (plan.source.since) {
+      const connection = data.connections.find((c) => c.id === plan.source.connectionId)
+      if (!connection || connection.status === 'disconnected' || connection.checkpoint !== plan.source.since.checkpoint)
+        throw new PipelineError('stale-checkpoint', 'The connection changed while its data was being fetched, for example because an update was undone. It has to be fetched again.')
+    }
     const latest = await runResponsive(planSteps({ batch: plan.batch, source: plan.source, data, known, choices: plan.choices, today: plan.today }), o)
     const keys = planDifferences(plan, latest)
     if (keys.length) return { status: 'changed', plan: latest, keys }
@@ -103,7 +108,7 @@ export const applyImport = (plan: ImportPlan, decisions: Decisions = {}, o: RunO
 export const storeSync = (input: { connection: Connection; batch: SourceBatch; run?: SyncRun; patch?: Partial<Connection> }, o: RunOptions = {}): Promise<{ batchId?: string; report: ImportReport }> =>
   inTurn(async () => {
     const { connection, batch, run, patch } = input
-    const source: ImportSource = { connectionId: connection.id, kind: 'sync', format: connection.providerId, ...(run ? { run } : {}), ...(patch ? { patch } : {}) }
+    const source: ImportSource = { connectionId: connection.id, kind: 'sync', format: connection.providerId, since: { checkpoint: connection.checkpoint }, ...(run ? { run } : {}), ...(patch ? { patch } : {}) }
     if (!useLedger.getState().connections.some((c) => c.id === connection.id)) throw new PipelineError('not-found', 'This connection was removed.')
     const first = await planImport(batch, source, {}, o)
     const plan = first.undecided.length ? await planImport(batch, source, Object.fromEntries(first.undecided.map((k) => [k, { ignore: true as const }])), o) : first
@@ -147,6 +152,7 @@ export const planReview = async (ids: string[], o: RunOptions = {}): Promise<Imp
       externalId: s.externalId, name: s.name, ...(s.mask ? { mask: s.mask } : {}), ...(s.kind ? { kind: s.kind } : {}), ...(s.currency ? { currency: s.currency } : {}),
     })
     const { held, item } = r.applied as Held
+    if (held === 'removal' && s) (batch.removedAccounts ??= [])[batch.removed.length] = s.externalId
     if (held === 'removal') { source.resolves![`removal:${batch.removed.length}`] = r.id; batch.removed.push(item as string); continue }
     const list = { transaction: batch.transactions, activity: batch.activities, holding: batch.holdings, balance: batch.balances, retirement: batch.retirement }[held] as unknown[]
     source.resolves![`${held}:${list.length}`] = r.id
@@ -175,7 +181,7 @@ const recordsForTargets = async (ids: string[], data: LedgerData): Promise<Sourc
 }
 const readRollback = async (batchId: string, data: LedgerData) => {
   const records = await batchRecords(batchId)
-  const applied = (await auditTrail(batchId)).filter((e) => e.action === 'import.applied')
+  const applied = (await auditTrail(batchId)).filter((e) => e.action === 'import.applied' || e.action === 'import.inherited')
   const undo = applied.flatMap((e) => (e.detail as ImportAudit).undo)
   const merges = await coldTable('auditLog').where('id').startsWith(MERGE).sortBy('at')
   const merged: Record<string, string> = {}
@@ -183,14 +189,35 @@ const readRollback = async (batchId: string, data: LedgerData) => {
     for (const k of Object.keys(merged)) if (merged[k] === from) merged[k] = to
     merged[from] = to
   }
-  const targets = [...new Set(records.flatMap((r) => (r.targetId ? [r.targetId] : [])))]
+  /** Entries that stand for one typed by hand since a merge. */
+  const absorbed = new Set<string>()
+  for (const m of merges) for (const row of (m.detail as { removed?: { id: string; batchId?: string }[] }).removed ?? []) if (!row.batchId && merged[row.id]) absorbed.add(merged[row.id])
+  // Shares taken from a statement have no record of their own.
+  const targets = [...new Set([...records.flatMap((r) => (r.targetId ? [r.targetId] : [])), ...undo.filter((u) => u.table === 'activities' && !u.before).map((u) => u.id)])]
   const others = new Map((await recordsForTargets(targets, data)).filter((r) => r.batchId !== batchId).map((r) => [r.id, r]))
   for (const r of await coldTable('sourceRecords').bulkGet(undo.filter((u) => u.table === 'sourceRecords').map((u) => u.id))) if (r) others.set(r.id, r)
+  /** The same rows in other imports, for those that wait for review here. */
+  const waiting: SourceRecord[] = []
+  const held = records.filter((r) => r.outcome === 'review')
+  for (let i = 0; i < held.length; i += 500) for (const r of await coldTable('sourceRecords').where('fingerprint').anyOf(held.slice(i, i + 500).map((h) => h.fingerprint)).toArray()) if (r.batchId !== batchId && waitsFor(r)) waiting.push(r)
+  /** Later imports by an earlier version, which counted the rows that were already here but not which ones. */
+  const unsure: ImportBatch[] = []
+  const batch = data.importBatches.find((b) => b.id === batchId)
+  for (const b of data.importBatches) {
+    if (!batch || b.id === batchId || b.status === 'rolled-back' || b.createdAt < batch.createdAt || !b.counts.duplicates || !b.accountIds.some((a) => batch.accountIds.includes(a))) continue
+    const noted = async (id: string) => (await auditTrail(id)).some((e) => e.action === 'import.applied' && (e.detail as ImportAudit).repeats)
+    if (await noted(b.id)) continue
+    if ((await batchRecords(b.id)).filter((r) => r.outcome === 'duplicate' || r.outcome === 'matched').length >= b.counts.duplicates) continue
+    const again = data.importBatches.filter((x) => x.fileHash && x.fileHash === b.fileHash && x.createdAt > b.createdAt && x.status !== 'rolled-back')
+    if (!(await Promise.all(again.map((x) => noted(x.id)))).some(Boolean)) unsure.push(b)
+  }
   const busySources = new Set<string>()
-  for (const id of new Set(records.flatMap((r) => (r.sourceAccountId ? [r.sourceAccountId] : [])))) {
+  for (const id of new Set([...records.flatMap((r) => (r.sourceAccountId ? [r.sourceAccountId] : [])), ...undo.flatMap((u) => (u.table === 'sourceAccounts' ? [u.id] : []))])) {
     if (await coldTable('sourceRecords').where('fingerprint').between(id + '|', id + '|' + HIGH).filter((r) => r.batchId !== batchId && !isUndone(r)).first()) busySources.add(id)
   }
-  return { records, undo, merged, others: [...others.values()], busySources }
+  const touched = [...records.map((r) => (r.applied as { row?: { holdingId?: string } } | undefined)?.row), ...undo.flatMap((u) => (u.table === 'activities' ? [u.before, u.after] as ({ holdingId?: string } | null)[] : [])), ...data.activities.filter((a) => a.batchId === batchId)]
+  const stated = (await loadStated(touched.flatMap((x) => (x?.holdingId ? [merged[x.holdingId] ?? x.holdingId] : [])))).filter((f) => f.batchId !== batchId)
+  return { records, undo, merged, absorbed, stated, waiting, unsure, others: [...others.values()], busySources }
 }
 const rollback = async (batchId: string, decisions: Record<string, RollbackDecision>, today: ISODate) => {
   const { data, read } = await onCurrentData((d) => readRollback(batchId, d))
@@ -257,7 +284,7 @@ export const setPrimarySource = (accountId: string, connectionId: string): Promi
 const merge = async (from: string, into: string, options: MergeOptions, today: ISODate): Promise<MergePlan> => {
   const { data, read: records } = await onCurrentData((d) => recordsForTargets(
     [...d.transactions, ...d.activities].filter((t) => t.accountId === from || t.accountId === into || ('toAccountId' in t && (t.toAccountId === from || t.toAccountId === into))).map((t) => t.id)
-      .concat(d.holdings.filter((h) => h.accountId === from).map((h) => h.id)), d))
+      .concat(d.trades.map((t) => t.id), d.holdings.filter((h) => h.accountId === from || h.accountId === into).map((h) => h.id)), d))
   return planMerge({ data, records, from, into, today, now: Date.now(), createId: newId, options })
 }
 /** Shows shared entries, transfers between the two and both balances. */
@@ -267,6 +294,7 @@ export const applyMerge = (from: string, into: string, options: MergeOptions = {
     const plan = await merge(from, into, options, today)
     if (plan.blockers.length) throw new PipelineError('not-allowed', plan.blockers[0])
     if (plan.needsBalance) throw new PipelineError('not-allowed', 'Choose which balance is right.')
+    if (plan.undecided) throw new PipelineError('not-allowed', 'Choose which values stay where two entries differ.')
     await save('Merge accounts', plan.changes)
     return plan
   })

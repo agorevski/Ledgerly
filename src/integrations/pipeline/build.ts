@@ -6,14 +6,16 @@ import { balances, clearedBalance, Dec, dec, investmentBook, investmentEntries, 
 import type { SourceHolding, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { createClassifier } from './classify'
 import { same } from './equal'
-import { KnownRows, push } from './known'
+import { KnownRows, push, undecided } from './known'
+import { costOfPosition, isPosition, newPosition, ROUNDING, settlePositions, startingShares, statedCounts, type Settled } from './positions'
 import { activityValues, runSteps, type Progress } from './plan'
 import { onlyAccount, reconcileBalance, type HeldAmount } from './reconcile'
 import { applyEdits, balanceDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
 import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
-import { securityKey } from './text'
+import { bodyOf, securityKey } from './text'
+import { oneSide } from './sides'
 import type {
-  AppliedActivity, AppliedTransaction, Decision, Decisions, Edits, Held, ImportAudit, ImportOpening, ImportPlan, ImportReport, PlanItem, SourceValues,
+  AppliedActivity, AppliedTransaction, Decision, Decisions, Edits, Held, ImportAudit, ImportOpening, ImportPlan, ImportReport, PlanItem, Repeats, SourceValues,
 } from './types'
 import { Work } from './work'
 
@@ -37,10 +39,6 @@ export interface Built {
 }
 
 type Op = 'create' | 'update' | 'match' | 'none' | 'hold' | 'skip' | 'reject' | 'remove' | 'keep'
-/** Share counts closer than this differ only by rounding. */
-const ROUNDING = new Dec('0.0005')
-/** Positions taken from a statement rather than from recorded activity. */
-const POSITION = 'position-'
 const chosenFields = (e: Edits | undefined): string[] =>
   e ? Object.entries(e).flatMap(([k, v]) => (v === undefined ? [] : k === 'transferAccountId' ? ['type', 'accountId', 'toAccountId', 'categoryId'] : k === 'categoryId' ? ['categoryId', 'type'] : [k])) : []
 
@@ -51,7 +49,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   const decisions = input.decisions?.items ?? {}
   const work = new Work(data)
   const batchId = createId()
-  const known = new KnownRows(input.known, data.importBatches, new Set(Object.values(source.resolves ?? {})))
+  const known = new KnownRows(input.known, data.importBatches, undecided(input.known, source))
   const records = new Map(input.known.map((r) => [r.id, r]))
   const classifier = createClassifier(data)
   const missing: Built['missing'] = { accounts: [...plan.undecided], openings: [], items: [] }
@@ -62,6 +60,8 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   }
   const warn = (text: string) => { if (!report.warnings.includes(text)) report.warnings.push(text) }
   let written = 0
+  /** Repeats that alone do not make an update of a connection worth keeping. */
+  const minor: (() => void)[] = []
 
   /* Accounts */
   const places = new Map(plan.accounts.map((a) => [a.key, a]))
@@ -127,11 +127,12 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   /** The user turned the row into something other than the proposed transfer. */
   const declines = (item: PlanItem) => { const e = editsOf(item); return !!e && (e.categoryId !== undefined || e.transferAccountId !== undefined) }
   const pairs = new Map<string, string>()
+  const joined = new Set<string>()
   for (const item of plan.items) {
     const d = decisions[item.key]
     if (d?.do !== 'pair') continue
     pairs.set(item.key, d.with)
-    if (byKey.has(d.with)) pairs.set(d.with, item.key)
+    if (byKey.has(d.with)) { pairs.set(d.with, item.key); joined.add(d.with) }
   }
   for (const item of plan.items) {
     const t = item.transfer
@@ -221,15 +222,20 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     if (d.table === 'activities') {
       const cash = cashOf(item, d.row)
       if (cash === undefined) return void missing.items.push(item.key)
+      const turned = d.row.kind === 'transfer-in' && edits?.direction === 'out' ? { kind: 'transfer-out' as const } : {}
+      const direction = d.row.kind === 'merger' || d.row.kind === 'spin-off' || d.row.kind === 'split' ? edits?.direction ?? d.row.direction : undefined
+      if (item.reason === 'direction' && (d.row.kind === 'merger' || d.row.kind === 'split') && !direction) return void missing.items.push(item.key)
       const s = item.kind === 'activity' ? batch.activities[item.index].security : undefined
       const holdingId = s && s.kind !== 'cash' ? ensureHolding(s, account) : undefined
-      const row: Activity = { ...d.row, cash, batchId, createdAt: now + order++, ...(edits?.date ? { date: edits.date } : {}), ...(holdingId ? { holdingId } : {}) }
+      const row: Activity = { ...d.row, ...turned, cash, ...(direction ? { direction } : {}), batchId, createdAt: now + order++, ...(edits?.date ? { date: edits.date } : {}), ...(holdingId ? { holdingId } : {}) }
       work.put('activities', row)
       report.activityIds.push(row.id)
       record(item, 'created', { targetId: row.id, applied: { row, source: sourceValues(item) } satisfies AppliedActivity })
       return
     }
-    const plain = applyEdits(d.row, edits, account, classifier)
+    // The other side is known but not joined with this row, so it speaks for itself.
+    const apart = d.row.type === 'transfer' && edits?.transferAccountId === undefined && (item.transfer?.key ?? item.transfer?.target)
+    const plain = applyEdits(d.row, apart ? { classification: 'transfer', ...edits, transferAccountId: null } : edits, account, classifier)
     const row: Transaction = {
       ...plain, batchId, createdAt: now + order++, ...(item.kind === 'transaction' ? { importId: importId(batch.transactions[item.index], account) } : {}),
     }
@@ -297,6 +303,27 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     return true
   }
 
+  /**
+   * The two sides of a transfer come from different accounts. When one source changes or withdraws its side, the other
+   * side still happened, so it stays as an entry of its own account.
+   */
+  const otherSide = (t: Transaction, accountId: string) => {
+    if (t.type !== 'transfer' || !t.toAccountId) return undefined
+    const other = t.accountId === accountId ? t.toAccountId : t.accountId
+    const feeds = new Set(work.all('sourceAccounts').filter((s) => s.accountId === accountId).map((s) => s.id))
+    const records = (known.byTarget.get(t.id) ?? []).filter((r) => r.outcome !== 'review' && !feeds.has(r.sourceAccountId ?? ''))
+    return records.length ? { accountId: other, records } : undefined
+  }
+  const detach = (t: Transaction, accountId: string) => {
+    const side = otherSide(t, accountId)!
+    const from = side.records.map((r) => (r.applied as AppliedTransaction | undefined)?.source).findLast((s) => s && 'payee' in s)
+    const row = oneSide(t, side.accountId, from)
+    work.put('transactions', row)
+    accountsUsed.add(side.accountId)
+    // The pipeline did this, so it must not look like an edit by the user.
+    for (const r of side.records) if ((r.applied as AppliedTransaction | undefined)?.row) work.changeRecord(r, { ...r, applied: { ...(r.applied as AppliedTransaction), row } })
+  }
+
   const matchedTargets = new Set<string>()
   const change = (item: PlanItem, targetId: string, outcome: 'matched' | 'updated') => {
     const sourceId = places.get(item.accountKey)?.source?.id
@@ -311,6 +338,15 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
       const effect = txEffect(t, item.accountId!)
       const before: SourceValues = prior && 'payee' in prior ? prior : { ...values, amount: item.reason === 'pending-posted' ? effect : values.amount, ...(t.status === 'pending' ? { pending: true } : {}) }
       const next = sourceFields(t, item.accountId!, before, values)
+      if ((outcome === 'updated' || item.reason === 'amount-changed') && prior && 'payee' in prior && prior.amount !== values.amount && t.status !== 'reconciled' && t.batchId && otherSide(t, item.accountId!) && item.draft?.table === 'transactions') {
+        detach(t, item.accountId!)
+        const row: Transaction = { ...item.draft.row, batchId, createdAt: now + order++, ...(item.kind === 'transaction' ? { importId: importId(batch.transactions[item.index], item.accountId!) } : {}) }
+        work.put('transactions', row)
+        report.transactionIds.push(row.id)
+        for (const r of known.byTarget.get(targetId) ?? []) if (r.sourceAccountId === sourceId) work.changeRecord(r, { ...r, targetId: row.id, ...(r.applied ? { applied: { ...(r.applied as object), row } } : {}) })
+        record(item, 'created', { targetId: row.id, applied: { row, source: values } })
+        return true
+      }
       const shared = t.type === 'transfer' && (known.byTarget.get(targetId) ?? []).some((r) => r.sourceAccountId !== sourceId)
       const locked = [...(t.status === 'reconciled' ? ['date', 'amount', 'type', 'accountId', 'toAccountId'] : []), ...(t.splits?.length ? ['amount', 'type'] : []), ...(shared ? ['date', 'amount', 'accountId', 'toAccountId', 'payee', 'notes'] : [])]
       if (t.status === 'reconciled') delete next.status
@@ -344,7 +380,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   const facts: (HoldingFact & { key: string; accountId: string })[] = []
   const cashFacts = new Map<string, Map<ISODate, Cents>>()
   const valueOnly = new Set<string>()
-  const anchors = new Map<string, { date: ISODate; balance: Cents }[]>()
+  const anchors = new Map<string, Anchor[]>()
   const addFact = (item: PlanItem) => {
     const h = batch.holdings[item.index] as SourceHolding
     const accountId = item.accountId!
@@ -383,7 +419,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
       ...(b.available !== undefined ? { available: b.available } : {}), ...(b.currency ? { currency: b.currency } : {}),
     }
     work.put('balanceSnapshots', row)
-    push(anchors, accountId, { date, balance: b.balance })
+    push(anchors, accountId, { date, balance: b.balance, ...(b.role === 'opening' ? { opening: true } : {}) })
     record(item, op === 'update' || there ? 'updated' : 'created', { targetId: row.id, applied: { row } })
     return there ? 'updated' as const : 'created' as const
   }
@@ -400,6 +436,26 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     return there ? 'updated' as const : 'created' as const
   }
 
+  /** Every row that is already here is noted, so that undoing the import that brought it keeps what this one also has. */
+  const note = (item: PlanItem) => {
+    const target = item.target?.id
+    if (item.repeat && !source.resolves?.[item.key]) {
+      if (item.reason === 'waiting' && item.heldBy) {
+        const waits = item.heldBy
+        return void minor.push(() => record({ ...item, heldBy: undefined }, 'duplicate', { applied: { waitsFor: waits } satisfies Repeats }))
+      }
+      if (!target) return
+      if (item.kind === 'holding' || item.kind === 'balance' || item.kind === 'retirement') {
+        const last = known.byBody.get(bodyOf(item.fingerprint))?.findLast((r) => r.targetId === target)
+        return void minor.push(() => record(item, 'duplicate', { targetId: target, ...(last?.applied !== undefined ? { applied: last.applied } : {}) }))
+      }
+      // Some connections send the same activity every day. One more import that has it is enough.
+      if (item.kind === 'activity' && source.kind === 'sync' && new Set(known.byTarget.get(target)?.map((r) => r.batchId)).size > 1) return
+    }
+    const row = target ? known.applied<AppliedTransaction>(target)?.row ?? work.get('transactions', target) ?? work.get('activities', target) : undefined
+    record(item, 'duplicate', { ...(target ? { targetId: target } : {}), ...(row ? { applied: { row, source: sourceValues(item) } } : {}) })
+  }
+
   /* One pass over the rows */
   const there = new Set(pairs.size ? data.transactions.map((t) => t.id) : [])
   const done = new Set<string>()
@@ -408,16 +464,21 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   for (const item of plan.items) {
     if (++n % 250 === 0) yield { step: 'saving', done: n, total: plan.items.length }
     if (done.has(item.key)) continue
-    const op = opFor(item)
+    const op = joined.has(item.key) && !decisions[item.key] ? 'create' : opFor(item)
     counts.processed++
     for (const w of item.warnings ?? []) if (item.kind === 'holding' || item.kind === 'retirement') warn(w)
     if (op === 'none') {
-      counts.duplicates++
-      if (!item.repeat && item.reason !== 'superseded' && item.kind !== 'removal') {
-        const target = item.target?.id
-        const row = target ? known.applied<AppliedTransaction>(target)?.row ?? work.get('transactions', target) ?? work.get('activities', target) : undefined
-        record(item, 'duplicate', { ...(target ? { targetId: target } : {}), ...(row ? { applied: { row, source: sourceValues(item) } } : {}) })
+      const held = item.kind === 'removal' ? records.get(item.heldBy ?? '') : undefined
+      if (held) {
+        // Withdrawn before anyone decided about it, so there is nothing left to review.
+        const { applied: _a, targetId: _t, ...old } = held
+        work.changeRecord(held, { ...old, outcome: 'removed', message: 'The source removed this before it was decided.' })
+        written++
+        counts.removed++
+        continue
       }
+      counts.duplicates++
+      if (item.reason !== 'superseded' && item.kind !== 'removal') note(item)
     } else if (op === 'reject') {
       counts.rejected++
       report.rejected.push({ message: item.message ?? messageOf('invalid'), ...(original(item).location ? { location: original(item).location } : {}) })
@@ -445,7 +506,10 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
       const id = item.target?.id
       const table = id && work.get('transactions', id) ? 'transactions' as const : 'activities' as const
       if (!id || !work.get(table, id) || matchedTargets.has(id)) { counts.duplicates++; continue }
-      work.remove(table, id)
+      const t = work.get('transactions', id)
+      const mine = places.get(item.accountKey)?.accountId
+      if (t && mine && otherSide(t, mine)) detach(t, mine)
+      else work.remove(table, id)
       counts.removed++
       record(item, 'removed', { targetId: id, message: 'The source removed this entry.' })
     } else if (item.kind === 'holding') { addFact(item); counts.created++ }
@@ -473,6 +537,8 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     written++
   }
 
+  if (written || source.kind === 'file') for (const write of minor) write()
+
   /* Prices */
   const involved = [...new Set(plan.accounts.flatMap((a) => (a.accountId ? [a.accountId] : [])))]
   let unpriced = 0
@@ -496,7 +562,10 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   const placed: { accountId: string; date: ISODate; value: Cents }[] = []
   const factsOn = new Map<ISODate, typeof facts>()
   for (const f of facts) push(factsOn, f.date, f)
-  const isPosition = (id: string) => id.startsWith(POSITION)
+  const settled: Settled[] = settlePositions(work, statedCounts(input.known), { createId, now, fresh: facts })
+  if (settled.length) warn(settled.some((s) => s.unexplained)
+    ? 'The imported activity adds up to more shares than an earlier statement showed. The stated count was kept, so some sale or transfer may be missing.'
+    : 'Shares taken from an earlier statement gave way to the imported activity, so the stated counts still hold.')
   const before = facts.length ? new Set([...data.activities.map((a) => a.id), ...data.trades.map((t) => t.id)]) : new Set<string>()
   for (const [date, onDay] of [...factsOn].sort(([a], [b]) => (a < b ? -1 : 1))) {
     yield { step: 'saving', done: n, total: plan.items.length }
@@ -512,11 +581,15 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
       const stated = dec(f.quantity)!
       const held = book.holdings.get(f.holdingId)!.held
       const gap = stated.minus(held)
-      if (gap.abs().lt(ROUNDING)) continue
+      if (gap.abs().lt(ROUNDING)) {
+        const cost = costOfPosition(next, f.holdingId, date, f.costBasis)
+        if (cost) work.put('activities', { ...work.get('activities', cost.id)!, costBasis: cost.cost })
+        continue
+      }
       const d = decisions[f.key]
       const wish = d?.do === 'import' ? d.position : undefined
       const add = (row: Partial<Activity> & { quantity: string; date: ISODate; kind: Activity['kind'] }, value: Cents) => {
-        const a: Activity = { id: POSITION + createId(), accountId: f.accountId, holdingId: f.holdingId, fee: 0, cash: 0, batchId, createdAt: now + order++, description: 'Shares stated by the source', ...row }
+        const a = newPosition(createId(), { accountId: f.accountId, holdingId: f.holdingId, batchId, createdAt: now + order++, ...row })
         work.put('activities', a)
         placed.push({ accountId: f.accountId, date: a.date, value })
       }
@@ -536,6 +609,12 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
             continue
           }
           if (date === last!.date || !before.has(last!.id)) { report.quantities.push({ holdingId: f.holdingId, date, stated: f.quantity, calculated: held.toFixed() }); continue }
+          continue
+        }
+        // Shares were taken off for an older count. This one shows that the recorded activity was right.
+        const off = entries.filter((e) => isPosition(e.id) && e.kind === 'transfer-out' && e.date <= date)
+        if (off.length && !entries.some((e) => e.kind === 'split' && e.date >= off[0].date) && off.reduce((s, e) => s.plus(e.quantity!), new Dec(0)).minus(gap).abs().lt(ROUNDING)) {
+          for (const e of off) work.remove('activities', e.id)
           continue
         }
         const start = entries.some((e) => before.has(e.id)) ? undefined : startingShares(entries.filter((e) => e.date <= date), stated)
@@ -566,7 +645,11 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     const account = accountOf(id)
     const given = plan.accounts.map((a) => plan.choices[a.key]).some((c) => c && 'create' in c && c.create.id === id && c.create.openingBalance !== undefined)
     if (given) { chosenStart.add(id); startKnown.set(id, true); continue }
-    const start = startOf(onlyAccount(next, id), account, anchors.get(id) ?? [], cashFacts.get(id), facts.filter((f) => f.accountId === id), today)
+    const doubted = plan.items.flatMap((i): Anchor[] => {
+      const b = i.kind === 'balance' && i.accountId === id && i.action !== 'reject' ? batch.balances[i.index] : undefined
+      return b?.role === 'opening' && !anchors.get(id)?.some((a) => a.opening && a.date === balanceDate(b)) ? [{ date: balanceDate(b), balance: b.balance }] : []
+    })
+    const start = startOf(onlyAccount(next, id), account, anchors.get(id) ?? [], doubted, cashFacts.get(id), facts.filter((f) => f.accountId === id), today)
     if (!fresh.has(id) && !start.known) continue
     derived.add(id)
     startKnown.set(id, start.known)
@@ -574,7 +657,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     if (!start.known && entryChanges.some((c) => [c.after].some((e) => e && (e.accountId === id || ('toAccountId' in e && e.toAccountId === id))))) warn(`The starting balance of ${account.name} is not known, so its balance counts only the imported entries.`)
     if (valueOnly.has(id)) warn(`Some holdings of ${account.name} have a value but no share count. ${start.known ? 'Their value is part of the cash balance until you add the shares.' : 'Their value is not counted.'}`)
     work.put('accounts', { ...account, openingBalance: start.balance, openingDate: start.date })
-    if (start.known) work.put('balanceSnapshots', { id: knownBalanceId(id), accountId: id, date: addDays(start.date, -1), balance: start.balance, source: 'user' })
+    if (start.known) work.put('balanceSnapshots', { id: knownBalanceId(id), accountId: id, date: start.through ?? addDays(start.date, -1), balance: start.balance, source: 'user' })
   }
   yield { step: 'saving', done: n, total: plan.items.length }
   const base: LedgerData = { ...data, accounts: [...data.accounts.filter((a) => !derived.has(a.id)), ...[...chosenStart].map(accountOf)], holdings: next.holdings }
@@ -583,7 +666,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   for (const account of base.accounts) {
     let p = planned.find((x) => x.account.id === account.id)
     const asOf = p?.asOf ?? account.openingDate
-    const shares = account.kind === 'investment' && (p || account.openingBalance) ? sharesInKnownBalance(data, next, account.id, asOf, placed) : 0
+    const shares = account.kind === 'investment' && (p || account.openingBalance) ? sharesInKnownBalance(data, next, account.id, asOf, placed, settled) : 0
     if (!p && !shares) continue
     if (shares) {
       const now = balances(onlyAccount(next, account.id), today)[account.id]
@@ -658,38 +741,20 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   yield { step: 'saving', done: n, total: plan.items.length }
   const changes = work.changes()
   if (!empty) {
-    const detail: ImportAudit = { undo, report: { counts, matched: report.matched, declined: report.declined, conflicts: report.conflicts } }
+    const detail: ImportAudit = { undo, repeats: true, report: { counts, matched: report.matched, declined: report.declined, conflicts: report.conflicts } }
     changes.push(put('auditLog', { id: createId(), at: now, action: 'import.applied', batchId, detail }))
   }
   return { changes, next, report, openings, missing }
 }
 export const buildImport = (input: BuildInput): Built => runSteps(buildSteps(input))
 
-/** Shares that must have been there before the first entry for the stated count to be right. Undefined when that cannot be worked out exactly. */
-const startingShares = (entries: ReturnType<typeof investmentEntries>, stated: Dec): Dec | undefined => {
-  let scale = new Dec(1)
-  let moved = new Dec(0)
-  for (const e of entries) {
-    if (e.kind === 'merger' || e.kind === 'spin-off') return undefined
-    if (e.kind === 'split') {
-      const ratio = dec(e.activity?.ratio)
-      if (!ratio || ratio.lte(0)) return undefined
-      scale = scale.times(ratio)
-      moved = moved.times(ratio)
-    } else if (e.quantity && e.kind !== 'dividend' && e.kind !== 'interest' && e.kind !== 'other' && e.kind !== 'return-of-capital') {
-      const out = e.kind === 'sell' || e.kind === 'transfer-out' || e.kind === 'distribution' || e.kind === 'fee'
-      moved = out ? moved.minus(e.quantity) : moved.plus(e.quantity)
-    }
-  }
-  const start = stated.minus(moved).div(scale).toDecimalPlaces(12)
-  return start.gt(ROUNDING) ? start : undefined
-}
-
+interface Anchor { date: ISODate; balance: Cents; /** Printed as the balance the statement starts with. */ opening?: true }
 /** Works the starting balance of a new account back from what was stated, or leaves it unknown. */
-const startOf = (own: LedgerData, account: Account, anchors: { date: ISODate; balance: Cents }[], cash: Map<ISODate, Cents> | undefined, facts: HoldingFact[], today: ISODate): { balance: Cents; date: ISODate; known: boolean; note?: string } => {
+const startOf = (own: LedgerData, account: Account, anchors: Anchor[], doubted: Anchor[], cash: Map<ISODate, Cents> | undefined, facts: HoldingFact[], today: ISODate): { balance: Cents; date: ISODate; known: boolean; /** The balance already counts entries up to this day. */ through?: ISODate; note?: string } => {
   const blank = { ...own, accounts: [{ ...account, openingBalance: 0, openingDate: '1900-01-01' }] }
   const dates = [...own.transactions, ...own.activities].map((e) => e.date)
-  const latest = [...anchors].sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+  // A printed opening balance is the start itself. Any other balance has to be worked back through the entries.
+  const latest = anchors.filter((a) => a.opening).sort((a, b) => (a.date < b.date ? -1 : 1))[0] ?? [...anchors].sort((a, b) => (a.date < b.date ? 1 : -1))[0]
   const cashDay = cash && [...cash.keys()].sort().at(-1)
   const first = (...more: ISODate[]) => [...dates, ...more].reduce((m, d) => (d < m ? d : m), more[0] ?? today)
   if (cashDay !== undefined) {
@@ -699,12 +764,26 @@ const startOf = (own: LedgerData, account: Account, anchors: { date: ISODate; ba
   if (!latest) return { balance: 0, date: first(), known: false }
   const priced = positions(blank, latest.date, account.id).every((p) => !p.shares || p.priceDate === latest.date || facts.some((f) => f.holdingId === p.holding.id && f.date === latest.date && f.value !== undefined))
   if (!priced) return { balance: 0, date: first(latest.date), known: false, note: `The total of ${account.name} could not be split into cash and holdings, because some holdings have no price on that day.` }
-  return { balance: latest.balance - clearedBalance(blank, account.id, latest.date), date: first(addDays(latest.date, 1)), known: true }
+  // Without entries, the balance is shown from the day it was stated, and entries of that day that arrive later are part of it.
+  const start = first(...anchors.map((a) => addDays(a.date, 1)))
+  const balance = latest.balance - clearedBalance(blank, account.id, latest.date)
+  if (!latest.opening && doubted.some((d) => balance + clearedBalance(blank, account.id, d.date) !== d.balance))
+    return { balance: 0, date: first(latest.date), known: false, note: `The opening balance printed for ${account.name} does not fit its other balances and entries, and it was not confirmed. The starting balance was left unknown.` }
+  return { balance, date: start > latest.date ? latest.date : start, known: true, ...(start > latest.date ? { through: latest.date } : {}) }
 }
 
 /** Value of imported shares that were already there when the balance of the account was noted down. */
-const sharesInKnownBalance = (data: LedgerData, next: LedgerData, accountId: string, asOf: ISODate, placed: { accountId: string; date: ISODate; value: Cents }[]): Cents => {
+const sharesInKnownBalance = (data: LedgerData, next: LedgerData, accountId: string, asOf: ISODate, placed: { accountId: string; date: ISODate; value: Cents }[], settled: Settled[]): Cents => {
   const day = addDays(asOf, -1)
-  const at = (d: LedgerData) => positions(d, day, accountId).reduce((s, p) => s + p.value, 0)
-  return at(next) - at(data) + placed.filter((p) => p.accountId === accountId && p.date >= asOf).reduce((s, p) => s + p.value, 0)
+  const before = new Map(positions(data, day, accountId).map((p) => [p.holding.id, p]))
+  const added = positions(next, day, accountId).reduce((s, p) => {
+    const old = before.get(p.holding.id)
+    // Shares that a later statement already counted only moved to their real date.
+    const moved = settled.filter((x) => x.holdingId === p.holding.id && x.date >= asOf).reduce((n, x) => n.plus(x.shares), new Dec(0))
+    if (moved.isZero()) return s + p.value - (old?.value ?? 0)
+    const held = dec(p.quantity) ?? new Dec(0)
+    const more = held.minus(dec(old?.quantity) ?? 0).plus(moved)
+    return more.abs().lt(ROUNDING) || held.isZero() ? s : s + more.div(held).times(p.value).toDecimalPlaces(0).toNumber()
+  }, 0)
+  return added + placed.filter((p) => p.accountId === accountId && p.date >= asOf).reduce((s, p) => s + p.value, 0)
 }

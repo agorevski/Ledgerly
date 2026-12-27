@@ -20,6 +20,8 @@ export interface ApplyContext {
   accountKind?: SourceAccountInfo['kind']
 }
 
+/** Kinds that can add or remove shares. */
+const EITHER_WAY: ActivityKind[] = ['merger', 'spin-off', 'split']
 export const NO_QUANTITY = 'The file gives a value but no quantity.'
 
 /** Which way cash moves for each kind, for sources that print amounts without a sign. */
@@ -146,6 +148,8 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
   let repeated = 0
   const running: { date: ISODate; amount: Cents; balance: Cents; account: string; original: unknown; row: number; confidence: number; currency?: string }[] = []
   const cashRows = new Map<string, CashRow[]>()
+  /** Whether the file puts a minus before shares that go out, and the rows that need to know. */
+  const signs = { negative: false, plain: false, open: [] as number[] }
   const vesting = new Map<string, { account: string; asOf: ISODate; balances: (Cents | undefined)[]; ratios: (Decimal | undefined)[]; sources: NonNullable<SourceRetirement['sources']>; schedule: NonNullable<SourceRetirement['vestingSchedule']>; formulas: Set<string>; originals: unknown[]; row: number; doubts: Doubts }>()
   /** Rows describe the plan rather than what happened in it, so a balance column is the balance of a source. */
   const describesPlan = category === 'retirement' && !has('amount') && !has('action') && !has('quantity') && !(Object.keys(WIDE_SOURCES) as Field[]).some(has)
@@ -319,7 +323,7 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
       addTransaction(date, amount, description || 'No description', account, currency)
       const balance = has('balance') ? number('balance') : undefined
       const value = balance ? toCents(balance) : null
-      if (value) running.push({ date: batch.transactions[batch.transactions.length - 1].date, amount, balance: mapping.sign === 'inverted' ? -value.cents : value.cents, account, original, row: location.row, confidence: doubts.confidence, ...(currency ? { currency } : {}) })
+      if (value) running.push({ date: batch.transactions[batch.transactions.length - 1].date, amount, balance: value.cents, account, original, row: location.row, confidence: doubts.confidence, ...(currency ? { currency } : {}) })
       continue
     }
 
@@ -497,14 +501,22 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
     const settlementDate = otherDate('settlementDate')
     const [, effective] = splitAsOf(get('date'))
     if (effective) doubts.add(`The institution dates this as of ${effective}.`)
+    // A plain minus on a purchase may only mark a correction, so it says nothing about the other rows.
+    if (moved && isNegative(quantity) && (kind === 'sell' || EITHER_WAY.includes(kind) || kind === 'transfer-out' || kind === 'distribution')) signs.negative = true
+    if (moved && kind === 'sell' && !isNegative(quantity)) signs.plain = true
+    const turns = moved && EITHER_WAY.includes(kind) && !ratio
+    if (turns && !isNegative(quantity)) signs.open.push(batch.activities.length)
     batch.activities.push({
-      account, date, kind, description, original, location,
+      account, date, kind, description, original, location, ...(turns && isNegative(quantity) ? { direction: 'out' as const } : {}),
       ...(security ? { security } : {}), ...(settlementDate ? { settlementDate } : {}), ...(quantity && moved ? { quantity: abs(quantity) } : {}),
       ...(price ? { price: abs(price) } : {}), ...(fee.length ? { fee: fee.reduce((s, f) => s + Math.abs(f), 0) } : {}),
       ...(cash !== undefined ? { cash } : {}), ...(ratio ? { ratio } : {}), ...(costBasis !== undefined ? { costBasis } : {}),
       ...(contribution ? { contribution } : {}), ...(currency ? { currency } : {}), ...(multiplier && !isZero(multiplier) ? { multiplier } : {}), ...(capitalGain ? { capitalGain } : {}), ...(get('externalId') ? { externalId: get('externalId') } : {}), ...doubts.fields,
     })
   }
+
+  // Shares are known to have come in only when this file writes shares that went out with a minus.
+  if (signs.negative && !signs.plain) for (const i of signs.open) batch.activities[i].direction = 'in'
 
   for (const [account, rows] of cashRows) {
     if (rows.filter((r) => r.balance !== undefined).length < 2) continue
@@ -538,15 +550,20 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
     const list = running.filter((x) => x.account === account)
     if (list.length < 2) continue
     const steps = list.length - 1
-    let up = 0
-    let down = 0
-    for (let i = 1; i < list.length; i++) {
-      if (list[i - 1].balance + list[i].amount === list[i].balance) up++
-      if (list[i].balance + list[i - 1].amount === list[i - 1].balance) down++
+    /** Cards often print what is owed as a positive number, whichever sign the amounts have. The rows show which it is. */
+    const lastBy = (sign: 1 | -1) => {
+      let up = 0
+      let down = 0
+      for (let i = 1; i < list.length; i++) {
+        if (sign * list[i - 1].balance + list[i].amount === sign * list[i].balance) up++
+        if (sign * list[i].balance + list[i - 1].amount === sign * list[i - 1].balance) down++
+      }
+      return up === steps ? list[list.length - 1] : down === steps ? list[0] : undefined
     }
-    const last = up === steps ? list[list.length - 1] : down === steps ? list[0] : undefined
+    const plain = lastBy(1)
+    const last = plain ?? lastBy(-1)
     if (last) batch.balances.push({
-      account, date: last.date, balance: last.balance, role: 'closing', original: last.original, location: { file: context.file, row: last.row },
+      account, date: last.date, balance: (plain ? last.balance : -last.balance) || 0, role: 'closing', original: last.original, location: { file: context.file, row: last.row },
       ...(last.currency ? { currency: last.currency } : {}), ...(last.confidence < 1 ? { confidence: last.confidence } : {}),
     })
     else batch.warnings.push('The running balance does not follow from the amounts, so no closing balance was recorded. Rows may be missing or out of order.')

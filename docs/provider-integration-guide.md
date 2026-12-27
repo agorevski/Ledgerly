@@ -55,6 +55,8 @@ Start from `emptyBatch()` and fill what the source has. Leave out what it does n
   whether anything was lost. Do not multiply a float by 100.
 - **Quantities and prices** are decimal text in currency units.
 - **Signs** are seen from the account: negative is money out. Debt is a negative balance. Many services do the opposite.
+- **`direction`** says whether the shares of a merger, spin-off or split came in or went out. A negative quantity means `out`. Leave it out when
+  the source does not say, and the row waits for the user.
 - **`externalId`** must stay the same between runs. It is trusted as proof of identity for synchronised sources.
 - **`accounts`** lists every account that the rows refer to, in every batch. If one is missing, its id is used as its name.
 - **Pending entries** set `pending`. The posted version names the old id in `replaces`. Without `replaces` the user is asked.

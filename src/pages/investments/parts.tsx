@@ -73,6 +73,7 @@ const ISSUES: Record<IssueCode, string> = {
   'lots-short': 'The chosen lots do not cover every share. The oldest lots were used for the rest.',
   'merger-basis': 'Both cash and shares were received. Add what the new shares cost to work out the gain.',
   'merger-incomplete': 'The other side of this merger is missing or unclear, so the gain is unknown.',
+  'merger-direction': 'It is not clear whether these shares came in or went out, so the shares were not changed. Edit the merger to say what you received.',
   'spin-off-basis': 'Add how much of the cost moved to the new shares. Until then, the cost of both holdings is unknown.',
   'spin-off-parent': 'The original holding is missing, so its cost was not lowered.',
   'cash-unexplained': 'This cash does not match any shares, so the gain on it is unknown.',

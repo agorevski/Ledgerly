@@ -45,6 +45,7 @@ export const JSON_SHAPES = {
     account: ACCOUNT, id: ID, date: DATE,
     kind: { kind: ['buy', 'sell', 'dividend', 'interest', 'reinvest', 'transfer-in', 'transfer-out', 'contribution', 'distribution', 'fee', 'split', 'merger', 'spin-off', 'return-of-capital', 'other'], required: true, about: 'What happened.' },
     ...SECURITY, settlementDate: { kind: 'date', about: 'Settlement date.' }, quantity: { kind: 'decimal', about: 'Shares. Always positive; kind gives the direction.' },
+    direction: { kind: ['in', 'out'], about: 'Mergers, spin-offs and splits without a ratio: whether the shares arrived or left.' },
     price: { kind: 'decimal', about: 'Per share, in currency units.' }, fee: { kind: 'money', about: 'Commission and fees, positive.' }, cash: { kind: 'money', about: 'Signed effect on the cash in the account.' },
     ratio: { kind: 'decimal', about: 'Splits: new shares per old share.' }, costBasis: { kind: 'money', about: 'Cost of shares that arrived without a purchase.' },
     contribution: { kind: CONTRIBUTIONS, about: 'Who contributed.' },

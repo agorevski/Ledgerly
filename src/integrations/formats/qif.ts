@@ -105,7 +105,9 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
   const accountFor = (name: string) => {
     const externalId = `qif:${name || 'untitled'}`
     if (!batch.accounts.some((a) => a.externalId === externalId)) {
-      const kind = kinds.get(name)
+      // QIF calls checking and savings accounts both "Bank", so only the name can tell.
+      const stated = kinds.get(name)
+      const kind = stated === 'checking' && /\bsavings?\b/i.test(name) && !/\bchecking\b/i.test(name) ? 'savings' : stated
       batch.accounts.push({ externalId, name: name || file, ...(kind ? { kind } : {}) })
       if (!name) batch.warnings.push('The file does not say which account it belongs to.')
     }

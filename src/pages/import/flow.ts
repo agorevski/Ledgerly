@@ -3,16 +3,18 @@ import { del, newId, put, useLedger } from '@/core/store'
 import type { ImportTemplate, Institution } from '@/core/types'
 import { getProvider, type SourceBatch } from '@/integrations/core'
 import { createTemplate, LIMITS, type ColumnMapping, type ImportError, type Inspection, type ReadOptions } from '@/integrations/formats'
+import type { AmountSign } from '@/integrations/formats/signs'
 import type { PdfProgress, PdfReview } from '@/integrations/pdf/types'
 import {
   applyImport, MANUAL, planImport, planReview, type AccountChoice, type Decision, type Decisions, type ImportPlan, type ImportReport, type ImportSource,
 } from '@/integrations/pipeline'
 import type { ManualImportProvider } from '@/integrations/providers/manual'
 import { dateOrderOf, isUnnamed, nameAccounts, needsMapping, settleStatement, type Fixes, type Mark } from './logic'
+import { signDoubt, type SignQuestion } from './signs'
 
 export type Stage =
   | 'queued' | 'inspecting' | 'failed' | 'found' | 'mapping' | 'reading' | 'password' | 'statement' | 'preview'
-  | 'accounts' | 'checking' | 'check' | 'saving' | 'report' | 'review' | 'done'
+  | 'accounts' | 'signs' | 'checking' | 'check' | 'saving' | 'report' | 'review' | 'done'
 
 export interface Job {
   id: string
@@ -32,6 +34,10 @@ export interface Job {
   /** Found by the first look at the file, before the user changed any column. */
   institution?: Pick<Institution, 'name' | 'kind'> & { presetId?: string }
   mapped: boolean
+  /** The user has said which amounts are money in and which are money out. */
+  signsKnown?: boolean
+  /** The open question about that, for the account the user chose. */
+  signs?: SignQuestion
   remember: boolean
   layoutName: string
 
@@ -175,7 +181,7 @@ export const remap = (id: string, change: { mapping?: ColumnMapping; read?: Part
   const { mapping: _m, ...rest } = job.read
   // Another sheet or table starts again from what is found there.
   const read: ReadOptions = change.mapping ? { ...job.read, mapping: change.mapping } : { ...rest, ...change.read }
-  patchJob(id, (j) => ({ read, mapped: !!change.mapping, error: undefined, ...(change.mapping && j.inspection ? { inspection: { ...j.inspection, mapping: change.mapping } } : {}) }))
+  patchJob(id, (j) => ({ read, mapped: !!change.mapping, ...(change.mapping ? {} : { signsKnown: false }), error: undefined, ...(change.mapping && j.inspection ? { inspection: { ...j.inspection, mapping: change.mapping } } : {}) }))
   return task(id, async (signal) => ({ inspection: await (await manual()).inspect(fileOf(jobById(id)!), { read: readOptions(jobById(id)!), signal }) }), (e) => ({ error: messageOf(e) }), {})
 }
 export const confirmMapping = async (id: string) => {
@@ -226,10 +232,16 @@ const report = (id: string, signal: AbortSignal) => (p: { step: keyof typeof PLA
 const afterPlan = (id: string, draft: ImportPlan) => {
   const job = jobById(id)!
   const asked = draft.accounts.filter((a) => a.rows && (draft.undecided.includes(a.key) || job.unnamed.includes(a.key))).map((a) => a.key)
-  patchJob(id, asked.length ? { draft, asked, stage: 'accounts' } : { draft, asked, plan: draft, stage: 'check', items: skipped(job), openings: {} })
+  patchJob(id, asked.length ? { draft, asked, stage: 'accounts' } : { draft, asked, ...checked(job, draft) })
 }
 /** Rows the user left out while checking a statement. */
 const skipped = (job: Job): Record<string, Decision> => Object.fromEntries(Object.entries(job.marks).filter(([, m]) => m === 'skip').map(([k]) => [k, { do: 'skip' as const }]))
+
+/** The plan goes to the check screen, unless the kind of account contradicts how the amounts were read. */
+const checked = (job: Job, plan: ImportPlan): Partial<Job> => {
+  const signs = job.signsKnown ? null : signDoubt(job.inspection, plan, useLedger.getState().accounts)
+  return { plan, items: skipped(job), openings: {}, notice: undefined, ...(signs ? { signs, stage: 'signs' } : { signs: undefined, stage: 'check' }) }
+}
 
 export const planJob = async (id: string) => {
   const job = jobById(id)!
@@ -255,8 +267,28 @@ export const chooseAccounts = async (id: string, given: Record<string, AccountCh
   patchJob(id, { stage: 'checking', choices: given, error: undefined })
   await task(id, async (signal) => {
     const plan = await planImport(named.batch, base.source, named.choices, { signal, onProgress: report(id, signal) })
-    return { plan, stage: 'check', items: skipped(jobById(id)!), openings: {}, notice: undefined }
+    return checked(jobById(id)!, plan)
   }, (e) => ({ stage: 'accounts', error: messageOf(e) }), { stage: 'accounts' })
+}
+
+/** Reads the file again if the amounts run the other way, and files the rows as chosen before. */
+export const answerSigns = async (id: string, sign: AmountSign) => {
+  const job = jobById(id)!
+  const { unsure: _u, ...mapping } = job.inspection!.mapping!
+  if (mapping.sign === sign) return patchJob(id, { signsKnown: true, signs: undefined, stage: 'check' })
+  patchJob(id, { stage: 'checking', error: undefined })
+  let batch: SourceBatch | undefined
+  const turned = { ...mapping, sign }
+  await task(id, async (signal) => {
+    const { review: _r, ...raw } = await (await manual()).readFile(fileOf(job), { read: { ...readOptions(job), mapping: turned }, signal })
+    batch = raw
+    return { raw, batch, read: { ...job.read, mapping: turned }, inspection: { ...job.inspection!, mapping: turned }, mapped: true, signsKnown: true, signs: undefined }
+  }, (e) => ({ stage: 'preview', error: messageOf(e) }), { stage: 'signs' })
+  if (!batch || jobById(id)?.stage !== 'checking') return
+  const { asked, choices } = job
+  patchJob(id, { stage: 'preview' })
+  await planJob(id)
+  if (asked.length && jobById(id)?.stage === 'accounts') await chooseAccounts(id, choices)
 }
 
 export const decide = (id: string, changes: Record<string, Decision | null>) => patchJob(id, (j) => {
@@ -283,7 +315,7 @@ export const forgetLayout = async (id: string) => {
   const template = jobById(id)?.inspection?.template
   if (!template) return
   await useLedger.getState().commit('Forget file layout', [del('importTemplates', template.id)]).catch(() => undefined)
-  patchJob(id, { mapped: false, read: {}, institution: undefined })
+  patchJob(id, { mapped: false, signsKnown: false, read: {}, institution: undefined })
   const open = useFlow.getState().currentId === id
   await inspect(id)
   if (open && jobById(id)?.stage === 'found') openJob(id)

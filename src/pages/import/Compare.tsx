@@ -5,11 +5,11 @@ import { useLedger } from '@/core/store'
 import type { Cents } from '@/core/types'
 import { txEffect } from '@/engine'
 import type { Decision, ImportPlan, PlanItem, Target } from '@/integrations/pipeline'
-import { Button, IconButton, Money, MoneyInput } from '@/ui'
+import { Button, IconButton, Money, MoneyInput, Segmented } from '@/ui'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { KINDS } from '../investments/parts'
 import { STATUS_LABEL } from '../transactions/shared'
-import { needsCash, outcomeOf, sourceRow } from './logic'
+import { needsCash, needsDirection, outcomeOf, sourceRow } from './logic'
 import { described } from './parts'
 
 interface Side { date: string; title: string; amount?: Cents; unknown?: string; lines: Record<string, string | undefined> }
@@ -56,13 +56,15 @@ export function Compare({ plan, item, decision, onDecide }: { plan: ImportPlan; 
   const chosen = decision?.do === 'match' ? Math.max(0, options.findIndex((o) => o.id === decision.targetId)) : 0
   const [at, setAt] = useState(chosen)
   const [cash, setCash] = useState<Cents | null>(decision?.do === 'import' ? decision.edits?.cash ?? null : null)
+  const [direction, setDirection] = useState<'in' | 'out' | undefined>(decision?.do === 'import' ? decision.edits?.direction : undefined)
   const other = target(options[at], item.accountId)
   const place = plan.accounts.find((a) => a.key === item.accountKey)
   const name = place?.account?.name ?? accounts.find((a) => a.id === item.accountId)?.name
   const d = row && described(item.kind, row)
   const state = outcomeOf(item, decision)
   const cashNeeded = needsCash(plan, item)
-  const add = () => onDecide({ do: 'import', ...(cash !== null ? { edits: { cash } } : {}) })
+  const turns = needsDirection(item) === 'choose'
+  const add = () => onDecide({ do: 'import', ...(cash !== null || direction ? { edits: { ...(cash !== null ? { cash } : {}), ...(direction ? { direction } : {}) } } : {}) })
   const extra = row as { quantity?: string; price?: string; memo?: string; category?: string; pending?: boolean } | undefined
   const mine: Side | null = d ? {
     date: d.date, title: d.title, amount: d.amount, unknown: d.unknown,
@@ -97,6 +99,12 @@ export function Compare({ plan, item, decision, onDecide }: { plan: ImportPlan; 
       )}
       {location && (location.row || location.page) && <p className="hint">{location.page ? `Page ${location.page}` : `Line ${location.row}`}{location.file ? ` of ${location.file}` : ''}</p>}
       {cashNeeded && <MoneyInput label="What did this do to the cash in the account?" value={cash} allowNegative onChange={setCash} hint="Negative when money left. Enter 0 if it did not change." />}
+      {turns && (
+        <div className="stack-sm">
+          <p className="strong">Which way did the shares go?</p>
+          <Segmented size="sm" label="Which way did the shares go" value={direction ?? ('' as 'in')} onChange={setDirection} options={[{ value: 'in', label: 'Shares came in' }, { value: 'out', label: 'Shares went out' }]} />
+        </div>
+      )}
       <div className="im-panel-acts">
         {removal ? (
           <>
@@ -111,7 +119,7 @@ export function Compare({ plan, item, decision, onDecide }: { plan: ImportPlan; 
         ) : (
           <>
             {options.length > 0 && <Button icon={<ArrowLeftRight size={16} aria-hidden />} aria-pressed={state === 'match'} disabled={!other} onClick={() => onDecide({ do: 'match', targetId: options[at].id })}>{item.reason === 'pending-posted' ? 'It is the same, update it' : 'It is the same entry'}</Button>}
-            <Button icon={<CopyPlus size={16} aria-hidden />} aria-pressed={state === 'import'} disabled={cashNeeded && cash === null} onClick={add}>{options.length ? 'It is separate, add it' : 'Import it'}</Button>
+            <Button icon={<CopyPlus size={16} aria-hidden />} aria-pressed={state === 'import'} disabled={(cashNeeded && cash === null) || (turns && !direction)} onClick={add}>{options.length ? 'It is separate, add it' : 'Import it'}</Button>
             <Button icon={<SkipForward size={16} aria-hidden />} aria-pressed={state === 'skip'} onClick={() => onDecide({ do: 'skip' })}>Leave it out</Button>
           </>
         )}

@@ -5,6 +5,8 @@ import type { Locks, Progress, SyncOptions, SyncResult } from './types'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const period = { daily: 24 * HOUR, 'twice-daily': 12 * HOUR }
+/** Undoing updates again and again while one is running is not worth more tries than this. */
+const RESTARTS = 3
 const retryable = new Set(['network', 'rate-limited', 'not-ready'])
 
 const cancelled = () => new ProviderError('cancelled', 'Cancelled.')
@@ -90,7 +92,7 @@ export const createSyncEngine = (options: SyncOptions) => {
       for (const old of (await options.unfinishedRuns?.(id)) ?? [])
         await options.saveRun({ ...old, status: 'failed', finishedAt: now(), error: { code: 'cancelled', message: 'Interrupted before it finished.' } })
     }
-    const connection = await options.getConnection(id)
+    let connection = await options.getConnection(id)
     if (!connection || connection.status === 'disconnected') return { outcome: 'skipped' }
     // Checked again inside the lock: another tab may have just finished the same scheduled run.
     if (trigger === 'scheduled' && !isDue(connection)) return { outcome: 'skipped' }
@@ -101,15 +103,24 @@ export const createSyncEngine = (options: SyncOptions) => {
     await options.saveRun({ ...run })
     let error: ProviderError
     try {
-      const batch = await fetchBatch(connection, run, refresh, signal)
-      report({ connectionId: id, phase: 'saving', attempt: run.attempts })
-      const patch: Partial<Connection> = { status: 'connected', lastSyncAt: now(), lastError: undefined }
-      if (batch.checkpoint !== undefined) patch.checkpoint = batch.checkpoint
+      let batch: SourceBatch
       let batchId: string | undefined
-      try {
-        batchId = (await options.store({ connection, batch, run: { ...run }, patch })).batchId
-      } catch {
-        throw new ProviderError('unknown', 'The new data could not be saved. Nothing was changed, and the next synchronisation will fetch it again.')
+      for (let restarts = 0; ; restarts++) {
+        batch = await fetchBatch(connection, run, refresh && !restarts, signal)
+        report({ connectionId: id, phase: 'saving', attempt: run.attempts })
+        const patch: Partial<Connection> = { status: 'connected', lastSyncAt: now(), lastError: undefined }
+        if (batch.checkpoint !== undefined) patch.checkpoint = batch.checkpoint
+        try {
+          batchId = (await options.store({ connection, batch, run: { ...run }, patch })).batchId
+          break
+        } catch (e) {
+          if ((e as { code?: unknown } | null)?.code !== 'stale-checkpoint' || restarts >= RESTARTS)
+            throw new ProviderError('unknown', 'The new data could not be saved. Nothing was changed, and the next synchronisation will fetch it again.')
+        }
+        // The checkpoint moved while the data was on its way, so the data may start too late.
+        const latest = await options.getConnection(id)
+        if (!latest || latest.status === 'disconnected') throw cancelled()
+        connection = latest
       }
       notBefore.delete(id)
       const done: SyncRun = { ...run, status: 'succeeded', finishedAt: now(), batchId }

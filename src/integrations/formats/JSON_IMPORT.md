@@ -97,6 +97,7 @@ Fields marked * are required.
 | `assetClass` | `us-stock`, `intl-stock`, `bond`, `crypto`, `cash`, `real-estate`, `other` | Asset class. |
 | `settlementDate` | date | Settlement date. |
 | `quantity` | decimal | Shares. Always positive; kind gives the direction. |
+| `direction` | `in`, `out` | Mergers, spin-offs and splits without a ratio: whether the shares arrived or left. |
 | `price` | decimal | Per share, in currency units. |
 | `fee` | money | Commission and fees, positive. |
 | `cash` | money | Signed effect on the cash in the account. |

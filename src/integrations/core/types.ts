@@ -71,6 +71,8 @@ export interface SourceActivity extends SourceItem {
   settlementDate?: ISODate
   kind: ActivityKind
   quantity?: Decimal
+  /** Mergers, spin-offs and splits: which way the shares moved. A negative quantity says 'out' as well. Leave it out when the source does not say. */
+  direction?: 'in' | 'out'
   price?: Decimal
   fee?: Cents
   /** Signed effect on cash. */
@@ -113,6 +115,8 @@ export interface SourceBatch {
   transactions: SourceTransaction[]
   /** externalIds the source says no longer exist. */
   removed: string[]
+  /** The account of each entry of `removed`, by position. For sources whose ids are unique only inside one account. */
+  removedAccounts?: (string | undefined)[]
   holdings: SourceHolding[]
   activities: SourceActivity[]
   balances: SourceBalance[]

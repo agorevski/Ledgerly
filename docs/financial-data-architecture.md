@@ -50,12 +50,14 @@ plan is shown.
 
 Rows are compared in this order, within one account:
 
-1. The source's own id. Synchronised sources are trusted with it. Files reuse and change ids, so there the values must agree too.
+1. The source's own id. Synchronised sources are trusted with it. Files reuse and change ids, and some banks number every
+   file from 1, so there the amount, payee and date must agree too. A date may only differ when the file covers the old day without the row.
 2. An exact fingerprint of date, amount and description, first within the same source, then across sources.
 3. Likeness: the same amount within a few days. This never decides alone. Those rows wait for review.
 
 Each existing entry answers for one incoming row at most, so two equal purchases stay two. A pending entry becomes the posted one by its id
-when the source gives one, and is otherwise proposed. A row the user deleted or declined does not come back.
+when the source gives one, and is otherwise proposed. When it posts as several rows, one takes its place and the others are new. A removal
+only reaches rows of the account that the source names. A row the user deleted or declined does not come back.
 
 ### When nobody can be asked
 
@@ -65,13 +67,16 @@ any balance.
 ### Later changes
 
 For each row the pipeline keeps what it last wrote. A later update changes only fields the user has not touched, and reports the rest as
-conflicts. Reconciled entries keep their date and amount.
+conflicts. Reconciled entries keep their date and amount. When one side of a joined transfer is changed or withdrawn, the other side stays as
+an entry of its own account.
 
 ### Undo
 
-Undoing a batch removes or restores only what that batch did. Entries that were edited, reconciled, used elsewhere or confirmed by another
-source stay unless the user decides otherwise. The records and the audit entry remain, and the connection's checkpoint moves back if no later
-run has moved it. Imports clear the ordinary undo history, so they are undone from the import history instead.
+Undoing a batch removes or restores only what that batch did. Entries that were edited, reconciled or used elsewhere stay unless the user
+decides otherwise. Every row that is already here is recorded as well, so an entry that another import or connection also contains stays and
+from then on belongs to that import. Undoing both removes it, in either order. Imports by earlier versions only counted such rows, so undoing
+an import from before asks about the entries a later one may contain, until that later file is imported again. The records and the audit entry remain, and the connection's checkpoint moves back if no later
+run has moved it. A synchronisation that began before such a change is refused, and starts again from the checkpoint as it is then. Imports clear the ordinary undo history, so they are undone from the import history instead.
 
 ## Synchronisation
 
@@ -89,7 +94,8 @@ Plaid cannot send webhooks to a local app, so Ledgerly polls.
 
 `activities` are the facts. Lots, average cost, gains and holdings are calculated each time by
 [`src/engine/accounting.ts`](../src/engine/accounting.ts). Unknown cost stays unknown and makes the result incomplete rather than zero. When a
-statement lists shares but no history, the pipeline creates an opening position whose cost is unknown unless it is stated.
+statement lists shares but no history, the pipeline creates an opening position whose cost is unknown unless it is stated. Such positions stand
+in for activity that is missing. When real activity arrives, changes or is undone, they are worked out again so that every stated count holds.
 
 ## How it is tested
 

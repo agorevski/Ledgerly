@@ -33,6 +33,7 @@ export const nameAccounts = (batch: SourceBatch, choices: Record<string, Account
   return {
     batch: {
       ...batch, transactions: move(batch.transactions), holdings: move(batch.holdings), activities: move(batch.activities), balances: move(batch.balances), retirement: move(batch.retirement),
+      ...(batch.removedAccounts ? { removedAccounts: batch.removedAccounts.map((a) => ids.get(a ?? only ?? '') ?? a) } : {}),
       accounts: batch.accounts.map((a) => { const to = ids.get(a.externalId); return to ? { ...a, externalId: to, name: nameOf(to.slice('account:'.length)) ?? a.name } : a }).filter((a) => !seen.has(a.externalId) && seen.add(a.externalId)),
     },
     choices: Object.fromEntries(Object.entries(choices).map(([k, c]) => [ids.get(k) ?? k, c])),
@@ -144,6 +145,14 @@ export const outcomeOf = (item: PlanItem, d: Decision | undefined): 'import' | '
 export const needsCash = (plan: ImportPlan, item: PlanItem) =>
   item.kind === 'activity' && (item.reason === 'missing-cash' || item.reason === 'currency')
   || (item.kind === 'activity' && plan.batch.activities[item.index].cash === undefined && !!item.warnings?.some((w) => /does not state the effect on cash/.test(w)))
+
+/** Rows that do not say which way the shares went. A merger or a split cannot be saved without it. */
+export const needsDirection = (item: PlanItem): 'no' | 'choose' | 'fixed' => {
+  const row = item.draft?.table === 'activities' ? item.draft.row : undefined
+  if (item.kind !== 'activity' || !row) return 'no'
+  if (item.reason !== 'direction' && !(row.kind === 'merger' && !row.direction && item.reason === 'missing-cash')) return 'no'
+  return row.kind === 'merger' || row.kind === 'spin-off' || row.kind === 'split' || row.kind === 'transfer-in' ? 'choose' : 'fixed'
+}
 
 /** Each possible transfer once, from the side that comes first. */
 export const possibleTransfers = (plan: ImportPlan): PlanItem[] => {

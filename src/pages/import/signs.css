@@ -1,0 +1,11 @@
+.im-signs { min-width: 0; margin: 0; padding: 0; border: 0 }
+.im-signs > legend { padding: 0; margin-bottom: 9px }
+.im-signs > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px }
+.im-signs label { display: grid; align-content: start; gap: 7px; min-width: 0; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: var(--r-md); cursor: pointer }
+.im-signs label:hover { background: var(--hover) }
+.im-signs label.is-on { border-color: var(--accent); background: var(--accent-soft) }
+.im-signs label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
+.im-signs-head { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 3px }
+.im-signs-head > input { flex: none; margin-top: 4px; accent-color: var(--accent) }
+.im-signs-row { display: flex; align-items: baseline; gap: 12px; min-width: 0; font-size: 13.5px }
+.im-signs-row > :last-child { flex: none; width: 76px; text-align: right }

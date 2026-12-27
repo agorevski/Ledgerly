@@ -176,6 +176,36 @@ describe('return of capital, mergers and spin-offs', () => {
     expect(lots(d, 'new')).toEqual([['5', 10000, '2024-01-05'], ['5', 30000, '2025-06-01']])
     expect([pos(d).quantity, pos(d).realised]).toEqual(['0', 0])
   })
+  describe('a merger into a holding that is already there', () => {
+    const both = (target: Partial<Activity>, acquirer: Partial<Activity>) => world([
+      buy('2024-01-05', '50', '10', -50000), buy('2024-02-01', '100', '20', -200000, { holdingId: 'new' }),
+      act('merger', '2025-08-01', { quantity: '50', ...target }), act('merger', '2025-08-01', { holdingId: 'new', quantity: '25', ...acquirer }),
+    ])
+    const held = (d: LedgerData) => [pos(d).quantity, pos(d, 'new').quantity]
+    test('adds the shares that came in, whichever row is first', () => {
+      const d = both({ direction: 'out' }, { direction: 'in' })
+      expect(held(d)).toEqual(['0', '125'])
+      expect(held({ ...d, activities: [...d.activities].reverse().map((a, i) => ({ ...a, createdAt: i })) })).toEqual(['0', '125'])
+      expect(lots(d, 'new')).toEqual([['25', 50000, '2024-01-05'], ['100', 200000, '2024-02-01']])
+      expect(codes(d)).toEqual([])
+    })
+    test('rows stored without a direction are read only when one reading is possible', () => {
+      // All of the first holding, and a part of the second: only the first can have been given up.
+      expect([held(both({}, {})), codes(both({}, {}))]).toEqual([['0', '125'], []])
+      // Either could be the one that left, so nothing is removed.
+      expect([held(both({}, { quantity: '100' })), codes(both({}, { quantity: '100' }))]).toEqual([['50', '100'], ['merger-direction', 'merger-direction']])
+      expect(held(both({ quantity: '40' }, {}))).toEqual(['50', '100'])
+    })
+    test('an imported row without shares does not empty the holding', () => {
+      const d = world([buy('2024-01-05', '50', '10', -50000), act('merger', '2025-08-01', { cash: 700, batchId: 'b' })])
+      expect([pos(d).quantity, codes(d)]).toEqual(['50', ['merger-direction']])
+    })
+  })
+  test('shares that left in a spin-off or a reverse split are not added', () => {
+    const d = (kind: Activity['kind']) => world([buy('2024-01-05', '50', '10', -50000), act(kind, '2025-08-01', { quantity: '45', direction: 'out' })])
+    expect([pos(d('split')).quantity, pos(d('split')).costBasis]).toEqual(['5', 50000])
+    expect(pos(d('spin-off')).quantity).toBe('5')
+  })
   test('a merger for cash is a sale, and one for cash and shares needs the new cost', () => {
     expect(report(world([...start, act('merger', '2025-08-01', { cash: 50000 })])).gains).toMatchObject({ long: 15000, short: -5000, total: 10000 })
     const mixed = (costBasis?: number) => world([...start, act('merger', '2025-08-01', { cash: 20000 }), act('merger', '2025-08-01', { holdingId: 'new', quantity: '10', ratio: '0.5', costBasis })])

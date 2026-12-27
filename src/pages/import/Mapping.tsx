@@ -1,5 +1,5 @@
 import { ArrowRight, Check, Wand2 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import type { ActivityKind } from '@/core/types'
 import { actionKey, ENCODINGS, FIELD_LABELS, fieldsFor, REQUIRED, type ColumnMapping, type DataCategory, type Field } from '@/integrations/formats'
 import { matchTitles } from '@/integrations/formats/fields'
@@ -8,6 +8,8 @@ import { KINDS } from '../investments/parts'
 import { confirmMapping, patchJob, remap, removeJob, type Job } from './flow'
 import { hideDigits } from './logic'
 import { Notice, plural } from './parts'
+import { SignChoice } from './Signs'
+import { examplesOf, hasSigns } from './signs'
 import { CATEGORY_LABEL, Found } from './Start'
 
 const ORDERS = [{ value: 'mdy', label: 'Month, day, year' }, { value: 'dmy', label: 'Day, month, year' }, { value: 'ymd', label: 'Year, month, day' }] as const
@@ -32,21 +34,32 @@ export function Mapping({ job }: { job: Job }) {
   const setField = (column: number, field: Field | '') => {
     const columns = Object.fromEntries(Object.entries(m.columns).filter(([f, c]) => c !== column && f !== field)) as ColumnMapping['columns']
     if (field) columns[field] = column
-    set({ columns })
+    // Another column of amounts has signs of its own.
+    const moved = !job.signsKnown && columns.amount !== m.columns.amount
+    set({ columns, ...(moved ? { unsure: [...new Set([...(m.unsure ?? []), 'sign' as const])] } : {}) })
   }
+  const setSign = (sign: ColumnMapping['sign']) => {
+    patchJob(job.id, { signsKnown: true })
+    set({ sign, unsure: m.unsure?.filter((u) => u !== 'sign') })
+  }
+  // Kept in place after the answer, so that it can be seen and changed.
+  const [asksSigns, setAsksSigns] = useState(false)
+  const signsOpen = !!m.unsure?.includes('sign') && hasSigns(m)
+  if (signsOpen && !asksSigns && i.issues.some((x) => x.code === 'sign')) setAsksSigns(true)
+  const examples = useMemo(() => (hasSigns(m) ? examplesOf(i) : []), [i, m])
   const setCategory = (category: DataCategory) => {
     const titles = m.headerRow >= 0 ? table.headers : []
     const allowed = fieldsFor(category)
     const kept = Object.fromEntries(Object.entries(m.columns).filter(([f]) => allowed.includes(f as Field)))
     const found = titles.length ? matchTitles(titles, category) : {}
     const { asOf: _a, actions: _x, ...rest } = m
-    void remap(job.id, { mapping: { ...rest, category, columns: Object.keys(found).length ? found : kept, sign: category === 'activity' || category === 'transactions' ? m.sign : 'signed' } })
+    void remap(job.id, { mapping: { ...rest, category, columns: Object.keys(found).length ? found : kept, sign: category === 'activity' || (category === 'transactions' && m.sign !== 'by-action') ? m.sign : 'signed', ...(category === 'transactions' && !job.signsKnown ? { unsure: [...new Set([...(m.unsure ?? []), 'sign' as const])] } : {}) } })
   }
   const auto = m.headerRow >= 0 ? matchTitles(table.headers, m.category) : {}
   const missing = REQUIRED[m.category].filter((any) => !any.some((f) => m.columns[f] !== undefined || ((f === 'date' || f === 'asOf') && m.asOf)))
   const needsDate = i.issues.some((x) => x.code === 'as-of')
   // Recognised by nothing but still only a suggestion: the user's confirmation settles these.
-  const blocking = missing.length > 0 || needsDate
+  const blocking = missing.length > 0 || needsDate || signsOpen
   const fields = fieldsFor(m.category)
   const hasAmounts = m.columns.amount !== undefined
   const next = () => { setTried(true); if (!blocking) void confirmMapping(job.id) }
@@ -57,7 +70,14 @@ export function Mapping({ job }: { job: Job }) {
       </header>
       <div className="im-body">
         {job.error && <Notice tone="error"><p>{job.error}</p></Notice>}
-        {i.issues.filter((x) => x.code !== 'account' && x.code !== 'as-of' && !(x.code === 'columns' && x.blocking && missing.length)).map((x) => <Notice key={x.code + x.message} tone="warning"><p>{x.message}</p></Notice>)}
+        {i.issues.filter((x) => x.code !== 'account' && x.code !== 'as-of' && !(x.code === 'sign' && asksSigns) && !(x.code === 'columns' && x.blocking && missing.length)).map((x) => <Notice key={x.code + x.message} tone="warning"><p>{x.message}</p></Notice>)}
+        {asksSigns && hasSigns(m) && (
+          <div className="stack-sm">
+            <h3>Which amounts are money you spent?</h3>
+            <p className="text-2">The file does not show clearly which amounts are money in and which are money out.</p>
+            <SignChoice examples={examples} value={signsOpen ? null : m.sign} error={tried && signsOpen ? 'Choose one, so that spending is not counted as income' : null} onChange={setSign} />
+          </div>
+        )}
         <div className="im-options">
           <Select label="What this file lists" value={m.category} searchable={false} options={(Object.keys(CATEGORY_LABEL) as DataCategory[]).map((c) => ({ value: c, label: CATEGORY_LABEL[c] }))} onChange={setCategory} />
           {table.sheets && table.sheets.length > 1 && <Select label="Sheet" value={table.sheet} options={table.sheets.map((s) => ({ value: s, label: s }))} onChange={(sheet) => void remap(job.id, { read: { sheet, section: undefined } })} />}
@@ -69,7 +89,7 @@ export function Mapping({ job }: { job: Job }) {
           )}
           <Select label="Order of dates" value={m.dateOrder} options={[...ORDERS]} onChange={(dateOrder) => set({ dateOrder })} />
           <Select label="Decimal mark" value={m.decimal} options={[{ value: '.', label: 'Point, 1,234.56' }, { value: ',', label: 'Comma, 1.234,56' }]} onChange={(decimal) => set({ decimal })} />
-          {hasAmounts && m.category !== 'holdings' && m.category !== 'balances' && <Select label="Money in and out" value={m.sign} options={SIGNS} onChange={(sign) => set({ sign })} />}
+          {hasAmounts && m.category !== 'holdings' && m.category !== 'balances' && <Select label="Money in and out" value={m.sign} options={SIGNS} onChange={setSign} />}
           {(m.category === 'holdings' || needsDate || m.asOf) && m.columns.asOf === undefined && (
             <DatePicker label="Values are for" value={m.asOf ?? null} onChange={(asOf) => set({ asOf })} error={tried && needsDate ? 'Enter the date the file was made for' : undefined} hint={m.asOf ? undefined : 'The file does not say'} />
           )}

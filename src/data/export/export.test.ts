@@ -111,6 +111,8 @@ describe('version 2', () => {
       return r.ok ? r.warnings : r.errors
     }
     expect(broken((d) => { d.activities[0].quantity = 1.5 })[0]).toContain('"quantity"')
+    expect(broken((d) => { d.activities[0].direction = 'up' })[0]).toContain('"direction"')
+    expect(broken((d) => { d.activities[0].direction = 'out' })).toEqual([])
     expect(broken((d) => { d.sourceRecords[0].outcome = 'x' })[0]).toContain('"outcome"')
     expect(broken((d) => { delete d.auditLog })).toEqual(['The "auditLog" section is missing or damaged.'])
     expect(broken((d) => { delete d.connections })).toEqual(['The "connections" section is missing or damaged.'])

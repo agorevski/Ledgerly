@@ -1,18 +1,20 @@
 import type { ISODate, ImportTemplate } from '@/core/types'
+import { fmtDate } from '@/core/dates'
 import { detectDateOrder, parseDate } from '@/data/import/shared'
 import { actionKey, readAction } from './actions'
 import { categoryFromTitles, FIELD_LABELS, matchTitles, normalTitle, REQUIRED } from './fields'
 import type { Field } from './fields'
-import { currencyOf, detectDecimalMark, isBlank, isCurrency, isNegative, isZero, parseNumber } from './numbers'
+import { currencyOf, detectDecimalMark, isBlank, isCurrency, isNegative, isZero, parseNumber, toCents } from './numbers'
 import { institutionIn, presetById, PRESETS } from './presets'
 import type { InstitutionPreset, PresetLayout } from './presets'
+import { CREDIT_WORD, DEBIT_WORD, readSigns, sideOf } from './signs'
+import type { SignRow } from './signs'
 import { cellText, findSections, guessHeader, isDateText, isNumberText, shapeSignature, tableSignature } from './table'
 import type { Section, Table } from './table'
 import { matchTemplate } from './templates'
 import type { Assumption, ColumnMapping, DataCategory, Finding, Inspection, MappingIssue, ReadOptions } from './types'
 
-export const DEBIT_WORD = /^(debit|dr|d|withdrawal|payment out|money out|out|charge)$/i
-export const CREDIT_WORD = /^(credit|cr|c|deposit|refund|money in|in)$/i
+export { CREDIT_WORD, DEBIT_WORD } from './signs'
 
 const MONEY: Field[] = ['amount', 'debit', 'credit', 'balance', 'cashBalance', 'value', 'costBasis', 'vestedBalance', 'employeeTraditional', 'employeeRoth', 'afterTax', 'employerMatch', 'employerOther', 'rollover']
 const DATES: Field[] = ['date', 'postedDate', 'settlementDate', 'asOf']
@@ -192,19 +194,38 @@ export const analyzeTable = (table: Table, fileName: string, options: ReadOption
   const decimal = fixedMark ?? mark.decimal
 
   let sign = given?.sign ?? match?.mapping.sign ?? layout?.layout.sign
-  if (!sign) {
-    sign = 'signed'
-    const pair = columns.debit !== undefined || columns.credit !== undefined
-    const amounts = pair ? [] : column('amount').map((v) => parseNumber(v, decimal)).filter((v) => v !== null && !isZero(v)) as string[]
-    const negatives = amounts.filter(isNegative).length
-    if (category.value === 'transactions' && amounts.length) {
-      const words = column('type').filter((v) => DEBIT_WORD.test(v) || CREDIT_WORD.test(v)).length
-      if (!negatives && words > body.length / 2) sign = 'type-column'
-      else if (negatives / amounts.length < 0.3 && amounts.length > 2) {
+  const pair = columns.debit !== undefined || columns.credit !== undefined
+  const oneAmount = category.value === 'transactions' && !pair && (!sign || sign === 'signed' || sign === 'inverted')
+  if (oneAmount && (!given || unsure.has('sign'))) {
+    const rows = body.slice(0, 2000).flatMap((row): SignRow[] => {
+      const cents = (f: Field) => { const v = parseNumber(cellText(row, columns[f]), decimal); return v === null ? undefined : toCents(v)?.cents }
+      const amount = cents('amount')
+      if (!amount) return []
+      const balance = columns.balance === undefined ? undefined : cents('balance')
+      return [{ amount, text: (['description', 'merchant', 'memo', 'category'] as const).map((f) => cellText(row, columns[f])).join(' '), type: cellText(row, columns.type), ...(balance === undefined ? {} : { balance }) }]
+    })
+    const words = rows.filter((r) => DEBIT_WORD.test(r.type!) || CREDIT_WORD.test(r.type!)).length
+    const side = layout?.layout.accountKind === 'credit' || (institution?.value.kind === 'card') ? 'credit' as const : sideOf([fileName, ...preamble].join('\n').slice(0, 5000))
+    const found = readSigns(rows, side)
+    unsure.delete('sign')
+    if (columns.amount === undefined) {
+      // Asked, if need be, once the user has said which column holds the amounts.
+      sign ??= 'signed'
+      unsure.add('sign')
+    } else if ((given || !sign) && words > body.length / 2 && rows.every((r) => r.amount > 0)) sign = 'type-column'
+    else {
+      // A saved layout can also fit the files of another bank, whose signs run the other way.
+      const known = given ? undefined : sign
+      if (known ? found.sign !== known && found.lead >= 1.5 : !found.sure) {
         unsure.add('sign')
-        add('sign', 'Most amounts are positive. If this is a card statement where purchases are positive, reverse the signs.')
-      }
-    } else if ((category.value === 'activity' || category.value === 'retirement') && amounts.length && !negatives) sign = 'by-action'
+        add('sign', 'The file does not show clearly which amounts are money in and which are money out.')
+      } else if (!known && found.sign === 'inverted') add('sign', 'This file lists purchases as positive amounts and payments with a minus, so purchases are read as money out.')
+      sign = known ?? found.sign
+    }
+  }
+  if (!sign) {
+    const amounts = pair ? [] : column('amount').map((v) => parseNumber(v, decimal)).filter((v) => v !== null && !isZero(v)) as string[]
+    sign = (category.value === 'activity' || category.value === 'retirement') && amounts.length && !amounts.some(isNegative) ? 'by-action' : 'signed'
   }
 
   const currencies = new Set(MONEY.flatMap(column).slice(0, 5000).map(currencyOf).filter((c): c is string => !!c))
@@ -223,7 +244,7 @@ export const analyzeTable = (table: Table, fileName: string, options: ReadOption
     const found = given?.asOf ?? options.asOf ?? null
     const hint = found || columns.asOf !== undefined ? null : findAsOf([...preamble, ...footers], fileName, locale)
     if (found ?? hint?.date) mapping.asOf = found ?? hint!.date
-    if (hint?.ambiguous) { unsure.add('date-order'); add('date-order', `The date of this list was read as ${hint.date}. Check it.`) }
+    if (hint?.ambiguous) { unsure.add('date-order'); add('date-order', `The date of this list was read as ${fmtDate(hint.date)}. Check it.`) }
     if (!mapping.asOf && columns.asOf === undefined) add('as-of', 'The file does not say which date these values are for. Enter the date.', true)
   }
 

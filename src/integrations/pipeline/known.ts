@@ -1,8 +1,10 @@
 import { addDays } from '@/core/dates'
 import { coldTable } from '@/core/store'
 import type { ImportBatch, LedgerData, SourceRecord } from '@/core/types'
+import { statedCounts } from './positions'
+import { findHolding } from './securities'
 import { bodyOf, INVALID } from './text'
-import type { ImportSource, IncomingBatch } from './types'
+import type { ImportSource, IncomingBatch, Repeats } from './types'
 
 /** A pending charge can take weeks to post, and an entry can move by a few days, so more than the exact period is read. */
 const MARGIN = 45
@@ -11,12 +13,19 @@ const HIGH = '\uffff'
 /** Rolled-back rows lose their target. A row the source removed keeps it. */
 export const isUndone = (r: SourceRecord) => r.outcome === 'removed' && r.targetId === undefined
 
+/** The record under review that this one only repeats. */
+export const waitsFor = (r: SourceRecord) => (r.applied as Partial<Repeats> | undefined)?.waitsFor
+
 export const push = <V>(map: Map<string, V[]>, key: string, value: V) => {
   const list = map.get(key)
   if (list) list.push(value)
   else map.set(key, [value])
 }
 const idKey = (sourceAccountId: string | undefined, externalId: string | undefined) => `${sourceAccountId}|${externalId}`
+
+/** Rows under review are each their own question: neither the ones being decided nor the others count as known. */
+export const undecided = (records: SourceRecord[], source: ImportSource): ReadonlySet<string> =>
+  new Set(source.resolves ? records.filter((r) => r.outcome === 'review').map((r) => r.id) : [])
 
 /** Quick lookups over what was imported before, oldest first. */
 export class KnownRows {
@@ -26,7 +35,7 @@ export class KnownRows {
 
   constructor(records: SourceRecord[], batches: ImportBatch[], ignore: ReadonlySet<string> = new Set()) {
     const at = new Map(batches.map((b, i) => [b.id, b.createdAt + i / 1e6]))
-    const live = records.filter((r) => !isUndone(r) && !ignore.has(r.id) && !r.fingerprint.startsWith(INVALID))
+    const live = records.filter((r) => !isUndone(r) && !waitsFor(r) && !ignore.has(r.id) && !r.fingerprint.startsWith(INVALID))
     live.sort((a, b) => (at.get(a.batchId) ?? 0) - (at.get(b.batchId) ?? 0))
     const gone = new Map<string, number>()
     live.forEach((r, i) => { if (r.outcome === 'removed') gone.set(idKey(r.sourceAccountId, r.externalId), i) })
@@ -82,7 +91,18 @@ export const loadKnown = async (batch: IncomingBatch, source: ImportSource, data
   // Every record of a target is needed to know whether the user changed it since.
   const targets = [...new Set([...found.values()].flatMap((r) => (r.targetId ? [r.targetId] : [])))]
   if (targets.length <= 2000) keep(await recordsBy('targetId', targets))
+  // Counts stated earlier must keep holding when activity of the same securities arrives, changes or goes away.
+  const holdings = new Set(targets.flatMap((id) => data.activities.find((a) => a.id === id)?.holdingId ?? []))
+  const securities = new Map(batch.activities.flatMap((a) => (a.security ? [[JSON.stringify([a.security.symbol, a.security.cusip, a.security.isin, a.security.name]), a.security] as const] : [])))
+  for (const s of securities.values()) for (const id of new Set(data.holdings.map((h) => h.accountId))) {
+    const h = findHolding(s, id, data.holdings, data.securities)
+    if (h) holdings.add(h.id)
+  }
+  if (holdings.size) keep(await recordsBy('targetId', [...holdings]))
   const resolves = Object.values(source.resolves ?? {})
   if (resolves.length) keep((await table.bulkGet(resolves)).filter((r): r is SourceRecord => !!r))
   return [...found.values()]
 }
+
+/** Share counts the import history has for these holdings, for `settlePositions`. */
+export const loadStated = async (holdingIds: string[]) => statedCounts(await recordsBy('targetId', [...new Set(holdingIds)]))

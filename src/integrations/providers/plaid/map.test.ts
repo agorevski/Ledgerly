@@ -93,3 +93,14 @@ test('a token from an earlier version is deleted, never sent, and the user is to
   await expect(client.request('GET', '/v1/status')).rejects.toMatchObject({ code: 'not-configured' })
   expect(asked).toEqual([])
 })
+
+test('the direction of shares survives where the kind does not say it', () => {
+  const at = (type: string, subtype: string, quantity: number) => activity(type, subtype, { quantity, amount: 0 })
+  expect(at('transfer', 'merger', -50)).toMatchObject({ kind: 'merger', quantity: '50', direction: 'out' })
+  expect(at('transfer', 'merger', -50).confidence).toBeUndefined()
+  expect(at('transfer', 'merger', 25)).toMatchObject({ kind: 'merger', quantity: '25', direction: 'in' })
+  expect(at('transfer', 'split', -45)).toMatchObject({ kind: 'split', direction: 'out' })
+  // The kind says one thing and the sign another.
+  for (const [type, subtype, quantity] of [['transfer', 'spin off', -4], ['cash', 'deposit', -4], ['cash', 'withdrawal', 4], ['buy', 'buy', -4], ['buy', 'contribution', -4], ['sell', 'distribution', 4]] as const) expect(at(type, subtype, quantity).confidence, subtype).toBeLessThan(1)
+  expect(at('transfer', 'merger', 0).confidence).toBeLessThan(1)
+})

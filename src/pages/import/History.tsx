@@ -168,7 +168,7 @@ function RecordDialog({ record: r, onClose }: { record: SourceRecord; onClose: (
 }
 
 const WHY: Record<KeepReason, string> = {
-  edited: 'You changed it', reconciled: 'It is reconciled', 'other-source': 'Another import or connection also has it', 'in-use': 'Something else uses it', 'changed-since': 'It changed again since',
+  edited: 'You changed it', reconciled: 'It is reconciled', 'other-source': 'Another import or connection also has it', 'maybe-other': 'A later import may also have it', 'in-use': 'Something else uses it', 'changed-since': 'It changed again since',
 }
 const TABLE: Partial<Record<string, string>> = { transactions: 'Transaction', activities: 'Investment activity', accounts: 'Account', holdings: 'Holding', balanceSnapshots: 'Balance', retirementDetails: 'Plan details' }
 

@@ -28,6 +28,8 @@ what they do not say. For how data gets here, see [financial-data-architecture.m
 Signs:
 
 - `Transaction.amount` is a magnitude and `type` gives the direction. A negative expense is a refund.
+- `Activity.quantity` is positive and `kind` gives the direction. For mergers, spin-offs and splits `direction` (`in` or `out`) does. Without it,
+  a merger removes shares only when just one reading is possible, and otherwise changes nothing and says so.
 - Account balances are negative when money is owed.
 - `Activity.quantity` is positive and `kind` gives the direction. `Activity.cash` is signed.
 

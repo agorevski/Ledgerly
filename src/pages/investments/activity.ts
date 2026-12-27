@@ -62,7 +62,7 @@ export const partnerOf = (data: Pick<LedgerData, 'activities'>, a: Activity): Ac
   return others.length === 1 ? others[0] : undefined
 }
 /** Whether a merger or spin-off row is the one that receives shares. */
-const receives = (a: Activity) => (a.kind === 'spin-off' ? !!a.quantity : !!a.ratio || a.costBasis !== undefined)
+const receives = (a: Activity) => (a.direction ? a.direction === 'in' : a.kind === 'spin-off' ? !!a.quantity : !!a.ratio || a.costBasis !== undefined)
 
 export const emptyForm = (kind: ActivityKind, accountId: string, holdingId: string, date: ISODate): ActivityForm => ({
   kind, accountId, holdingId, date, shares: '', price: '', fee: null, amount: null, owned: false, cost: null, ratioNew: '', ratioOld: '1',
@@ -184,7 +184,7 @@ export const formChanges = (data: LedgerData, f: ActivityForm, original: Origina
   const kept = same && (f.kind === 'buy' || f.kind === 'sell' || f.kind === 'reinvest' || u.shares) && !u.pair
   const lots = u.lots && f.method === 'specific'
     ? Object.entries(f.picks).flatMap(([activityId, p]) => { const n = toDecimal(p); return n !== null && new Dec(n).gt(0) ? [{ activityId, quantity: n }] : [] }) : undefined
-  const { quantity: _q, price: _p, ratio: _r, costBasis: _c, lots: _l, contribution: _s, holdingId: _h, description: _d, ...rest } = before ?? ({} as Partial<Activity>)
+  const { quantity: _q, price: _p, ratio: _r, costBasis: _c, lots: _l, direction: _w, contribution: _s, holdingId: _h, description: _d, ...rest } = before ?? ({} as Partial<Activity>)
   const base = { ...rest, accountId: f.accountId, date: f.date, kind: f.kind, fee, description: f.note.trim() || undefined, createdAt: before?.createdAt ?? now } as Omit<Activity, 'id'>
   const changes: Change[] = isTrade(original) ? [del('trades', original.id)] : []
 
@@ -202,9 +202,9 @@ export const formChanges = (data: LedgerData, f: ActivityForm, original: Origina
     const ratio = outgoing?.quantity ? new Dec(quantity!).div(outgoing.quantity) : outShares?.gt(0) ? new Dec(quantity!).div(outShares) : undefined
     const keep = (row: Activity | undefined) => ({ ...base, createdAt: row?.createdAt ?? base.createdAt, ...(row?.batchId ? { batchId: row.batchId } : {}) })
     changes.push(
-      put('activities', define({ ...keep(outgoing), id: outgoing?.id ?? newId(), holdingId: f.holdingId, quantity: f.kind === 'merger' ? outgoing?.quantity : undefined, cash: amount })),
+      put('activities', define({ ...keep(outgoing), id: outgoing?.id ?? newId(), holdingId: f.holdingId, quantity: f.kind === 'merger' ? outgoing?.quantity : undefined, direction: f.kind === 'merger' ? 'out' : undefined, cash: amount })),
       put('activities', define({
-        ...keep(incoming), id: incoming?.id ?? newId(), holdingId: f.otherId, quantity, cash: 0, costBasis: f.cost ?? undefined, ratio: f.kind === 'merger' ? (incoming && incoming.quantity === quantity ? incoming.ratio : undefined) ?? (ratio ?? new Dec(1)).toString() : undefined,
+        ...keep(incoming), id: incoming?.id ?? newId(), holdingId: f.otherId, quantity, direction: 'in', cash: 0, costBasis: f.cost ?? undefined, ratio: f.kind === 'merger' ? (incoming && incoming.quantity === quantity ? incoming.ratio : undefined) ?? (ratio ?? new Dec(1)).toString() : undefined,
       })),
     )
     return changes

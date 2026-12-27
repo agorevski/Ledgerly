@@ -145,7 +145,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
   activities: {
     id, accountId: id, holdingId: optional(id), date, settlementDate: optional(date),
     kind: oneOf('buy', 'sell', 'dividend', 'interest', 'reinvest', 'transfer-in', 'transfer-out', 'contribution', 'distribution', 'fee', 'split', 'merger', 'spin-off', 'return-of-capital', 'other'),
-    quantity: optional(decimal), price: optional(decimal), fee: cents, cash: cents, ratio: optional(decimal), costBasis: optional(cents),
+    quantity: optional(decimal), direction: optional(oneOf('in', 'out')), price: optional(decimal), fee: cents, cash: cents, ratio: optional(decimal), costBasis: optional(cents),
     lots: optional(list(shape({ activityId: id, quantity: decimal }))),
     contribution: optional(oneOf('employee-traditional', 'employee-roth', 'after-tax', 'employer-match', 'employer-other', 'rollover')),
     description: optional(str), batchId: optional(id), createdAt: num,

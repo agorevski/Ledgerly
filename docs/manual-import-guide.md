@@ -34,7 +34,9 @@ Steps with nothing to decide are skipped.
 3. Choose **Choose files, or drop them here**. You can add up to 25 files. They are checked one after another.
 4. **Check the columns** (CSV and Excel). Ledgerly suggests what each column means. Look at three things:
    - Are the dates in the right order, day or month first?
-   - Is money out negative? Some card files show purchases as positive. Then choose **Minus means money in**.
+   - Is money out negative? Some card files show purchases as positive. Ledgerly recognises this from payments, refunds and
+     balances. When the file does not settle it, it shows a few rows read both ways and asks which is right, here or after
+     you choose the account.
    - Is every column you need in use?
 
    Leave **Remember this layout** on to skip this step next time. Then choose **Columns are right**.
@@ -118,7 +120,7 @@ The ordinary Undo button does not undo an import.
 | Income and spending are swapped | Undo the import, import again, and change **Money in and out** on the columns step |
 | Dates are in the wrong month | Undo the import, import again, and change **Order of dates** |
 | Accented letters look wrong | On the columns step, open **More ways to read this file** and change **Character set** |
-| Two accounts for one real account | Open the account, then **More actions > Merge with another account…** |
+| Two accounts for one real account | Open the account, then **More actions > Merge with another account…**. It shows entries that are in both, what differs between them, and the resulting share counts. Balances of other accounts never change |
 
 ## What about automatic updates?
 

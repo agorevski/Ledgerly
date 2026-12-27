@@ -1,7 +1,9 @@
 import type { Account, AccountKind, LedgerData, SourceAccount } from '@/core/types'
 import { txEffect } from '@/engine'
 import type { SourceAccountInfo } from '@/integrations/core'
-import { merchantKey, tidyText } from './text'
+import { balanceDate } from './rows'
+import { activityBucket, shareBucket, tradeBucket } from './securities'
+import { merchantKey, securityKey, tidyText } from './text'
 import type { AccountChoice, AccountSuggestion, ImportSource, IncomingBatch, PlannedAccount } from './types'
 
 export const MANUAL = 'manual'
@@ -16,8 +18,8 @@ const deposit = (k: AccountKind) => k === 'checking' || k === 'savings' || k ===
 export const accountKey = (batch: IncomingBatch, item: { account?: string }) => item.account ?? (batch.accounts.length === 1 ? batch.accounts[0].externalId : '')
 
 /** Accounts this source account may be, best first. A suggestion is never applied without the user. */
-export const suggestAccounts = (info: SourceAccountInfo, source: ImportSource, data: LedgerData, rows: { date: string; amount?: number }[] = []): AccountSuggestion[] => {
-  const seen = new Set(rows.slice(0, 1000).flatMap((r) => (r.amount ? [r.date + '|' + r.amount] : [])))
+export const suggestAccounts = (info: SourceAccountInfo, source: ImportSource, data: LedgerData, rows: Seen[] = []): AccountSuggestion[] => {
+  const seen = new Set(rows.slice(0, 1000).flatMap((r) => r.key ?? (r.amount ? [r.date + '|' + r.amount] : [])))
   const hits = new Map<string, Set<string>>()
   const hit = (id: string | undefined, key: string) => {
     if (id && seen.has(key)) hits.set(id, (hits.get(id) ?? new Set()).add(key))
@@ -25,6 +27,17 @@ export const suggestAccounts = (info: SourceAccountInfo, source: ImportSource, d
   if (seen.size) for (const t of data.transactions) {
     hit(t.accountId, t.date + '|' + txEffect(t, t.accountId))
     if (t.toAccountId) hit(t.toAccountId, t.date + '|' + txEffect(t, t.toAccountId))
+  }
+  if (seen.size) {
+    const holdings = new Map(data.holdings.map((h) => [h.id, h]))
+    for (const a of data.activities) {
+      hit(a.accountId, a.date + '|' + a.cash)
+      if (a.quantity) hit(a.accountId, a.date + '|' + activityBucket(a, holdings.get(a.holdingId ?? '')))
+    }
+    for (const t of data.trades) hit(holdings.get(t.holdingId)?.accountId, t.date + '|' + tradeBucket(t, holdings.get(t.holdingId)))
+    for (const h of data.holdings) for (const x of [h.symbol, h.name]) if (x) hit(h.accountId, heldKey(x))
+    for (const b of data.balanceSnapshots) hit(b.accountId, statedKey(b.date, b.balance))
+    for (const r of data.retirementDetails) hit(r.accountId, planKey(r))
   }
   const mask = digits(info.mask)
   const bank = merchantKey(info.institution?.name ?? source.institution?.name ?? '')
@@ -53,13 +66,19 @@ export const suggestAccounts = (info: SourceAccountInfo, source: ImportSource, d
   }).sort((a, b) => b.score - a.score)
 }
 
+/** What a row can be recognised by, when the date and amount are not enough. */
+interface Seen { date: string; amount?: number; key?: string }
+const heldKey = (name: string) => 'held|' + name.trim().toUpperCase()
+const statedKey = (date: string, balance: number) => `stated|${date}|${balance}`
+const planKey = (r: { asOf: string; vestedBalance?: number; vestedRatio?: string }) => ['plan', r.asOf, r.vestedBalance, r.vestedRatio].join('|')
+
 export interface Resolved { accounts: PlannedAccount[]; choices: Record<string, AccountChoice>; undecided: string[] }
 
 /** Decides where the rows of each source account go. Existing links win; anything else needs the user's choice. */
 export const resolveAccounts = (batch: IncomingBatch, source: ImportSource, data: LedgerData, given: Record<string, AccountChoice>, today: string, createId: () => string): Resolved => {
-  const rows = new Map<string, { date: string; amount?: number }[]>(batch.accounts.map((a) => [a.externalId, []]))
+  const rows = new Map<string, Seen[]>(batch.accounts.map((a) => [a.externalId, []]))
   const invests = new Set<string>()
-  const see = (item: { account?: string }, row: { date: string; amount?: number }) => {
+  const see = (item: { account?: string }, row: Seen) => {
     const key = accountKey(batch, item)
     const list = rows.get(key)
     if (list) list.push(row)
@@ -67,10 +86,10 @@ export const resolveAccounts = (batch: IncomingBatch, source: ImportSource, data
     return key
   }
   for (const t of batch.transactions) see(t, t)
-  for (const a of batch.activities) invests.add(see(a, { date: a.date, amount: a.cash }))
-  for (const h of batch.holdings) invests.add(see(h, { date: h.date }))
-  for (const r of batch.retirement) invests.add(see(r, { date: r.asOf }))
-  for (const b of batch.balances) see(b, { date: b.date })
+  for (const a of batch.activities) invests.add(see(a, { date: a.date, amount: a.cash, ...(a.quantity && a.security ? { key: a.date + '|' + shareBucket(securityKey(a.security), a.quantity, a.cash) } : {}) }))
+  for (const h of batch.holdings) invests.add(see(h, { date: h.date, ...(h.security.kind === 'cash' ? {} : { key: heldKey(h.security.symbol || h.security.name) }) }))
+  for (const r of batch.retirement) invests.add(see(r, { date: r.asOf, key: planKey(r) }))
+  for (const b of batch.balances) see(b, { date: b.date, key: statedKey(balanceDate(b), b.balance) })
 
   const infos = new Map(batch.accounts.map((a) => [a.externalId, a]))
   const choices: Record<string, AccountChoice> = {}

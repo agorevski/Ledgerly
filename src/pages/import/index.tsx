@@ -14,6 +14,7 @@ import { Mapping } from './Mapping'
 import { Preview } from './Preview'
 import { Report } from './Report'
 import { Failed, FileList, Password, Start, Working } from './Start'
+import { Signs } from './Signs'
 import { Statement } from './Statement'
 import { Waiting } from './Waiting'
 import '../transactions/transactions.css'
@@ -42,7 +43,7 @@ export default function ImportPage() {
 }
 
 const STEPS = ['File', 'Columns', 'Preview', 'Account', 'Check', 'Import', 'Review'] as const
-const AT: Partial<Record<Stage, number>> = { inspecting: 0, queued: 0, found: 0, password: 0, reading: 0, mapping: 1, statement: 2, preview: 2, accounts: 3, checking: 4, check: 4, saving: 5, report: 5, review: 6 }
+const AT: Partial<Record<Stage, number>> = { inspecting: 0, queued: 0, found: 0, password: 0, reading: 0, mapping: 1, statement: 2, preview: 2, accounts: 3, signs: 3, checking: 4, check: 4, saving: 5, report: 5, review: 6 }
 
 function Steps({ job }: { job: Job }) {
   const at = AT[job.stage] ?? 0
@@ -98,6 +99,7 @@ function Screen({ job }: { job: Job }) {
     case 'statement': return <Statement job={job} />
     case 'preview': return <Preview job={job} />
     case 'accounts': return <Accounts job={job} />
+    case 'signs': return <Signs job={job} />
     case 'checking': return <Working job={job} title="Comparing with your ledger" />
     case 'check': return <Check job={job} />
     case 'saving': return <Working job={job} title={`Importing ${job.name}`} />

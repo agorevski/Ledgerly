@@ -15,6 +15,8 @@ export interface ImportSource {
   fileHash?: string
   format?: string
   institution?: Pick<Institution, 'name' | 'kind'>
+  /** The checkpoint the data was fetched from. Nothing is saved when the connection has another one by now. */
+  since?: { checkpoint: string | undefined }
   /** Saved on the connection in the same database transaction, including the new checkpoint. */
   patch?: Partial<Connection>
   run?: SyncRun
@@ -41,6 +43,8 @@ export interface AppliedTransaction {
   chosen?: string[]
 }
 export interface AppliedActivity { row: Activity; source: Partial<Activity> }
+/** A repeat of a row that waits for review in another import. If that import is undone, this one keeps the question. */
+export interface Repeats { waitsFor: string }
 /** A row kept for review, exactly as it can be replayed later. */
 export interface Held { held: ItemKind; item: unknown }
 
@@ -76,7 +80,7 @@ export type Action = 'create' | 'update' | 'match' | 'duplicate' | 'review' | 'r
 
 export type Reason =
   | 'same-id' | 'same-row' | 'same-entry' | 'transfer-side' | 'pending-posted' | 'superseded' | 'deleted' | 'declined' | 'waiting'
-  | 'possible' | 'new-id' | 'repeated-id' | 'amount-changed' | 'two-sources' | 'uncertain' | 'future' | 'ignored-account' | 'missing-cash' | 'sweep'
+  | 'possible' | 'new-id' | 'repeated-id' | 'amount-changed' | 'two-sources' | 'uncertain' | 'future' | 'ignored-account' | 'missing-cash' | 'direction' | 'sweep'
   | 'invalid' | 'currency' | 'wrong-account' | 'edited' | 'reconciled' | 'linked' | 'unknown-id' | 'balance-conflict'
 
 export interface Target { table: 'transactions' | 'activities' | 'trades' | 'balanceSnapshots' | 'retirementDetails'; id: string }
@@ -134,6 +138,8 @@ export interface Edits {
   transferAccountId?: string | null
   /** Activities whose source did not state the effect on cash. */
   cash?: Cents
+  /** Mergers, spin-offs and splits whose source did not say which way the shares moved. */
+  direction?: 'in' | 'out'
 }
 
 export type Decision =
@@ -232,4 +238,4 @@ export interface ImportReport {
 
 /** One changed row, kept in the audit log so that the import can be undone. `before` is null for a new row, `after` for a deleted one. */
 export interface UndoEntry { table: TableName; id: string; before: unknown; after: unknown }
-export interface ImportAudit { undo: UndoEntry[]; report: Pick<ImportReport, 'counts' | 'matched' | 'declined' | 'conflicts'> }
+export interface ImportAudit { undo: UndoEntry[]; /** Rows that were already here have a record each. Imports by earlier versions only counted them. */ repeats?: true; report: Pick<ImportReport, 'counts' | 'matched' | 'declined' | 'conflicts'> }

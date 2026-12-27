@@ -94,6 +94,22 @@ describe('actions', () => {
     expect(readSplit('1-for-10 reverse split')).toEqual({ from: '10', to: '1' })
     expect(readSplit('1:4')).toBeUndefined()
   })
+  test('shares of a merger came in only when the file marks shares that go out', async () => {
+    const ways = async (...rows: string[]) => (await read(`Date,Action,Symbol,Description,Quantity,Price,Amount\n${rows.join('\n')}\n`)).activities.map((a) => [a.kind, a.quantity, a.direction])
+    expect(await ways('01/05/2026,Merger,OLD,Old Co,-10,,', '01/05/2026,Merger,NEW,New Co,5,,')).toEqual([['merger', '10', 'out'], ['merger', '5', 'in']])
+    expect(await ways('01/05/2026,Merger,NEW,New Co,5,,', '01/06/2026,Sell,ABC,Abc,3,10.00,30.00')).toEqual([['merger', '5', undefined], ['sell', '3', undefined]])
+  })
+  test('a running balance keeps the sign that follows from the amounts', async () => {
+    const last = async (text: string, sign: 'signed' | 'inverted') => {
+      const i = await inspect(text)
+      return (await read(text, { mapping: { ...i.mapping!, sign, unsure: [] } })).balances.map((b) => b.balance)
+    }
+    const falling = 'Date,Description,Amount,Balance\n01/05/2026,Shop,10.00,90.00\n01/06/2026,Cafe,5.00,85.00\n01/07/2026,Bar,5.00,80.00\n'
+    expect(await last(falling, 'inverted')).toEqual([8000])
+    const owed = 'Date,Description,Amount,Balance\n01/05/2026,Shop,-10.00,110.00\n01/06/2026,Cafe,-5.00,115.00\n01/07/2026,Payment,50.00,65.00\n'
+    expect(await last(owed, 'signed')).toEqual([-6500])
+    expect(await last(owed.replace('-10', '10').replace('-5', '5').replace('50.00,65', '-50.00,65'), 'inverted')).toEqual([-6500])
+  })
   test('contribution sources', () => {
     for (const [s, out] of [['Employee Pre-Tax', 'employee-traditional'], ['ROTH DEFERRAL', 'employee-roth'], ['Safe Harbor Match', 'employer-match'], ['Profit Sharing', 'employer-other'], ['Employee After-Tax', 'after-tax'], ['Other', undefined]] as const)
       expect(readContributionSource(s), s).toBe(out)
@@ -142,6 +158,57 @@ describe('bank CSV', () => {
     expect(i.issues.map((x) => x.code)).toContain('sign')
     expect((await read(text)).transactions[0].confidence).toBe(0.5)
     expect((await read(text, { mapping: { ...i.mapping!, sign: 'inverted', unsure: [] } })).transactions.map((t) => t.amount)).toEqual([-100, -200, -300, -400, 100])
+  })
+  describe('which way the amounts run', () => {
+    const csv = (rows: string[], head = 'Date,Description,Amount') => `${head}\n${rows.map((r, i) => `2026-01-${String(i + 10)},${r}`).join('\n')}\n`
+    const asks = async (text: string, name?: string, options?: ReadOptions) => { const i = await inspect(text, options, name); return [i.mapping!.sign, !!i.mapping!.unsure?.includes('sign')] }
+    const BUYS = ['WHOLE FOODS,54.20', 'SHELL OIL,38.70', 'NETFLIX,15.49', 'CITY CINEMA,24.00']
+
+    test('a card that lists purchases as positive is recognised by its payment and refund', async () => {
+      const text = csv([...BUYS, 'ONLINE PAYMENT THANK YOU,-200.00', 'REFUND SHOE STORE,-45.00'])
+      expect(await asks(text)).toEqual(['inverted', false])
+      const b = await read(text)
+      expect(b.transactions.map((t) => t.amount)).toEqual([-5420, -3870, -1549, -2400, 20000, 4500])
+      expect(b.transactions[0].confidence).toBeUndefined()
+      expect(b.warnings.join()).toContain('purchases are read as money out')
+    })
+    test('it is asked when purchases are positive and little else is said', async () => {
+      expect((await asks(csv(BUYS)))[1]).toBe(true)
+      expect((await asks(csv(BUYS), 'credit_card_january.csv'))[1]).toBe(true)
+      expect((await asks(csv([...BUYS, 'JOHN SMITH,-200.00'])))[1]).toBe(true)
+      expect((await asks(csv(['WHOLE FOODS,54.20'])))[1]).toBe(true)
+    })
+    test('bank accounts are not asked about', async () => {
+      for (const rows of [
+        ['ACME PAYROLL,2000.00', 'RENT,-1500.00', 'CAFE,-4.50', 'WHOLE FOODS,-60.00'], ['CAFE,-4.50'], ['Pay,20.00', 'CAFE,-4.50'], ['INTEREST PAID,0.25'],
+        ['DEPOSIT,100.00', 'INTEREST PAID,0.25', 'TRANSFER FROM CHECKING,500.00'], ['DEPOSIT,100.00', 'MOBILE DEPOSIT,40.00', 'J DOE,25.00', 'CHECK 101,-60.00'],
+        ['CHASE CREDIT CRD AUTOPAY,-300.00', 'ACME PAYROLL,2000.00', 'GUSTO PAYROLL,-900.00', 'GUSTO PAYROLL,-900.00', 'CAFE,-3.00', 'SHOP,-9.00'],
+      ]) expect(await asks(csv(rows)), rows.join()).toEqual(['signed', false])
+    })
+    test('running balances count, and a positive one on a card is what is owed', async () => {
+      const head = 'Date,Description,Amount,Balance'
+      expect(await asks(csv(['A,50.00,950.00', 'B,20.00,930.00', 'C,-30.00,960.00'], head), 'my-checking.csv')).toEqual(['inverted', false])
+      expect(await asks(csv(['A,50.00,1050.00', 'B,20.00,1070.00', 'C,30.00,1100.00'], head), 'my-savings.csv')).toEqual(['signed', false])
+      expect(await asks(csv(['A,50.00,150.00', 'B,20.00,170.00', 'C,30.00,200.00'], head), 'Visa_Jan.csv')).toEqual(['inverted', false])
+    })
+    test('a saved layout is not trusted against the file', async () => {
+      const text = csv(['CAFE,-4.50', 'SHOP,-9.00', 'ACME PAYROLL,2000.00'])
+      const i = await inspect(text)
+      const template = createTemplate({ id: 't', name: 'Checking', now: 1, headers: i.table!.headers, signature: i.signature!, mapping: i.mapping! })
+      const options = { templates: [template] }
+      expect(await asks(text, undefined, options)).toEqual(['signed', false])
+      expect(await asks(csv([...BUYS, 'PAYMENT THANK YOU,-200.00', 'REFUND,-45.00']), undefined, options)).toEqual(['signed', true])
+      const card = { templates: [{ ...template, mapping: { ...(template.mapping as object), mapping: { ...i.mapping!, sign: 'inverted' } } }] }
+      expect((await asks(text, undefined, card))[1]).toBe(true)
+      expect(await asks(csv(BUYS), undefined, card)).toEqual(['inverted', false])
+    })
+    test('an answer is kept, and a column chosen by hand is judged as well', async () => {
+      const m = (await inspect(csv(BUYS))).mapping!
+      expect(await asks(csv(BUYS), undefined, { mapping: { ...m, sign: 'signed', unsure: [] } })).toEqual(['signed', false])
+      const odd = csv([...BUYS, 'PAYMENT THANK YOU,-200.00', 'REFUND,-45.00'], 'Quand,Quoi,Combien')
+      const unread = (await inspect(odd)).mapping!
+      expect(await asks(odd, undefined, { mapping: { ...unread, unsure: ['sign'] } })).toEqual(['inverted', false])
+    })
   })
   test('debit and credit columns, type words and both-filled rows', async () => {
     const pair = await read('Date,Description,Debit,Credit\n2026-01-13,Shop,12.00,\n2026-01-14,Pay,,50.00\n2026-01-15,Undo,-3.00,\n2026-01-16,Odd,1.00,4.00\n2026-01-17,None,,\n')

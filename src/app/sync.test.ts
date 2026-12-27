@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { emptyData, useLedger } from '@/core/store'
 import type { Connection } from '@/core/types'
 import { providerIds } from '@/integrations/core'
@@ -17,6 +17,14 @@ const connection: Connection = { id: 'c1', providerId: 'plaid', name: 'First Tes
 const set = (rows: Connection[]) => useLedger.getState().replaceAll({ ...emptyData(), connections: rows })
 const runs = () => [...useLedger.getState().syncRuns].sort((a, b) => a.startedAt - b.startedAt).map((r) => r.status)
 let stop: () => void
+/**
+ * Waits for the end of a run. Its result is in the ledger before the engine has let go of the connection and planned the
+ * follow-up, and a clock moved on in between would put that follow-up later than the test expects.
+ */
+const finished = async (...expected: string[]) => {
+  const { engine } = await loadSync()
+  await vi.waitFor(() => expect([runs(), engine.isRunning('c1')]).toEqual([expected, false]))
+}
 
 const ID = 'x'.repeat(12)
 let key: CryptoKey
@@ -41,6 +49,8 @@ const service = async (url: string, init: RequestInit) => {
   return new Response(data, { status: answer.status, headers: { 'x-ledgerly-proof': proof } })
 }
 
+// Loading code takes as long as the computer needs, so no test waits for it.
+beforeAll(() => Promise.all([import('@/integrations/sync'), import('@/integrations/providers/plaid'), import('@/integrations/pipeline')]), 60_000)
 beforeEach(async () => {
   saved.clear()
   calls.length = 0
@@ -79,7 +89,7 @@ test('synchronises once paired, and again soon while more data is on its way', a
   await set([connection])
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'Date'], shouldAdvanceTime: true })
   stop = startSync()
-  await vi.waitFor(() => expect(runs()).toEqual(['succeeded']))
+  await finished('succeeded')
   expect(useLedger.getState().connections[0]).toMatchObject({ checkpoint: 'after-1', status: 'connected' })
 
   await vi.advanceTimersByTimeAsync(50_000)
@@ -87,13 +97,13 @@ test('synchronises once paired, and again soon while more data is on its way', a
   // The first follow-up fails, which must not end them or repeat at once.
   reply = () => json({ error: { code: 'unknown', message: 'No.' } }, 500)
   await vi.advanceTimersByTimeAsync(15_000)
-  await vi.waitFor(() => expect(runs()).toEqual(['succeeded', 'failed']))
+  await finished('succeeded', 'failed')
   await vi.advanceTimersByTimeAsync(60_000)
   expect(calls).toHaveLength(2)
 
   reply = answer([])
   await vi.advanceTimersByTimeAsync(70_000)
-  await vi.waitFor(() => expect(runs()).toEqual(['succeeded', 'failed', 'succeeded']))
+  await finished('succeeded', 'failed', 'succeeded')
   expect(saved.has('ledgerly.sync-again')).toBe(false)
   await vi.advanceTimersByTimeAsync(3_600_000)
   expect(calls).toHaveLength(3)

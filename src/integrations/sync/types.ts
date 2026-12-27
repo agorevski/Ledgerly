@@ -38,6 +38,10 @@ export interface SyncOptions {
   /** Always the latest saved version, because another tab may have moved the checkpoint. */
   getConnection(id: string): Promise<Connection | undefined>
   listConnections(): Promise<Connection[]>
+  /**
+   * Must refuse, with an error whose `code` is 'stale-checkpoint', when the connection no longer has the checkpoint of
+   * `input.connection`. The data is then fetched again from where the connection is now.
+   */
   store(input: StoreInput): Promise<{ batchId?: string }>
   /** Records a failure on the connection. Must not touch its checkpoint. */
   updateConnection(id: string, patch: Partial<Connection>): Promise<void>

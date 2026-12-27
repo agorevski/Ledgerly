@@ -220,12 +220,11 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
     const r = reader()
     const reject = (message: string) => { batch.errors.push({ message, original: plain(n), location: where(n) }); return null }
     const corrects = val(n, 'CORRECTFITID')
-    if (corrects) {
-      batch.removed.push(corrects)
-      if (/^delete$/i.test(val(n, 'CORRECTACTION'))) {
-        batch.warnings.push(`The institution withdrew transaction ${corrects}.`)
-        return null
-      }
+    const withdraw = () => { batch.removed.push(corrects); (batch.removedAccounts ??= []).push(account) }
+    if (corrects && /^delete$/i.test(val(n, 'CORRECTACTION'))) {
+      withdraw()
+      batch.warnings.push(`The institution withdrew transaction ${corrects}.`)
+      return null
     }
     const rawDate = val(n, 'DTPOSTED') || val(n, 'DTTRAN') || val(n, 'DTUSER')
     const date = day(rawDate)
@@ -234,6 +233,8 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
     const amount = r.cents(n, 'TRNAMT')
     if (amount === undefined) return reject(raw ? `"${raw.slice(0, 40)}" is not a valid amount` : 'The amount is missing')
     if (!amount) return reject('The amount is zero')
+    // Only a correction that can be read takes the place of the older entry.
+    if (corrects) withdraw()
     const id = val(n, 'FITID')
     checkId(account, id, r.doubt)
     const memo = tidy(val(n, 'MEMO'))
@@ -383,8 +384,11 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
       if (val(n, 'AVGCOSTBASIS')) r.doubt(`The file states an average cost of ${val(n, 'AVGCOSTBASIS').slice(0, 40)}. OFX does not say whether that is per share, so the cost was left open.`)
     } else r.doubt(`${n.name} entries need checking.`, 0.5)
 
-    const quantity = units ?? (n.name === 'SPLIT' && r.number(n, 'NEWUNITS') && r.number(n, 'OLDUNITS')
-      ? new Exact(r.number(n, 'NEWUNITS')!).minus(r.number(n, 'OLDUNITS')!).toFixed() : undefined)
+    const change = n.name === 'SPLIT' && r.number(n, 'NEWUNITS') && r.number(n, 'OLDUNITS')
+      ? new Exact(r.number(n, 'NEWUNITS')!).minus(r.number(n, 'OLDUNITS')!).toFixed() : undefined
+    const quantity = units ?? change
+    // Without a ratio, only the units themselves can say which way a split went.
+    const direction = kind !== 'split' || ratio || !quantity || isZero(quantity) ? undefined : isNegative(change ?? quantity) ? 'out' as const : change ? 'in' as const : undefined
     if (/^(BUY|SELL|REINVEST)/.test(n.name)) {
       if (!units || isZero(units)) r.doubt('The quantity is missing.', 0.5)
       if (total === undefined) r.doubt('The total is missing.', 0.7)
@@ -401,7 +405,7 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
         account, date, kind, description: memo || [words[kind] ?? n.name, label].filter(Boolean).join(' '), original, location: where(n), ...(id ? { externalId: id } : {}),
         ...(security ? { security } : {}), ...(settlementDate ? { settlementDate } : {}), ...(quantity && !isZero(quantity) ? { quantity: new Exact(quantity).abs().toFixed() } : {}),
         ...(price ? { price } : {}), ...(fees.length ? { fee: fees.reduce((s, f) => s + Math.abs(f), 0) } : {}), ...(cash !== undefined ? { cash } : {}),
-        ...(ratio ? { ratio } : {}), ...(costBasis !== undefined ? { costBasis } : {}), ...(source ? { contribution: source } : {}), ...(currency ? { currency } : {}), ...(multiplier ? { multiplier } : {}),
+        ...(ratio ? { ratio } : {}), ...(direction ? { direction } : {}), ...(costBasis !== undefined ? { costBasis } : {}), ...(source ? { contribution: source } : {}), ...(currency ? { currency } : {}), ...(multiplier ? { multiplier } : {}),
         ...(/^CG/.test(income) ? { capitalGain: income === 'CGLONG' ? 'long' : income === 'CGSHORT' ? 'short' : 'unspecified' } : {}), ...r.fields(),
       },
     }

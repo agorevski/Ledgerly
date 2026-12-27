@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { createClient, pageUrl } from '@/integrations/providers/plaid/client'
 import { PlaidProvider, type PlaidOptions } from '@/integrations/providers/plaid/provider'
 import { createLocalServer } from '../src/http.ts'
-import { APP, memoryKeys, memoryStorage, send, start, type Harness } from './harness.ts'
+import { APP, browserFetch, memoryKeys, memoryStorage, send, start, type Harness } from './harness.ts'
 
 /** Each test plays an attack by a program that holds the port of the service, or listens in on it. */
 
@@ -56,7 +56,7 @@ const newApp = (port: number, more: PlaidOptions = {}) => {
   let closed = 0
   const keys = memoryKeys()
   const app = new PlaidProvider({
-    storage: memoryStorage(), keys, origin: APP, fetch: (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), origin: APP } }),
+    storage: memoryStorage(), keys, origin: APP, fetch: browserFetch,
     openWindow: () => ({ go: (url) => void went.push(url), close: () => void closed++ }), ...more,
   })
   app.setServiceUrl(`http://127.0.0.1:${port}`)

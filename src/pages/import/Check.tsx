@@ -9,12 +9,12 @@ import { OpeningNote } from '../transactions/OpeningNote'
 import { undecided } from '../transactions/opening'
 import { Compare, useTarget } from './Compare'
 import { decide, patchJob, removeJob, saveJob, type Job } from './flow'
-import { groupItems, needsCash, outcomeOf, possibleTransfers, sourceRow, type Group } from './logic'
+import { groupItems, needsCash, needsDirection, outcomeOf, possibleTransfers, sourceRow, type Group } from './logic'
 import { described, Line, Notes, Notice, plural, WindowList } from './parts'
 
 const REASON: Partial<Record<Reason, string>> = {
   uncertain: 'not read with certainty', possible: 'possibly the same as an entry you have', 'transfer-side': 'possibly part of a transfer you have', 'pending-posted': 'possibly the final version of a pending entry', future: 'dated in the future',
-  'new-id': 'identical to an imported row, with another reference', 'repeated-id': 'sharing one reference', 'amount-changed': 'with a changed amount', 'two-sources': 'found in two sources', 'missing-cash': 'without an effect on cash', currency: 'in another currency',
+  'new-id': 'identical to an imported row, with another reference', 'repeated-id': 'sharing one reference', 'amount-changed': 'with a changed amount', 'two-sources': 'found in two sources', 'missing-cash': 'without an effect on cash', currency: 'in another currency', direction: 'that do not say which way the shares went',
   'balance-conflict': 'where another balance is recorded', edited: 'you changed since', reconciled: 'already reconciled', linked: 'also known from elsewhere',
 }
 const targetOf = (i: PlanItem) => i.candidates?.[0]?.id ?? i.target?.id
@@ -78,7 +78,7 @@ export function Check({ job }: { job: Job }) {
         {job.error && <Notice tone="error"><p>{job.error}</p></Notice>}
         {problem && <Notice tone="error"><p>{problem}</p></Notice>}
         {job.notice && <Notice tone="warning"><p>{job.notice}</p></Notice>}
-        {plan.sameFile && <Notice title={`You imported this same file on ${fmtDate(fromDate(new Date(plan.sameFile.createdAt)))}`}><p>Rows that are already here are skipped, so nothing is added twice.</p></Notice>}
+        {plan.sameFile && <Notice title={`You imported this same file on ${fmtDate(fromDate(new Date(plan.sameFile.createdAt)))}`}><p>{tally.import ? `${plural(tally.import, 'row')} will be added all the same, because the chosen account does not have ${tally.import === 1 ? 'it' : 'them'}. If you imported this file into another account, go back and choose that one.` : 'Rows that are already here are skipped, so nothing is added twice.'}</p></Notice>}
 
         <dl className="im-tally" aria-live="polite">
           <div><dt>Will be imported</dt><dd>{tally.import.toLocaleString('en-US')}</dd></div>
@@ -164,7 +164,7 @@ function Transfers({ plan, list, items, onSet }: ListProps) {
   const byKey = useMemo(() => new Map(plan.items.map((i) => [i.key, i])), [plan])
   const pick = (i: PlanItem, joined: boolean) => {
     const t = i.transfer!
-    onSet({ [i.key]: joined ? { do: 'pair', with: t.key ?? t.target!.id } : { do: 'import' }, ...(t.key ? { [t.key]: joined ? null : { do: 'import' } } : {}) })
+    onSet({ [i.key]: joined ? { do: 'pair', with: t.key ?? t.target!.id } : { do: 'import' }, ...(t.key && byKey.get(t.key)?.action === 'create' ? { [t.key]: joined ? null : { do: 'import' } } : {}) })
   }
   const shown = all ? list : list.slice(0, 5)
   return (
@@ -222,7 +222,7 @@ function Review({ plan, list, items, onSet }: ListProps) {
           <div key={reason} className="im-bulk">
             <span className="grow">{l.length.toLocaleString('en-US')} rows {REASON[reason] ?? messageOf(reason).toLowerCase()}</span>
             {pairs && reason !== 'balance-conflict' && l.every((i) => i.kind !== 'removal') && <Button size="sm" onClick={() => all(l, same)}>All are the same</Button>}
-            {!l.some((i) => needsCash(plan, i)) && l.every((i) => i.kind !== 'removal') && <Button size="sm" onClick={() => all(l, (i) => (reason === 'uncertain' && targetOf(i) ? same(i) : { do: 'import' }))}>{reason === 'balance-conflict' ? 'Use the new ones' : pairs ? 'All are separate' : 'Import all'}</Button>}
+            {!l.some((i) => needsCash(plan, i) || needsDirection(i) === 'choose') && l.every((i) => i.kind !== 'removal') && <Button size="sm" onClick={() => all(l, (i) => (reason === 'uncertain' && targetOf(i) ? same(i) : { do: 'import' }))}>{reason === 'balance-conflict' ? 'Use the new ones' : pairs ? 'All are separate' : 'Import all'}</Button>}
             <Button size="sm" variant="ghost" onClick={() => all(l, () => ({ do: 'skip' }))}>Leave all out</Button>
           </div>
         )

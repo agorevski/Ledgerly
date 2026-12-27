@@ -102,13 +102,15 @@ describe('synchronised sources', () => {
   beforeEach(() => start(linked))
   const t = (id: string, date: string, amount: number, description: string, more = {}) => row(date, amount, description, { account: 'acc', externalId: id, ...more })
 
-  test('equal purchases with different ids are both kept, and a repeat of the same data writes nothing', async () => {
+  test('equal purchases with different ids are both kept, and a repeat of the same data changes nothing', async () => {
     const b = { transactions: [t('1', '2026-03-01', -450, 'Coffee'), t('2', '2026-03-01', -450, 'Coffee')] }
     expect((await sync(b, 'c1')).counts.created).toBe(2)
     expect(bank().checkpoint).toBe('c1')
-    const batches = now().importBatches.length
-    expect((await sync(b, 'c2')).batchId).toBeUndefined()
-    expect(now().importBatches).toHaveLength(batches)
+    const before = books().transactions
+    // It is noted, so that undoing the first one keeps what the second one has as well.
+    expect((await sync(b, 'c2')).counts).toMatchObject({ created: 0, duplicates: 2 })
+    expect(books().transactions).toEqual(before)
+    expect((await sync({}, 'c2')).batchId).toBeUndefined()
     expect(bank().checkpoint).toBe('c2')
     expect((await sync({ transactions: [t('3', '2026-03-01', -450, 'Coffee')] })).counts.created).toBe(1)
   })

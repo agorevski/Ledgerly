@@ -19,7 +19,7 @@ export interface Side {
 }
 export interface Pair { out: Side; into: Side; state: 'certain' | 'possible'; others: number }
 
-const WINDOW = 5
+export const WINDOW = 5
 const SURE = 4
 
 /**

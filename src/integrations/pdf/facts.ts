@@ -187,12 +187,16 @@ export interface Section { title: string; sign?: 1 | -1; ignore?: boolean; pendi
 export const CARDHOLDER = /^[^#\d]{0,60}#\d{4}: /
 
 const words = (s: string) => s.split(' ').length
+/** Names of products. "Credit card" does not say that money came in, nor "deposit account". Purchases with a debit card do leave a bank account. */
+const PRODUCT = /\b(?:credit (?:card|union|line|account)|(?:charge|payment|purchas(?:e|ing)) card|deposit account)s?\b/gi
 
 /** A heading that says which way the money in the rows below it went. */
 export const sectionOf = (raw: string, kind: StatementKind): Section | null => {
   const title = raw.replace(CARDHOLDER, '').replace(/\(continued\)|continued|[-–—:*]+$/gi, '').replace(/^[*•\-–—\s]+/, '').trim()
   if (!title || words(title) > 9 || !/^[a-z]/i.test(title)) return null
-  const t = title.toLowerCase()
+  const t = title.toLowerCase().replace(PRODUCT, ' ').replace(/\s+/g, ' ').trim()
+  // The title of the document, not of a group of rows.
+  if (!t || (/\bstatement$/.test(t) && !/\b(?:this|last|previous|your) statement$/.test(t))) return null
   if (/^(daily|ending daily|average)\b.*balance|balance summary|daily balances?$/.test(t)) return { title, ignore: true }
   if (/^pending\b/.test(t)) return { title, pending: true }
   const starts = /^(?:(?:your|new|other|total|electronic|atm|debit|credit|miscellaneous|account|online|card|standard|regular|and|&) )*?(deposits?|credits?|additions|withdrawals?|debits?|subtractions|checks?|cheques?|fees?|service (?:fees?|charges?)|payments?|purchases?|cash advances?|interest|transactions?|activity|charges|balance transfers?|money (?:in|out)|dividends?|contributions?|securities|trades?|distributions?)\b/.exec(t)
@@ -223,7 +227,7 @@ export type Role =
 export const NUMERIC: ReadonlySet<Role> = new Set(['debit', 'credit', 'amount', 'balance', 'quantity', 'price', 'cost', 'fee', 'skip'])
 
 export const roleOf = (raw: string): Role | null => {
-  const t = raw.toLowerCase()
+  let t = raw.toLowerCase()
   if (/%|percent|alloc|yield/.test(t)) return 'skip'
   if (/beginning|opening|previous|prior/.test(t) && /value|balance|units|shares|quantity/.test(t)) return 'skip'
   if (/settle/.test(t)) return 'settle'
@@ -236,6 +240,7 @@ export const roleOf = (raw: string): Role | null => {
   if (/quantity|\bshares\b|\bunits\b|\bqty\b/.test(t)) return 'quantity'
   if (/symbol|ticker|cusip/.test(t)) return 'symbol'
   if (/commission|\bfees?\b/.test(t)) return 'fee'
+  t = t.replace(PRODUCT, ' ').trim()
   const debit = /withdrawal|debit|subtraction|charges?\b|money out|paid out|payments? out/.test(t)
   const credit = /deposit|credit|addition|money in|paid in|receipts/.test(t)
   if (debit && credit) return 'amount'

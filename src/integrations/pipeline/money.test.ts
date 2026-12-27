@@ -359,3 +359,37 @@ describe('investments', () => {
     expect(report.warnings.join()).toContain('original record')
   })
 })
+
+describe('which way shares moved', () => {
+  const security = (symbol: string) => ({ symbol, name: symbol })
+  const held = () => Object.fromEntries(now().holdings.map((h) => [h.symbol, investmentBook(now()).holdings.get(h.id)!.held.toNumber()]))
+  const buys = [act('2026-02-01', 'buy', { security: security('TGT'), quantity: '50', price: '10', cash: -50_000 }), act('2026-02-01', 'buy', { security: security('ACQ'), quantity: '100', price: '10', cash: -100_000 })]
+  const merger = (target: object, acquirer: object) => batch({ activities: [act('2026-03-01', 'merger', { security: security('TGT'), quantity: '50', cash: 0, ...target }), act('2026-03-01', 'merger', { security: security('ACQ'), quantity: '25', cash: 0, ...acquirer })] })
+
+  test('a merger into a holding that is already there adds its shares', async () => {
+    await put(batch({ activities: buys }), into('inv'))
+    await put(merger({ quantity: '-50' }, { direction: 'in' }), into('inv'))
+    expect(held()).toEqual({ TGT: 0, ACQ: 125 })
+  })
+  test('without a direction it waits for the user, and nothing is removed meanwhile', async () => {
+    await put(batch({ activities: buys }), into('inv'))
+    const plan = await planImport(merger({}, {}), file(), into('inv'), at)
+    expect(actions(plan)).toEqual(['review:direction', 'review:direction'])
+    await expect(save(plan, { items: { 'activity:0': { do: 'import' } } })).rejects.toThrow('activity:0')
+    await save(plan, { items: { 'activity:0': { do: 'import', edits: { direction: 'out' } }, 'activity:1': { do: 'import', edits: { direction: 'in' } } } })
+    expect(held()).toEqual({ TGT: 0, ACQ: 125 })
+    const odd = await planImport(batch({ activities: [act('2026-04-01', 'transfer-in', { security: security('ACQ'), quantity: '-5' }), act('2026-04-02', 'spin-off', { security: security('ACQ'), quantity: '-5', cash: 0 }), act('2026-04-03', 'split', { security: security('ACQ'), quantity: '5', cash: 0 })] }), file(), into('inv'), at)
+    expect(actions(odd)).toEqual(['review:direction', 'review:direction', 'review:direction'])
+  })
+  test('rows stored before directions were kept get one when the source sends them again', async () => {
+    await put(batch({ activities: buys }), into('inv'))
+    await start({ ...now(), sourceAccounts: [{ id: 's', connectionId: 'bank', externalId: 'i', accountId: 'inv', name: 'I', lastSeenAt: 1 }] })
+    const sent = (direction?: 'out') => batch({ accounts: [{ externalId: 'i', name: 'I' }], activities: [act('2026-03-01', 'merger', { account: 'i', externalId: 'm', security: security('TGT'), quantity: '50', cash: 0, direction: 'out' })].map((a) => ({ ...a, direction })) })
+    const { batchId } = await storeSync({ connection: now().connections[0], batch: sent('out') }, at)
+    const stored = now().activities.find((a) => a.batchId === batchId)!
+    const { direction: _d, ...old } = stored
+    await useLedger.getState().commit('Old', [write('activities', old), ...(await readCold()).sourceRecords.filter((r) => r.targetId === stored.id).map((r) => write('sourceRecords', { ...r, applied: { row: old, source: (({ direction: _x, ...rest }) => rest)((r.applied as { source: { direction?: string } }).source) } }))])
+    await storeSync({ connection: now().connections[0], batch: sent('out') }, at)
+    expect(now().activities.find((a) => a.id === stored.id)!.direction).toBe('out')
+  })
+})

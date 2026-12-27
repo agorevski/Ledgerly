@@ -258,6 +258,17 @@ export const cardVariant = sheet(
   '40|Total fees charged in 2024 ; >560|$39.00',
 )
 
+/** Only the title says "credit": one column of amounts, no headings above the rows. */
+export const plainCard = (title = 'Credit Card Statement', minus = 'in', balances = true) => {
+  const amount = (n: string, spent: boolean) => (spent === (minus === 'out') ? `-${n}` : n)
+  return sheet(
+    `40|${title}`, '40|Example Card Services ; 300|Account number ending in 7788', '40|Statement period 05/01/2025 - 05/31/2025',
+    ...(balances ? ['40|Previous Balance ; >300|$200.00', '40|New Balance ; >300|$96.45'] : []), '40|Minimum Payment Due ; >300|$25.00', '40|Credit Limit ; >300|$5,000.00', '',
+    '40|Date ; 120|Description ; >500|Amount', `40|05/03/2025 ; 120|GREEN GROCER ; >500|${amount('54.20', true)}`, `40|05/09/2025 ; 120|CITY FUEL ; >500|${amount('42.25', true)}`,
+    `40|05/15/2025 ; 120|PAYMENT THANK YOU ; >500|${amount('150.00', false)}`, `40|05/20/2025 ; 120|REFUND SHOE STORE ; >500|${amount('50.00', false)}`,
+  )
+}
+
 /** Newest first, with decimal commas and dotted dates. */
 export const european = sheet(
   '40|Example Bank Current Account', '40|Statement 01.03.2025 - 31.03.2025 ; 300|Account No. 99887766', '40|Opening balance ; >300|1.000,00', '40|Closing balance ; >300|2.350,50', '',

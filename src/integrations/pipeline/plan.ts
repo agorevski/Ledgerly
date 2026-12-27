@@ -1,25 +1,28 @@
-import { addDays } from '@/core/dates'
+import { addDays, diffDays } from '@/core/dates'
 import { newId } from '@/core/store'
-import type { Account, Activity, BalanceSnapshot, Holding, SourceRecord, Transaction } from '@/core/types'
+import type { Account, Activity, BalanceSnapshot, Holding, ISODate, SourceRecord, Transaction } from '@/core/types'
 import { dec, txEffect } from '@/engine'
 import type { SourceActivity, SourceBalance, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { accountKey, resolveAccounts } from './accounts'
 import { createClassifier, forMatching, PAYMENT_WORDS, recognise, TRANSFER_WORDS } from './classify'
 import { matchRows, type Existing, type Incoming, type Match } from './dedupe'
 import { same } from './equal'
-import { KnownRows, push } from './known'
+import { KnownRows, push, undecided } from './known'
 import {
-  activityProblem, asActivity, balanceDate, buildActivity, buildTransaction, isCents, isDate, messageOf, problemOf, valuesOf,
+  activityProblem, asActivity, balanceDate, buildActivity, buildTransaction, isCents, directionDoubt, isDate, messageOf, problemOf, valuesOf,
 } from './rows'
 import { activityBucket, findHolding, holdingKey, impliedCash, shareBucket, tradeBucket } from './securities'
 import { bodyOf, exactText, INVALID, securityKey, transactionBody } from './text'
-import { pairSides, type Side } from './transfers'
+import { isPosition } from './positions'
+import { pairSides, WINDOW, type Side } from './transfers'
 import type { AppliedActivity, AppliedTransaction, ImportPlan, IncomingBatch, PlanInput, PlanItem, PlannedAccount, Reason, SourceValues, Target } from './types'
 
 export interface Progress { step: 'checking' | 'comparing' | 'classifying' | 'saving'; done: number; total: number }
 type Steps<T> = Generator<Progress, T>
 const EVERY = 500
 const FUTURE = 7
+/** A correction in a file is about recent entries. Older ones with the same reference may only share the number. */
+const FAR = 45
 
 const PLAIN: Partial<Record<PlanItem['kind'], string>> = { holding: 'h', balance: 'b', retirement: 'r' }
 export const activityBody = (a: SourceActivity) =>
@@ -62,7 +65,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
   const resolved = resolveAccounts(batch, source, data, input.choices ?? {}, today, createId)
   const planned = new Map(resolved.accounts.map((a) => [a.key, a]))
   const accounts = new Map<string, Account>([...data.accounts, ...resolved.accounts.flatMap((a) => (a.account ? [a.account] : []))].map((a) => [a.id, a]))
-  const known = new KnownRows(input.known, data.importBatches, new Set(Object.values(source.resolves ?? {})))
+  const known = new KnownRows(input.known, data.importBatches, undecided(input.known, source))
   const warnings = [...batch.warnings]
 
   const transactions = new Map(data.transactions.map((t) => [t.id, t]))
@@ -148,24 +151,37 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
   /* Rows the source withdrew */
   const mine = new Set(resolved.accounts.flatMap((a) => (a.source ? [a.source.id] : [])).concat(data.sourceAccounts.filter((s) => s.connectionId === source.connectionId).map((s) => s.id)))
   const replaced = new Set(batch.transactions.flatMap((t) => (t.replaces ? [t.replaces] : [])))
-  const again = new Set([...batch.transactions, ...batch.activities].map((t) => t.externalId))
+  const again = new Set([...batch.transactions, ...batch.activities].flatMap((t) => (t.externalId === undefined ? [] : [t.externalId, `${accountKey(batch, t)}|${t.externalId}`])))
   const leaving = new Set<string>()
-  for (const [index, id] of batch.removed.entries()) {
-    if (replaced.has(id) || again.has(id)) continue
-    const record = [...mine].map((s) => known.byId.get(`${s}|${id}`)?.at(-1)).find((r) => r)
-    const row = record?.targetId ? transactions.get(record.targetId) ?? activities.get(record.targetId) : undefined
+  const rowOf = (r: SourceRecord | undefined) => (r?.targetId ? transactions.get(r.targetId) ?? activities.get(r.targetId) : undefined)
+  const withdraw = (index: number, id: string) => {
+    const from = batch.removedAccounts?.[index]
+    if (again.has(from === undefined ? id : `${from}|${id}`)) return
+    // The numbers of one bank say nothing about the rows of another.
+    const scope = from !== undefined ? [planned.get(from)?.source?.id] : sync ? [...mine] : resolved.accounts.map((a) => a.source?.id)
+    const records = scope.flatMap((s) => (s ? known.byId.get(`${s}|${id}`) ?? [] : []))
+    const record = records.findLast((r) => rowOf(r)) ?? records.at(-1)
+    const row = rowOf(record)
+    const held = records.findLast((r) => r.outcome === 'review')
     const place = record && resolved.accounts.find((a) => a.source?.id === record.sourceAccountId)
     const item = addItem({
       key: `removal:${index}`, kind: 'removal', index, accountKey: place?.key ?? '', action: 'remove',
       fingerprint: record?.fingerprint ?? `|removed|${id}`, ...(row ? { accountId: row.accountId, target: find(row.id)! } : {}),
     })
-    if (!record || !row) { flag(item, 'duplicate', record ? 'deleted' : 'unknown-id'); item.repeat = true; continue }
+    if (held) item.heldBy = held.id
+    if (!record || !row) { flag(item, 'duplicate', record && !held ? 'deleted' : 'unknown-id'); item.repeat = true; return }
+    // The posted form took over the pending entry, so withdrawing the pending one changes nothing.
+    if (sync && known.byTarget.get(row.id)!.findLast((r) => r.sourceAccountId === record.sourceAccountId && r.externalId !== undefined && r.outcome !== 'review')?.externalId !== id) { flag(item, 'duplicate', 'superseded'); delete item.target; item.repeat = true; return }
+    const near = incoming.get(row.accountId)?.reduce((m, r) => (r.date < m ? r.date : m), '9999')
     const others = known.byTarget.get(row.id)!.some((r) => r.sourceAccountId !== record.sourceAccountId && r.outcome !== 'review')
     if ('status' in row && row.status === 'reconciled') flag(item, 'review', 'reconciled')
+    else if (!sync && (new Set(records.flatMap((r) => rowOf(r)?.id ?? [])).size > 1 || (near && near < '9999' && diffDays(row.date, near) > FAR))) flag(item, 'review', 'repeated-id', 'This file may use the reference for another entry.')
+    else if (!known.byTarget.get(row.id)!.some((r) => r.outcome === 'created')) flag(item, 'review', 'linked', 'The source only confirmed an entry you already had, so it was not removed.')
     else if (others || ('type' in row && row.type === 'transfer')) flag(item, 'review', 'linked')
     else if (!isUntouched(known, row)) flag(item, 'review', 'edited')
     else leaving.add(row.id)
   }
+  for (const [index, id] of batch.removed.entries()) if (!replaced.has(id)) withdraw(index, id)
 
   /* Duplicates, one account at a time */
   const existing = new Map<string, Existing[]>([...incoming.keys()].map((id) => [id, []]))
@@ -185,14 +201,18 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
         const list = existing.get(id)
         if (!list) continue
         const amount = txEffect(t, id)
+        // A transfer shows the outgoing side. The sources of this account may have given another day and name.
+        const side = t.type === 'transfer' ? known.byTarget.get(t.id)?.findLast((r) => r.outcome !== 'review' && sources.get(id)?.has(r.sourceAccountId ?? '') && 'payee' in ((r.applied as AppliedTransaction | undefined)?.source ?? {})) : undefined
+        const { date, payee } = (side?.applied as AppliedTransaction | undefined)?.source ?? t
         const legacy = t.importId && !known.byTarget.has(t.id) ? t.importId.slice(0, t.importId.lastIndexOf('|')) : undefined
         list.push({
-          table: 'transactions', id: t.id, date: t.date, bucket: 'cash|' + amount, text: t.payee, pending: t.status === 'pending', amount, openTransfer: unconfirmed(t, id),
+          table: 'transactions', id: t.id, date, bucket: 'cash|' + amount, text: payee, pending: t.status === 'pending', amount, openTransfer: unconfirmed(t, id),
           ...(known.byTarget.has(t.id) ? {} : { body: transactionBody(t.date, amount, t.payee) }), ...(legacy ? { legacy } : {}),
         })
       }
     }
-    for (const a of data.activities) existing.get(a.accountId)?.push({ table: 'activities', id: a.id, date: a.date, bucket: activityBucket(a, a.holdingId ? holdings.get(a.holdingId) : undefined), text: a.description ?? '', pending: false, openTransfer: false })
+    // Shares taken from a statement are not an entry of their own. They give way when the real ones arrive.
+    for (const a of data.activities) if (!isPosition(a.id)) existing.get(a.accountId)?.push({ table: 'activities', id: a.id, date: a.date, bucket: activityBucket(a, a.holdingId ? holdings.get(a.holdingId) : undefined), text: a.description ?? '', pending: false, openTransfer: false })
     for (const t of data.trades) {
       const h = holdings.get(t.holdingId)
       if (h && !activities.has(t.id)) existing.get(h.accountId)?.push({ table: 'trades', id: t.id, date: t.date, bucket: tradeBucket(t, h), text: '', pending: false, openTransfer: false })
@@ -205,6 +225,11 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     let step = run.next()
     while (!step.done) { yield { step: 'comparing', done: Math.min(total, (done += 250)), total }; step = run.next() }
     for (const [key, m] of step.value) matches.set(key, m)
+  }
+  // A pending row whose posted form did not take its place is still withdrawn.
+  if (replaced.size) {
+    const claimed = new Set([...matches.values()].flatMap((m) => [m.outdated?.externalId, m.state === 'known' && m.reason === 'pending-posted' ? m.record?.externalId : undefined]))
+    for (const [index, id] of batch.removed.entries()) if (replaced.has(id) && !claimed.has(id)) withdraw(index, id)
   }
 
   /* Classifying, and building the rows to be written */
@@ -234,6 +259,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     if (!match) continue
     const account = accounts.get(item.accountId!)!
     const row = item.kind === 'transaction' ? batch.transactions[item.index] : batch.activities[item.index]
+    if (match.outdated) item.heldBy = match.outdated.id
     if (match.state === 'known') {
       if (match.target) item.target = match.target
       flag(item, 'duplicate', match.reason)
@@ -311,6 +337,9 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
       if (item.action === 'create' || item.action === 'match') flag(item, 'review', 'missing-cash')
       item.warnings = [...(item.warnings ?? []), implied === undefined ? messageOf('missing-cash') : 'The amount was worked out from the shares, price and fee.']
     }
+    const unclear = directionDoubt(a, row)
+    if (unclear && (item.action === 'create' || item.action === 'match')) flag(item, 'review', 'direction', unclear)
+    else if (unclear) item.warnings = [...(item.warnings ?? []), unclear]
     item.draft = { table: 'activities', row }
   }
   function sideOf(item: PlanItem, account: Account, row: SourceTransaction | SourceActivity): Side | undefined {
@@ -352,11 +381,47 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
       const link = (one: Side, two: Side) => {
         const item = byKey.get(one.id)
         if (!item || !one.incoming) return
+        if (p.state === 'possible') keepApart(item)
         item.transfer = { state: p.state, accountId: two.accountId, others: p.others, ...(two.incoming ? { key: two.id } : { target: find(two.id)! }) }
       }
       link(p.out, p.into)
       link(p.into, p.out)
     }
+  }
+  /* A source that names the other account must not move money there that may have been recorded already */
+  const naming = items.filter((i) => i.draft?.table === 'transactions' && i.draft.row.type === 'transfer' && i.transfer && !i.transfer.key && !i.transfer.target)
+  if (naming.length) {
+    const spoken = new Set(items.flatMap((i) => (i.transfer?.key ? [i.transfer.key] : i.transfer?.target ? [i.transfer.target.id] : [])))
+    const wanted = new Set(naming.map((i) => i.transfer!.accountId))
+    const seen = new Map<string, { id: string; date: ISODate; key?: true; open: boolean }[]>()
+    const note = (accountId: string, amount: number, entry: { id: string; date: ISODate; key?: true; open: boolean }) => { if (wanted.has(accountId) && amount && !spoken.has(entry.id)) push(seen, `${accountId}|${amount}`, entry) }
+    for (const t of data.transactions) if (t.type !== 'transfer' && !leaving.has(t.id)) note(t.accountId, txEffect(t, t.accountId), { id: t.id, date: t.date, open: !t.splits?.length })
+    for (const a of data.activities) if (!a.holdingId && !a.quantity && canBeTransfer(a) && !leaving.has(a.id)) note(a.accountId, a.cash, { id: a.id, date: a.date, open: true })
+    for (const i of items) if ((i.action === 'create' || i.action === 'review') && i.draft && i.accountId && !naming.includes(i)) {
+      const d = i.draft
+      if (d.table === 'activities' ? !d.row.holdingId && !d.row.quantity && canBeTransfer(d.row) : d.row.type !== 'transfer')
+        note(i.accountId, d.table === 'activities' ? d.row.cash : txEffect(d.row, i.accountId), { id: i.key, date: d.row.date, key: true, open: !(d.table === 'transactions' && d.row.splits?.length) })
+    }
+    for (const item of naming) {
+      const { amount, date } = values.get(item.key)!
+      const accountId = item.transfer!.accountId
+      const near = (seen.get(`${accountId}|${-amount}`) ?? []).filter((e) => !spoken.has(e.id) && Math.abs(diffDays(e.date, date)) <= WINDOW)
+      if (!near.length) continue
+      const best = near.reduce((a, b) => (Math.abs(diffDays(b.date, date)) < Math.abs(diffDays(a.date, date)) ? b : a))
+      spoken.add(best.id)
+      keepApart(item)
+      if (best.open) item.transfer = { state: 'possible', accountId, others: near.length - 1, ...(best.key ? { key: best.id } : { target: find(best.id)! }) }
+    }
+  }
+  /** Turns a transfer back into an entry of its own account alone. */
+  function keepApart(item: PlanItem) {
+    if (item.draft?.table !== 'transactions' || item.draft.row.type !== 'transfer') return
+    const t = batch.transactions[item.index]
+    const v = values.get(item.key)!
+    const account = accounts.get(item.accountId!)!
+    const c = classifier.classify({ payee: v.payee, description: t.description, memo: v.memo, amount: v.amount, accountId: account.id, accountKind: account.kind, category: t.category })
+    item.draft = { table: 'transactions', row: buildTransaction(t, v, account, { ...c, classification: c.classification ?? 'transfer' }, classifier, createId) }
+    delete item.transfer
   }
 
   /* Facts */

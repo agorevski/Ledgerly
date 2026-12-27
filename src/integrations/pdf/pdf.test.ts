@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { sectionOf } from './facts'
 import * as F from './fixtures'
 import { importPdf, PdfImportError, type PdfErrorCode, type PdfImportOptions } from './index'
 import type { PageText } from './layout'
@@ -116,6 +117,24 @@ describe('bank and card statements', () => {
     const r = await read(F.cardVariant)
     expect(r.batch.transactions.map((t) => [t.amount, t.description, t.category])).toEqual([[2000, 'INTERNET PAYMENT - THANK YOU', undefined], [-4500, 'CITY CINEMA', 'Entertainment']])
     expect(r.review.statements[0].checks).toMatchObject([{ kind: 'opening-closing', agrees: true }])
+  })
+
+  it('does not take a product name for a heading that says money came in', async () => {
+    const amounts = [-5420, -4225, 15000, 5000]
+    for (const title of ['Credit Card Statement', 'Credit Card Transactions', 'Credit Card Account Activity', 'Payment Card Statement', 'Charge Card Statement', 'Credit Card']) {
+      const r = await read(F.plainCard(title))
+      expect(r.batch.transactions.map((t) => t.amount), title).toEqual(amounts)
+      expect(r.batch.balances.map((b) => b.balance), title).toEqual([-20000, -9645])
+      expect(r.review.statements[0].checks, title).toMatchObject([{ kind: 'opening-closing', agrees: true }])
+    }
+    expect((await read(F.plainCard('Credit Card Statement', 'in', false))).batch.transactions.map((t) => t.amount)).toEqual(amounts)
+    const section = (title: string, kind: 'card' | 'bank') => sectionOf(title, kind)?.sign
+    expect([section('Credit Card Purchases', 'card'), section('Credit Card Payments', 'card'), section('Credit Card Payments', 'bank'), section('Debit Card Transactions', 'bank'), section('Payments and Credits', 'card'), section('Deposit Account Activity', 'bank'), section('Deposits', 'bank')])
+      .toEqual([-1, 1, -1, -1, 1, undefined, 1])
+  })
+
+  it('reads a card that prints purchases with a minus from its balances or its wording', async () => {
+    for (const balances of [true, false]) expect((await read(F.plainCard('Credit Card Statement', 'out', balances))).batch.transactions.map((t) => t.amount)).toEqual([-5420, -4225, 15000, 5000])
   })
 
   it('reads decimal commas and lists printed newest first', async () => {
