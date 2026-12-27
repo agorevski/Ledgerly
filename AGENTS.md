@@ -121,4 +121,5 @@ Warn them that the free Plaid trial allows 10 connections in total and that remo
 - Money is integer cents. Dates are local `YYYY-MM-DD` strings. All writes go through `commit()` in `src/core/store.ts`.
 - Missing financial data stays unknown. Never invent it.
 - Before you finish, run `npm run typecheck`, `npm test` and `npm run build`. For `server/`, also run `npm test` there.
+- Never let two file names in a folder differ only in letter case (`signs.ts`, `Signs.tsx`): macOS and Windows treat them as one.
 - This repository is public. Use synthetic data only, and never commit statements, backups, keys or tokens.

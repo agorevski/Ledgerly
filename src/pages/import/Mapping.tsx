@@ -8,7 +8,7 @@ import { KINDS } from '../investments/parts'
 import { confirmMapping, patchJob, remap, removeJob, type Job } from './flow'
 import { hideDigits } from './logic'
 import { Notice, plural } from './parts'
-import { SignChoice } from './Signs'
+import { SignChoice } from './SignsStep'
 import { examplesOf, hasSigns } from './signs'
 import { CATEGORY_LABEL, Found } from './Start'
 

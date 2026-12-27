@@ -4,7 +4,9 @@
   "version": "1.0.0",
   "description": "Optional local service that connects Ledgerly to Plaid. The app works without it.",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
@@ -18,5 +20,11 @@
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
+  },
+  "//": [
+    "vite (used by vitest) is pinned to a version that installs on the maintainer's MacBook. Before: 8.4.6, with no override."
+  ],
+  "overrides": {
+    "vite": "8.4.5"
   }
 }
