@@ -1,0 +1,74 @@
+*, *::before, *::after { box-sizing: border-box }
+html { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 16px; -webkit-text-size-adjust: 100%; overflow-y: scroll; scrollbar-color: var(--border-strong) transparent }
+html.modal-open { overflow: hidden }
+html.modal-open body { padding-right: var(--scrollbar, 0) }
+body { margin: 0; min-width: 320px; font-size: 14.5px; line-height: 1.45; -webkit-font-smoothing: antialiased; overflow-wrap: break-word }
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; padding: 0 }
+ul, ol { list-style: none }
+h1, h2, h3, h4 { font-weight: 600; letter-spacing: -.012em; line-height: 1.25 }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit }
+button { background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent }
+button:disabled { cursor: not-allowed }
+a { color: inherit; text-decoration: none }
+svg { flex: none; display: block }
+b, strong { font-weight: 600 }
+kbd { font: inherit; font-size: 12px; color: var(--text-3); white-space: nowrap }
+:focus { outline: none }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+main:focus-visible, .scrim:focus-visible, .popover:focus-visible { outline: none }
+::selection { background: color-mix(in srgb, var(--accent) 26%, transparent) }
+
+/* Layout */
+.page { max-width: 1440px; margin: 0 auto; padding: 8px 28px 48px }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 20px }
+.page-head h2, .page-title { font-size: 23px; font-weight: 600; letter-spacing: -.02em }
+.page-head p { color: var(--text-2) }
+.grid { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr) }
+.stack { display: flex; flex-direction: column; gap: var(--gap); min-width: 0 }
+.stack-sm { display: flex; flex-direction: column; gap: 12px; min-width: 0 }
+.row { display: flex; align-items: center; gap: 12px; min-width: 0 }
+.row-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
+.between { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0 }
+.grow { flex: 1 1 0; min-width: 0 }
+.form-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.form-grid > .span { grid-column: 1 / -1 }
+.divider { height: 1px; background: var(--border); border: 0; margin: 16px 0 }
+@media (min-width: 640px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+@media (min-width: 1080px) {
+  .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+  .grid-main { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) }
+}
+@media (max-width: 640px) { .page { padding: 4px 16px 40px } }
+@media (max-width: 480px) { .form-grid { grid-template-columns: minmax(0, 1fr) } }
+
+/* Text */
+.text-2 { color: var(--text-2) }
+.text-3, .text-muted { color: var(--text-3) }
+.text-positive { color: var(--positive) }
+.text-negative { color: var(--negative) }
+.text-warning { color: var(--warning) }
+.text-accent { color: var(--accent) }
+.text-sm { font-size: 13px }
+.strong { font-weight: 550 }
+.num, .money, .figure, .t-right { font-variant-numeric: tabular-nums }
+.money { white-space: nowrap }
+.money.is-hidden { letter-spacing: .08em; color: var(--text-3) }
+.hint { display: block; font-size: 13px; color: var(--text-3) }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.link { color: var(--accent-strong); font-weight: 500; text-underline-offset: 3px }
+.link:hover { text-decoration: underline }
+.section-title { font-size: 17px; font-weight: 600 }
+.error-detail { display: block; margin-top: 8px; font-size: 12.5px; color: var(--text-3) }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.is-private > input { filter: blur(6px); transition: filter var(--dur) }
+.is-private > input:focus { filter: none }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important }
+}
+@media print {
+  .sidebar, .app-header, .toasts, .no-print { display: none !important }
+  .page { max-width: none; padding: 0 }
+  .card { break-inside: avoid; box-shadow: none }
+}

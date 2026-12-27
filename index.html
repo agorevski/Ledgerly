@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-accent="green" data-density="comfortable">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Private, offline personal finance" />
+    <meta name="theme-color" content="#f7f5f1" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>Ledgerly</title>
+    <style>
+      html { background: #f7f5f1 }
+      html[data-theme='dark'] { background: #15181b; color-scheme: dark }
+    </style>
+    <script>
+      // Applies the saved look before the first paint. Written by src/app/appearance.ts.
+      (function () {
+        var a = {}
+        try { a = JSON.parse(localStorage.getItem('ledgerly:appearance')) || {} } catch (e) {}
+        var dark = a.theme === 'dark' || (a.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        var d = document.documentElement.dataset
+        d.theme = dark ? 'dark' : 'light'
+        d.accent = a.accent || 'green'
+        d.density = a.density || 'comfortable'
+        if (dark) document.querySelector('meta[name=theme-color]').content = '#15181b'
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Ledgerly needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
