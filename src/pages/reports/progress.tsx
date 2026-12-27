@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { href, navigate } from '@/app'
 import { BarChart, Legend, LineChart } from '@/charts'
-import { addDays, diffDays, fmtDate, fmtMonth, monthEnd, monthOf, monthStart } from '@/core/dates'
+import { addDays, diffDays, fmtMonth, monthEnd, monthOf, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import { byCategory, investmentReturn, investmentSeries, netWorthSeries, portfolio, summary, type Step, type Summary } from '@/engine'
 import { AccountIcon, Button, Card, CategoryIcon, EmptyState, Money, Segmented, usePrivacy } from '@/ui'
@@ -10,7 +10,6 @@ import {
   type CategoryChange, type Flow, type Span, type YearRow,
 } from './logic'
 import { categoryParam, CompareNote, defineTable, Delta, Figure, Figures, NoActivity, Report, type ReportContext } from './parts'
-import { EstimateNote, TrackedNote } from '../accounts/shared'
 import { EXPENSES, INCOME } from './spending'
 
 const stepFor = ({ from, to }: Span): Step => (diffDays(from, to) <= 120 ? 'day' : diffDays(from, to) <= 1100 ? 'week' : 'month')
@@ -172,10 +171,10 @@ export function CashFlow({ ctx }: { ctx: ReportContext }) {
     >
       <Card>
         <Figures legend={<Legend items={[{ ...INCOME, label: 'Money in' }, { ...EXPENSES, label: 'Money out' }]} />}>
-          <Figure label="Started with" value={now.opening} sub={now.tracked ? <TrackedNote value={now.tracked}>, not money in</TrackedNote> : undefined} />
+          <Figure label="Started with" value={now.opening} />
           <Figure label="Money in" value={now.moneyIn} sub={<Delta now={now.moneyIn} before={prev?.moneyIn} />} />
           <Figure label="Money out" value={now.moneyOut} sub={<Delta now={now.moneyOut} before={prev?.moneyOut} good="down" />} />
-          <Figure label="Ended with" value={now.closing} sub={<><Money value={now.closing - now.opening - now.tracked} precision="whole" tone="auto" sign="always" /> overall</>} />
+          <Figure label="Ended with" value={now.closing} sub={<><Money value={now.closing - now.opening} precision="whole" tone="auto" sign="always" /> overall</>} />
         </Figures>
         <BarChart
           label={`Money in and out by ${unit.toLowerCase()}`} height={320} hideValues={hide} onSelect={(r) => navigate(ctx.drill({ from: r.from, to: r.to }))}
@@ -195,11 +194,11 @@ export function NetWorthGrowth({ ctx }: { ctx: ReportContext }) {
     const report = netWorthReport(data, span, accountId)
     const from = report.start.date
     const earlier = compare.status === 'full' ? netWorthReport(data, compare, accountId) : null
-    return { ...report, points: netWorthSeries(scoped, from < span.to ? from : span.to, span.to, stepFor(span)), earlier: earlier && earlier.change.change }
+    return { ...report, points: netWorthSeries(scoped, from < span.to ? from : span.to, span.to, stepFor(span)), earlier: earlier && earlier.end.net - earlier.start.net }
   }, [data, span, accountId, compare])
-  const { change, tracked, estimated } = r.change
+  const change = r.end.net - r.start.net
   const single = !!accountId
-  const line = (key: 'net' | 'assets' | 'liabilities') => r.points.map((p) => ({ date: p.date, value: p[key], estimated: p.estimated }))
+  const line = (key: 'net' | 'assets' | 'liabilities') => r.points.map((p) => ({ date: p.date, value: p[key] }))
   return (
     <Report
       ctx={ctx} id="net-worth" title={single ? `Balance of ${ctx.account!.name}` : 'Net worth growth'} note={<CompareNote compare={compare} what={single ? 'history in this account' : 'history'} />}
@@ -212,7 +211,6 @@ export function NetWorthGrowth({ ctx }: { ctx: ReportContext }) {
             { key: 'assets', label: 'You own', kind: 'money', value: (m) => m.assets, muted: true },
             { key: 'liabilities', label: 'You owe', kind: 'money', value: (m) => m.liabilities, muted: true },
             { key: 'net', label: single ? 'Balance' : 'Net worth', kind: 'money', value: (m) => m.net },
-            ...(tracked ? [{ key: 'tracked', label: 'Newly tracked', kind: 'money' as const, value: (m: (typeof r.months)[number]) => m.tracked || null, muted: true }] : []),
             { key: 'change', label: 'Change', kind: 'money', tone: 'auto', sign: 'always', value: (m) => m.change },
           ],
         }),
@@ -222,17 +220,16 @@ export function NetWorthGrowth({ ctx }: { ctx: ReportContext }) {
             { key: 'account', label: 'Account', value: (a) => a.account.name, cell: (a) => <span className="row"><AccountIcon account={a.account} size="sm" /><span className="truncate">{a.account.name}</span></span> },
             { key: 'start', label: 'Start', kind: 'money', value: (a) => a.start, muted: true },
             { key: 'end', label: 'End', kind: 'money', value: (a) => a.end },
-            ...(tracked ? [{ key: 'tracked', label: 'Newly tracked', kind: 'money' as const, value: (a: (typeof r.accounts)[number]) => a.tracked || null, muted: true }] : []),
             { key: 'change', label: 'Change', kind: 'money', tone: 'auto', sign: 'always', value: (a) => a.change },
           ],
-          total: ['Total', r.start.net, r.end.net, ...(tracked ? [tracked] : []), change],
+          total: ['Total', r.start.net, r.end.net, change],
         })]),
       ]}
     >
       <Card>
         <Figures legend={!single && <Legend items={[{ key: 'net', label: 'Net worth', color: 'var(--accent)', shape: 'line' }, { key: 'assets', label: 'You own', color: 'var(--info)', shape: 'dashed' }, { key: 'liabilities', label: 'You owe', color: 'var(--expense)', shape: 'dashed' }]} />}>
           <Figure label={single ? 'Balance' : 'Net worth'} value={r.end.net} sub="at the end of the period" />
-          <Figure label="Change" value={change} tone="auto" sub={tracked ? <TrackedNote value={tracked}>, not counted as a change</TrackedNote> : r.start.net > 0 ? `${estimated ? 'Estimated, ' : ''}${change > 0 ? '+' : ''}${pct(change / r.start.net, 1)} since the start` : undefined} />
+          <Figure label="Change" value={change} tone="auto" sub={r.start.net > 0 ? `${change > 0 ? '+' : ''}${pct(change / r.start.net, 1)} since the start` : undefined} />
           {r.earlier !== null && <Figure label="Change in the earlier period" value={r.earlier} sub={<Delta now={change} before={r.earlier} text="difference" />} />}
         </Figures>
         <LineChart
@@ -245,7 +242,6 @@ export function NetWorthGrowth({ ctx }: { ctx: ReportContext }) {
             ]),
           ]}
         />
-        {r.points.some((p) => p.estimated) && <EstimateNote />}
       </Card>
     </Report>
   )
@@ -269,7 +265,7 @@ export function Investments({ ctx }: { ctx: ReportContext }) {
   const any = data.accounts.some((a) => a.kind === 'investment')
   return (
     <Report
-      ctx={ctx} id="investments" title="Investments" note={<><CompareNote compare={compare} what="investment history" /> {result.label}. Prices are the ones you entered or imported.</>}
+      ctx={ctx} id="investments" title="Investments" note={<><CompareNote compare={compare} what="investment history" /> {result.label}. Prices are the ones you entered.</>}
       empty={any && (at.total || r.series.some((p) => p.value)) ? undefined : (
         <EmptyState title={any ? 'Nothing invested in this period' : 'No investment accounts yet'} action={<Button onClick={() => navigate(href('investments'))}>Open investments</Button>}>
           {any ? 'Choose a later date range or another account.' : 'Add an investment account to follow its value and return.'}
@@ -295,34 +291,30 @@ export function Investments({ ctx }: { ctx: ReportContext }) {
           id: 'months', title: 'By month', rows: [...r.months].reverse(), rowKey: (m) => m.key, link: (m) => ctx.drill({ from: m.from, to: m.to, type: 'transfer' }),
           columns: [
             { key: 'month', label: 'Month', value: (m) => m.title },
-            { key: 'added', label: result.tracked ? 'Added, withdrawn or newly tracked' : 'Added or withdrawn', kind: 'money', value: (m) => m.added, muted: true },
+            { key: 'added', label: 'Added or withdrawn', kind: 'money', value: (m) => m.added, muted: true },
             { key: 'gain', label: 'Gain or loss', kind: 'money', tone: 'auto', sign: 'always', value: (m) => m.gain },
             { key: 'value', label: 'Value at end', kind: 'money', value: (m) => m.value },
           ],
-          total: ['Total', added, result.gain, at.total],
+          total: ['Total', added, r.months.reduce((s, m) => s + m.gain, 0), at.total],
         }),
       ]}
     >
       <Card>
-        <Figures legend={<Legend items={[{ key: 'value', label: 'Value', color: 'var(--accent)', shape: 'line' }, { key: 'contributed', label: result.tracked ? 'Put in or newly tracked' : 'Net contributions', color: 'var(--text-3)', shape: 'dashed' }]} />}>
+        <Figures legend={<Legend items={[{ key: 'value', label: 'Value', color: 'var(--accent)', shape: 'line' }, { key: 'contributed', label: 'Net contributions', color: 'var(--text-3)', shape: 'dashed' }]} />}>
           <Figure label="Value" value={at.total} sub="at the end of the period" />
+          <Figure label="Gain in this period" value={result.gain} tone="auto" sub={<Delta now={result.gain} before={r.earlier?.gain} />} />
           <Figure
-            label="Gain in this period" value={result.gain ?? 'Not known'} tone="auto"
-            sub={result.gain === null ? (result.knownFrom ? `Prices are only known from ${fmtDate(result.knownFrom)}` : 'Prices at the start are not known') : result.tracked ? <TrackedNote value={result.tracked}>, not a gain</TrackedNote> : <Delta now={result.gain} before={r.earlier?.gain} />}
-          />
-          <Figure
-            label="Return" value={result.ratio === null ? (result.unknown ? 'Not known' : 'Not available') : pct(result.ratio, 1)}
-            sub={result.unknown === 'tracked' ? 'Some of it was first tracked during this period' : result.annualised !== null ? `${pct(result.annualised, 1)} a year` : <Delta unit="points" now={result.ratio} before={r.earlier?.ratio} />}
+            label="Return" value={result.ratio === null ? 'Not available' : pct(result.ratio, 1)}
+            sub={result.annualised !== null ? `${pct(result.annualised, 1)} a year` : <Delta unit="points" now={result.ratio} before={r.earlier?.ratio} />}
           />
         </Figures>
         <LineChart
           label="Investment value and contributions" height={320} hideValues={hide}
           series={[
-            { key: 'value', name: 'Value', color: 'var(--accent)', area: true, endDot: true, points: r.series.map((p) => ({ date: p.date, value: p.value, estimated: p.estimated })) },
-            { key: 'contributed', name: result.tracked ? 'Put in or newly tracked' : 'Net contributions', color: 'var(--text-3)', dashed: true, points: r.series.map((p) => ({ date: p.date, value: p.contributed })) },
+            { key: 'value', name: 'Value', color: 'var(--accent)', area: true, endDot: true, points: r.series.map((p) => ({ date: p.date, value: p.value })) },
+            { key: 'contributed', name: 'Net contributions', color: 'var(--text-3)', dashed: true, points: r.series.map((p) => ({ date: p.date, value: p.contributed })) },
           ]}
         />
-        {r.series.some((p) => p.estimated) && <EstimateNote />}
       </Card>
     </Report>
   )

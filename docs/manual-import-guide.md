@@ -80,10 +80,6 @@ Ledgerly address to be reachable, because the reading tools are loaded then. Aft
 
 - Import activity (buys, sells, dividends, contributions) and holdings as two files if your broker offers both.
 - A holdings file must say which day it is for. If it does not, you are asked.
-- A holdings file does not say when you bought. Without activity, the shares count from the day of the file, as **newly tracked** and not as a gain.
-- Import older activity, or type a purchase under **Add activity**, and it takes the place of as many of those shares. The total stays the same.
-- A dotted line in a chart means that prices from then are not known, so the nearest known price is used. Add a price to replace it. Gain and
-  return show **Not known** where they would rest on such a price.
 - If the cost of shares or your vested share is not in the file, Ledgerly shows it as unknown. You can enter it yourself.
 - If an activity file has a cash balance column, a new account gets its starting cash from it.
 - **Share counts that do not agree** means that the file and the recorded activity differ. **Keep the activity** changes nothing.

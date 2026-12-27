@@ -9,13 +9,12 @@ import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, Transaction } f
 import { unattendedOpenings } from '@/data/opening'
 import {
   balances, budgetOverview, byCategory, byMonth, compareTx, goalStatus, insights, investmentSeries, monthToDate,
-  netWorthSeries, portfolio, postOccurrence, summary, trackedFrom, worthChange, type BudgetStatus, type Forecast, type Insight, type Summary,
+  netWorthSeries, portfolio, postOccurrence, summary, type BudgetStatus, type Forecast, type Insight, type Summary,
 } from '@/engine'
 import {
   AccountIcon, Button, Card, CategoryIcon, EmptyState, Icon, IconButton, MerchantAvatar, Money, ProgressBar, Segmented,
   toast, toastUndo, usePrivacy,
 } from '@/ui'
-import { EstimateNote, TrackedNote } from '../accounts/shared'
 import { billsDue, billsOfMonth, totalOf, type BillRow } from './bills'
 import { monthFilter, monthName, monthReview } from './review'
 
@@ -62,7 +61,7 @@ export function NetWorthWidget({ view }: Props) {
   const hidden = usePrivacy()
   const [range, setRange] = useState<Range>('1Y')
   const first = useMemo(
-    () => [trackedFrom(data), ...data.accounts.map((a) => a.openingDate), ...data.transactions.map((t) => t.date)].filter((d) => d !== undefined).reduce<ISODate | null>((m, d) => (!m || d < m ? d : m), null),
+    () => [...data.accounts.map((a) => a.openingDate), ...data.transactions.map((t) => t.date)].reduce<ISODate | null>((m, d) => (!m || d < m ? d : m), null),
     [data],
   )
   const n = MONTHS[range]
@@ -72,10 +71,10 @@ export function NetWorthWidget({ view }: Props) {
     () => (first && from <= asOf ? netWorthSeries(data, from, asOf, from >= addMonths(asOf, -3) ? 'day' : 'week') : []),
     [data, first, from, asOf],
   )
-  const points = useMemo(() => [{ key: 'net', name: 'Net worth', area: true, endDot: true, points: series.map((p) => ({ date: p.date, value: p.net, estimated: p.estimated })) }], [series])
+  const points = useMemo(() => [{ key: 'net', name: 'Net worth', area: true, endDot: true, points: series.map((p) => ({ date: p.date, value: p.net })) }], [series])
   const now = series.at(-1)?.net ?? 0
   const start = series[0]?.net ?? 0
-  const { change, tracked, estimated } = useMemo(() => (series.length ? worthChange(data, series[0].date, asOf) : { change: 0, tracked: 0, estimated: false }), [data, series, asOf])
+  const change = now - start
   const period = from !== wanted ? `since ${fmtDate(from)}` : range === 'YTD' ? (current ? 'this year' : `from January 1 to ${fmtDay(asOf)}`)
     : current ? `past ${SPAN[range]}` : `in the ${SPAN[range]} to ${fmtDay(asOf)}`
   return (
@@ -89,20 +88,18 @@ export function NetWorthWidget({ view }: Props) {
               <>
                 <span className={change > 0 ? 'text-positive' : 'text-negative'}>
                   {change > 0 ? <ArrowUpRight size={15} aria-label="Up" /> : <ArrowDownRight size={15} aria-label="Down" />}
-                  <Money value={change} sign="never" precision="whole" />{start > 0 && !tracked && ` (${pct(Math.abs(change / start), 1)})`}
+                  <Money value={change} sign="never" precision="whole" />{start > 0 && ` (${pct(Math.abs(change / start), 1)})`}
                 </span>
-                <span className="text-3">{estimated && 'estimated, '}{period}</span>
+                <span className="text-3">{period}</span>
               </>
             )}
           </p>
-          <TrackedNote value={tracked}>, not counted as a change</TrackedNote>
         </div>
         <Segmented size="sm" label="Net worth range" value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r, label: r, ariaLabel: r === 'All' ? 'All time' : r === 'YTD' ? 'Year to date' : `Past ${SPAN[r]}` }))} />
       </div>
       <div className="dash-fill"><div>
         {/* The chart only measures itself on mount, so remount it when data first appears. */}
         <LineChart key={series.length ? 'data' : 'empty'} label="Net worth" height="fill" series={points} hideValues={hidden} emptyText={`No balances recorded by ${fmtDate(asOf)}`} /></div></div>
-      {series.some((p) => p.estimated) && <EstimateNote />}
     </Card>
   )
 }
@@ -503,8 +500,7 @@ export function InvestmentsWidget({ view }: Props) {
   const { data, asOf, current } = view
   const hidden = usePrivacy()
   const folio = useMemo(() => portfolio(data, asOf), [data, asOf])
-  const trend = useMemo(() => investmentSeries(data, addMonths(asOf, -6), asOf, 'week'), [data, asOf])
-  const guessed = trend.map((p) => !!p.estimated)
+  const trend = useMemo(() => investmentSeries(data, addMonths(asOf, -6), asOf, 'week').map((p) => p.value), [data, asOf])
   const top = useMemo(() => folio.positions.filter((p) => p.value > 0).sort((a, b) => b.value - a.value).slice(0, 4), [folio])
   if (!folio.total && !top.length)
     return (
@@ -521,9 +517,8 @@ export function InvestmentsWidget({ view }: Props) {
             {folio.basis === 'unknown' ? 'Gain unknown, no costs entered' : <><Money value={folio.unrealised} tone="auto" sign="always" precision="whole" />{folio.costBasis > 0 && ` (${pct(folio.unrealised / folio.costBasis, 1)})`} unrealised{folio.basis === 'partial' && ', where the cost is known'}</>}
           </span>
         </div>
-        <Sparkline values={trend.map((p) => p.value)} estimated={guessed} label="Portfolio value over 6 months" height={48} hideValues={hidden} />
+        <Sparkline values={trend} label="Portfolio value over 6 months" height={48} hideValues={hidden} />
       </div>
-      {guessed.includes(true) && <EstimateNote />}
       <ul className="dash-list">
         {top.map((p) => (
           <li key={p.holding.id}>

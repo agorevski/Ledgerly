@@ -75,8 +75,6 @@ export interface SyncPayload {
   holdings?: Plaid.Holding[]
   securities: Plaid.Security[]
   investmentTransactions: Plaid.InvestmentTransaction[]
-  /** Set when holdings and every investment transaction since this day were read, with nothing left out. */
-  investmentsFrom?: string
   notices: Notice[]
   checkpoint: string
 }
@@ -84,12 +82,7 @@ export type Notice =
   | 'transactions-not-ready' | 'transactions-history-pending' | 'transactions-unavailable'
   | 'investments-not-ready' | 'investments-history-pending' | 'investments-unavailable'
 
-interface Checkpoint {
-  v: 1
-  cursor?: string
-  /** `full` lists the accounts whose whole history was read after Plaid had time to collect it. */
-  investments?: { first: string; through: string; full?: string[] }
-}
+interface Checkpoint { v: 1; cursor?: string; investments?: { first: string; through: string } }
 
 const isoDay = /^\d{4}-\d\d-\d\d$/
 export const readCheckpoint = (value: string | undefined): Checkpoint => {
@@ -98,9 +91,8 @@ export const readCheckpoint = (value: string | undefined): Checkpoint => {
     const c = JSON.parse(value) as Checkpoint
     const i = c.investments
     const ok = c.v === 1 && (c.cursor === undefined || (typeof c.cursor === 'string' && c.cursor.length <= 512)) &&
-      (i === undefined || (isoDay.test(i.first) && isoDay.test(i.through) &&
-        (i.full === undefined || (Array.isArray(i.full) && i.full.length <= 1000 && i.full.every((id) => typeof id === 'string' && id.length <= 200)))))
-    if (ok) return { v: 1, cursor: c.cursor, investments: i && { first: i.first, through: i.through, ...(i.full && { full: i.full }) } }
+      (i === undefined || (isoDay.test(i.first) && isoDay.test(i.through)))
+    if (ok) return { v: 1, cursor: c.cursor, investments: i && { first: i.first, through: i.through } }
   } catch {
     // Falls through.
   }
@@ -267,18 +259,13 @@ export const readEverything = async (request: SyncRequest): Promise<SyncPayload 
       const oldest = day(now - HISTORY_DAYS * DAY)
       const seen = before.investments
       // For newer Plaid teams the full history arrives minutes or days after linking with no signal except a webhook, which a
-      // local app cannot receive. So the first week asks for everything each time, and so does the first run after it.
-      // Later runs overlap to catch late postings. An account that was added since needs its own history once.
-      const settled = !!seen && now - Date.parse(seen.first) > 7 * DAY
-      const held = accounts.filter((a) => a.type === 'investment' || a.type === 'brokerage').map((a) => a.account_id)
-      const full = !settled || !seen.full || held.some((id) => !seen.full!.includes(id))
-      const from = full ? oldest : [oldest, day(Date.parse(seen.through) - 60 * DAY)].sort()[1]
+      // local app cannot receive. So the first week asks for everything each time. Later runs overlap to catch late postings.
+      const settled = seen && now - Date.parse(seen.first) > 7 * DAY
+      const from = settled ? [oldest, day(Date.parse(seen.through) - 60 * DAY)].sort()[1] : oldest
       const read = await readInvestmentTransactions(context, from, to)
       out.investmentTransactions = read.transactions
       for (const s of read.securities) securities.set(s.security_id, s)
-      after.investments = { first: seen?.first ?? day(now), through: day(now), ...(settled && (!full ? { full: seen.full } : out.holdings && { full: held })) }
-      // During the first week only what has arrived so far is certain, and it arrives newest first.
-      if (full && out.holdings) out.investmentsFrom = settled ? oldest : read.transactions.map((t) => t.date).sort()[0]
+      after.investments = { first: seen?.first ?? day(now), through: day(now) }
       if (!settled) notices.push('investments-history-pending')
     })
     out.securities = [...securities.values()]

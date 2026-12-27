@@ -9,7 +9,6 @@ import { combineInvestments, combineTransactions, investmentsOf, pairInvestments
 import { movesMoney } from './plan'
 import { pairSides, type Pair } from './transfers'
 import type { AppliedTransaction } from './types'
-import { isPosition, mergedCounts, settlePositions, statedCounts } from './positions'
 import { Work } from './work'
 
 /** Merge entries in the audit log share this prefix, so rollback finds them without reading the whole log. */
@@ -158,11 +157,6 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   for (const h of intoEntries) if (!h.trade && !gone.has(h.id) && work.get('activities', h.id) === origin.get(h.id)) place(h)
   for (const x of work.all('activities')) if (x.lots?.some((l) => gone.has(l.activityId))) work.put('activities', { ...x, lots: x.lots.map((l) => ({ ...l, activityId: gone.get(l.activityId) ?? l.activityId })) })
   for (const t of work.all('trades')) if (holdingIds.has(t.holdingId)) work.put('trades', { ...t, holdingId: holdingIds.get(t.holdingId)! })
-
-  /* Both may have stated how many shares there are. That is one count, so only one series of stated shares stays */
-  const states = new Set(data.activities.flatMap((x) => (isPosition(x.id) && x.holdingId ? [x.holdingId] : [])))
-  const series = new Map([...holdingIds].filter((pair) => pair.some((id) => states.has(id))).map(([a, b]) => [b, mergedCounts(data, statedCounts(records), { from: a, into: b })] as const))
-  if (series.size) settlePositions(work, [], { createId, now, anchors: series })
 
   for (const r of data.recurring) if (r.accountId === from || r.toAccountId === from) work.put('recurring', swap(r))
   // Rules limited to the account that goes away follow it. A limit to no account at all would apply everywhere.

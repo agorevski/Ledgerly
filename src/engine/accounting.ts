@@ -12,13 +12,6 @@ import type { Activity, ActivityKind, Cents, Decimal, Holding, ISODate, LedgerDa
  * changes the shares or their cost. Activities use exact decimals, and first in, first out unless lots are chosen.
  */
 
-/**
- * Shares known only because a source stated how many there are. No activity explains them, so the day they are dated is
- * the first day they are known to be there, and not the day they were bought.
- */
-export const POSITION = 'position-'
-export const isPosition = (id: string) => id.startsWith(POSITION)
-
 /** Rounds halves up, as Math.round does. */
 export const Dec = DecimalJs.clone({ precision: 40, rounding: DecimalJs.ROUND_HALF_CEIL, toExpNeg: -40, toExpPos: 40 })
 export type Dec = DecimalJs
@@ -561,14 +554,11 @@ export interface Valued {
   price?: Dec
   /** Undefined while the price comes from an activity. */
   priceDate?: ISODate
-  /** No price was known yet on that day. This is the first one that follows, adjusted for splits. */
-  estimated?: true
 }
 const valued = new WeakMap<HoldingState, Valued[]>()
 /**
  * What a holding was worth after each change of shares or price. The latest saved price counts, or else the last price
  * in an activity. A price from before a split is divided by it, so the value does not jump until a new price is saved.
- * Before the first known price, that price stands in for the missing ones. Such steps are marked and never saved.
  */
 export const valueSteps = (s: HoldingState): Valued[] => {
   const known = valued.get(s)
@@ -578,25 +568,11 @@ export const valueSteps = (s: HoldingState): Valued[] => {
   let price: Dec | undefined
   let priceDate: ISODate | undefined
   let now: Change | undefined
-  /** Steps still without a price, and how many of the shares of a later day one share has become since. */
-  let waiting: { step: Valued; now: Change; ratio: Dec }[] = []
-  const worth = (c: Change, p: Dec) => (c.float !== undefined ? Math.round(c.float * p.toNumber()) : toCents(c.held.times(p)))
   const push = (date: ISODate) => {
-    const step: Valued = { date, value: !now || !price ? 0 : worth(now, price), ...(price ? { price } : {}), ...(priceDate ? { priceDate } : {}) }
-    if (out.at(-1)?.date === date) {
-      const old = out[out.length - 1]
-      waiting = waiting.filter((w) => w.step !== old)
-      out[out.length - 1] = step
-    } else out.push(step)
-    if (!price) {
-      if (now && !now.held.isZero()) waiting.push({ step, now, ratio: new Dec(1) })
-      return
-    }
-    for (const w of waiting) {
-      const p = price.times(w.ratio)
-      Object.assign(w.step, { price: p, value: worth(w.now, p), estimated: true })
-    }
-    waiting = []
+    const value = !now || !price ? 0 : now.float !== undefined ? Math.round(now.float * price.toNumber()) : toCents(now.held.times(price))
+    const step = { date, value, ...(price ? { price } : {}), ...(priceDate ? { priceDate } : {}) }
+    if (out.at(-1)?.date === date) out[out.length - 1] = step
+    else out.push(step)
   }
   let q = 0
   const quote = () => {
@@ -608,10 +584,7 @@ export const valueSteps = (s: HoldingState): Valued[] => {
   for (const c of s.changes) {
     while (q < quotes.length && quotes[q].date < c.date) quote()
     now = c
-    if (c.ratio) {
-      price = price?.div(c.ratio)
-      for (const w of waiting) w.ratio = w.ratio.times(c.ratio)
-    }
+    if (c.ratio) price = price?.div(c.ratio)
     if (c.price && !priceDate) price = c.price
     push(c.date)
   }

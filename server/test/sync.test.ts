@@ -141,46 +141,18 @@ test('investments: pages by offset, starts again when the total moves, and keeps
   expect(batch.holdings[0]).toMatchObject({ quantity: '0.123456789012345678901', price: '10.1', value: 125, costBasis: undefined })
 })
 
-const holdingsOf = (...ids: string[]) => ({ body: { accounts: [], holdings: ids.map((id) => ({ account_id: id, security_id: 's1', quantity: 1, institution_price: 10, institution_value: 10, cost_basis: null, iso_currency_code: 'USD', unofficial_currency_code: null })), securities: [security], item: {}, request_id: 'r' } })
-
-test('investments: full history is asked for during the first week and once after it, then an overlapping window', async () => {
+test('investments: full history is asked for during the first week, then an overlapping window', async () => {
   await h.close()
-  const day = (n: number) => Date.parse('2026-12-01T12:00:00Z') + n * 86_400_000
-  const clock = { now: day(0) }
+  const clock = { now: Date.parse('2026-12-01T12:00:00Z') }
   h = await start(clock)
   h.plaid.state.products = ['investments']
-  h.plaid.state.accounts = [accounts.k401]
-  h.plaid.on('/investments/holdings/get', () => holdingsOf('acc-401k'))
-  // Older history arrives between the runs.
-  let history = [investment('a', { date: '2026-10-05' })]
-  h.plaid.on('/investments/transactions/get', (b) => investments(history)(b as never))
   let c = await h.ready('investments')
-  const from: unknown[] = []
-  for (const n of [0, 5, 10, 20, 21]) {
-    clock.now = day(n)
-    if (n === 5) history = [...history, investment('b', { date: '2025-01-09' })]
-    if (n === 21) h.plaid.state.accounts = [accounts.k401, { ...accounts.k401, account_id: 'acc-new' }]
-    const batch = await sync(c)
-    from.push(batch.activityFrom?.map((a) => [a.account, a.date]))
-    c = next(c, batch)
+  for (const days of [0, 5, 10]) {
+    clock.now = Date.parse('2026-12-01T12:00:00Z') + days * 86_400_000
+    c = next(c, await sync(c))
   }
-  expect(h.plaid.to('/investments/transactions/get').filter((b) => !(b.options as { offset: number }).offset).map((b) => b.start_date)).toEqual(['2024-12-01', '2024-12-06', '2024-12-11', '2026-10-12', '2024-12-22'])
-  // Complete back to the oldest entry that has arrived, then for two years. A later run that reads only a part says nothing.
-  expect(from).toEqual([[['acc-401k', '2026-10-05']], [['acc-401k', '2025-01-09']], [['acc-401k', '2024-12-11']], undefined, [['acc-401k', '2024-12-22'], ['acc-new', '2024-12-22']]])
-})
-
-test('investments: a position from an earlier version reads everything once more, and an incomplete read claims nothing', async () => {
-  h.plaid.state.products = ['investments']
-  h.plaid.state.accounts = [accounts.k401]
-  const c = { ...(await h.ready('investments')), checkpoint: '{"v":1,"investments":{"first":"2026-01-01","through":"2026-12-26"}}' }
-  h.plaid.on('/investments/holdings/get', () => plaidError('PRODUCT_NOT_READY'))
-  h.plaid.on('/investments/transactions/get', (b) => investments([investment('a')])(b as never))
-  const late = await sync(c)
-  expect(late.activityFrom).toBeUndefined()
-  h.plaid.on('/investments/holdings/get', () => holdingsOf('acc-401k'))
-  const batch = await sync(next(c, late))
-  expect(batch.activityFrom).toEqual([{ account: 'acc-401k', date: h.plaid.to('/investments/transactions/get')[1].start_date }])
-  await expect(sync({ ...c, checkpoint: '{"v":1,"investments":{"first":"2026-01-01","through":"2026-12-26","full":"x"}}' })).rejects.toThrow('sync position')
+  const from = h.plaid.to('/investments/transactions/get').map((b) => b.start_date)
+  expect(from).toEqual(['2024-12-01', '2024-12-06', '2026-10-07'])
 })
 
 test('one late product does not hold back the other, and its position does not move', async () => {

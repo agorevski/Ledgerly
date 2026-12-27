@@ -97,21 +97,6 @@ Plaid cannot send webhooks to a local app, so Ledgerly polls.
 statement lists shares but no history, the pipeline creates an opening position whose cost is unknown unless it is stated. Such positions stand
 in for activity that is missing. When real activity arrives, changes or is undone, they are worked out again so that every stated count holds.
 
-**When shares were there.** A list of holdings alone only says that shares exist on that day, so that day is when tracking begins, not when they
-were bought. A source that has read all activity since a day says so in `SourceBatch.activityFrom`. Shares that this activity does not explain
-were then held before that day, and are placed just before it. Older history moves the day back. Neither changes a share count, the cash or
-today's total: where the read is complete, the starting cash is worked back from the balance the source states. Shares, starting balances and
-costs that the user changed are left alone.
-
-**Ledgers from before this was known** are corrected from the stored records when the app opens (`repairHistory`), and further by the next
-update. Each correction is an entry in the import history and can be undone there.
-
-**Prices that are not known.** Before the first known price of a holding, `valueSteps` uses that price, adjusted for splits. Those values are
-marked `estimated` up to the chart, where the line is dotted. They are never saved. A gain or return that would rest on one is not given.
-
-**Newly tracked is not growth.** `worthChange` keeps apart what came into view during a period: the balance an account had when it was added,
-shares already owned or only stated, and shares moved in from elsewhere. Dashboard, net worth, accounts and reports show it as "newly tracked".
-
 ## How it is tested
 
 | What | Command |

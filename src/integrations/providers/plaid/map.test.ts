@@ -104,13 +104,3 @@ test('the direction of shares survives where the kind does not say it', () => {
   for (const [type, subtype, quantity] of [['transfer', 'spin off', -4], ['cash', 'deposit', -4], ['cash', 'withdrawal', 4], ['buy', 'buy', -4], ['buy', 'contribution', -4], ['sell', 'distribution', 4]] as const) expect(at(type, subtype, quantity).confidence, subtype).toBeLessThan(1)
   expect(at('transfer', 'merger', 0).confidence).toBeLessThan(1)
 })
-
-test('activity is called complete only for accounts of which everything could be read', () => {
-  const inv = (id: string) => ({ ...account('investment', 'brokerage', {}), account_id: id })
-  const row = (more: object = {}) => ({ investment_transaction_id: 'i', account_id: 'a', security_id: 's', date: '2026-12-03', name: 'N', quantity: 2, amount: 50, price: 25, fees: 0, type: 'buy', subtype: 'buy', ...more })
-  const from = (p: Payload) => map({ accounts: [inv('a'), inv('b'), { ...account('depository', 'checking', {}), account_id: 'c' }], securities, holdings: [], investmentsFrom: '2024-12-27', ...p }).activityFrom
-  expect(from({})).toEqual([{ account: 'a', date: '2024-12-27' }, { account: 'b', date: '2024-12-27' }])
-  expect(from({ investmentTransactions: [row({ date: 'x' })] })).toEqual([{ account: 'b', date: '2024-12-27' }])
-  expect(from({ holdings: [{ account_id: 'b', security_id: 'unknown', quantity: 1 }] })).toEqual([{ account: 'a', date: '2024-12-27' }])
-  for (const p of [{ investmentTransactions: ['junk'] }, { holdings: undefined }, { investmentsFrom: undefined }, { investmentsFrom: 'soon' }]) expect(from(p)).toBeUndefined()
-})

@@ -407,19 +407,4 @@ describe('one pending entry that posts as several', () => {
     await sync({ transactions: [b] })
     expect(balance('chk')).toBe(100_000 - 4000)
   })
-  test('when the user split or reconciled it, all of them wait, and the total stays right', async () => {
-    const changes = [{ status: 'reconciled' as const }, { splits: [{ id: 'a', categoryId: 'food', amount: 1000 }, { id: 'b', categoryId: 'home', amount: 3000 }] }]
-    for (const change of changes) for (const days of [[[a, b]], [[a], [b]], [[b], [a]]]) {
-      await start({ sourceAccounts: [source()] })
-      await sync({ transactions: [p] })
-      await useLedger.getState().commit('Edit', [write('transactions', { ...txs()[0], ...change })])
-      for (const [i, rows] of days.entries()) await sync({ transactions: rows, removed: i ? [] : ['p'] })
-      expect([txs().map((x) => x.amount), balance('chk')]).toEqual([[4000], 96_000])
-      const waiting = await heldRows()
-      expect(waiting.length).toBeGreaterThan(0)
-      // Asked once.
-      await sync({ transactions: days.flat() })
-      expect(await heldRows()).toHaveLength(waiting.length)
-    }
-  })
 })

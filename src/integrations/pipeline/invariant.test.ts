@@ -269,17 +269,6 @@ test('stated share counts hold whatever part of the real history arrives, and un
     trail.push('all of it')
     ids.push((await put(history(truth), into('inv'))).batchId!)
     holds()
-    // A piece that covers the day of a purchase but leaves it out makes an equal one nearby doubtful. Until someone answers,
-    // stated shares stand in for it.
-    const doubts = await heldRows()
-    if (doubts.length) {
-      trail.push('answer')
-      const [plan] = await planReview(doubts.map((d) => d.id), at)
-      const missing = (i: ImportPlan['items'][number]) => { const a = plan.batch.activities[i.index]; return !now().activities.some((x) => x.date === a.date && x.kind === a.kind && x.quantity === a.quantity && now().holdings.find((h) => h.id === x.holdingId)?.symbol === a.security?.symbol) }
-      const r = await save(plan, { items: Object.fromEntries(plan.items.map((i): [string, Decision] => [i.key, missing(i) ? { do: 'import' } : { do: 'skip' }])) })
-      if (r.batchId) ids.push(r.batchId)
-      holds()
-    }
     expect(now0(), say()).toEqual(Object.fromEntries(symbols.map((s) => [s, heldOn(s, TODAY)])))
     expect(now().activities.filter((a) => isPosition(a.id)), say()).toEqual([])
     expect(now().activities, say()).toHaveLength(truth.length)

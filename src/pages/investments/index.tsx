@@ -8,7 +8,7 @@ import type { ActivityKind, AssetClass, LedgerData } from '@/core/types'
 import { investmentBook, investmentReturn, investmentSeries, portfolio, type Position } from '@/engine'
 import { Badge, Button, Card, CategoryIcon, EmptyState, IconButton, Menu, MerchantAvatar, Money, ProgressBar, Segmented, Stat, Tooltip, usePrivacy } from '@/ui'
 import { baseDate, stepFor } from '../accounts/logic'
-import { Change, EstimateNote, plural, TrackedNote, useData } from '../accounts/shared'
+import { Change, plural, useData } from '../accounts/shared'
 import { ActivityDialog } from './ActivityDialog'
 import { BulkPrices, deleteHolding, HoldingDialog } from './dialogs'
 import { ActivityPage } from './History'
@@ -74,26 +74,22 @@ function Overview({ data }: { data: LedgerData }) {
               <div>
                 <div className="stat-label">Portfolio value</div>
                 <div className="figure figure-xl"><Money value={now.total} /></div>
-                {result.gain === null
-                  ? <span className="text-3">Gain not known, {period}. {result.knownFrom && `Prices are only known from ${fmtDate(result.knownFrom)}.`}</span>
-                  : <Change value={result.gain}>gain, {period}</Change>}
-                <TrackedNote value={result.tracked}>. It was there before, so it is not counted as a gain.</TrackedNote>
+                <Change value={result.gain}>gain, {period}</Change>
               </div>
-              <Legend items={[{ key: 'v', label: 'Value', color: 'var(--accent)', shape: 'line' }, { key: 'c', label: 'Put in or newly tracked', color: 'var(--text-3)', shape: 'dashed' }]} />
+              <Legend items={[{ key: 'v', label: 'Value', color: 'var(--accent)', shape: 'line' }, { key: 'c', label: 'Money put in', color: 'var(--text-3)', shape: 'dashed' }]} />
             </div>
             <LineChart
               label="Portfolio value" height={250} hideValues={privacy} formatValue={money}
               series={[
-                { key: 'value', name: 'Value', points: series.map((p) => ({ date: p.date, value: p.value, estimated: p.estimated })), color: 'var(--accent)', area: true, endDot: true },
-                { key: 'in', name: 'Put in or newly tracked', points: series.map((p) => ({ date: p.date, value: p.contributed })), color: 'var(--text-3)', dashed: true },
+                { key: 'value', name: 'Value', points: series.map((p) => ({ date: p.date, value: p.value })), color: 'var(--accent)', area: true, endDot: true },
+                { key: 'in', name: 'Money put in', points: series.map((p) => ({ date: p.date, value: p.contributed })), color: 'var(--text-3)', dashed: true },
               ]}
             />
-            {series.some((p) => p.estimated) && <EstimateNote />}
             <div className="wl-strip">
               <Stat
                 label={<Tooltip label={`${result.label}, ${period}. Money you add or take out is weighted by how long it was invested, so it does not count as a gain or loss.`}><button type="button" className="inv-info">Return<Info size={14} aria-hidden /></button></Tooltip>}
-                value={result.ratio === null ? (result.unknown ? 'Not known' : 'Not enough data') : <span className={result.ratio > 0 ? 'text-positive' : result.ratio < 0 ? 'text-negative' : ''}>{result.ratio > 0 ? '+' : ''}{pct(result.ratio, 1)}</span>}
-                sub={result.unknown === 'prices' ? (result.knownFrom ? `Prices are only known from ${fmtDate(result.knownFrom)}` : 'Prices at the start are not known') : result.unknown ? 'Some of it was first tracked during this period' : result.annualised !== null ? `${pct(result.annualised, 1)} a year, day-weighted (Modified Dietz)` : 'Day-weighted (Modified Dietz)'}
+                value={result.ratio === null ? 'Not enough data' : <span className={result.ratio > 0 ? 'text-positive' : result.ratio < 0 ? 'text-negative' : ''}>{result.ratio > 0 ? '+' : ''}{pct(result.ratio, 1)}</span>}
+                sub={result.annualised !== null ? `${pct(result.annualised, 1)} a year, day-weighted (Modified Dietz)` : 'Day-weighted (Modified Dietz)'}
               />
               <Stat label="Unrealized gain" value={<Money value={now.unrealised} tone="auto" precision="whole" />} sub={now.basis !== 'known' ? 'Only where the cost is known' : now.costBasis ? `${pct(now.unrealised / now.costBasis, 1)} on cost` : 'Nothing held'} />
               <Stat label="Realized gain" value={<Money value={now.realised} tone="auto" precision="whole" />} sub={now.realisedComplete ? 'From sales so far' : 'Only where the cost is known'} />

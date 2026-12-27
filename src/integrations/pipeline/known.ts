@@ -60,7 +60,7 @@ export class KnownRows {
 }
 
 /** Many single lookups at once. Much faster than one cursor that visits every key. */
-export const recordsBy = async (index: 'targetId' | 'fingerprint' | '[sourceAccountId+externalId]', keys: (string | [string, string])[]): Promise<SourceRecord[]> => {
+export const recordsBy = async (index: 'targetId' | '[sourceAccountId+externalId]', keys: (string | [string, string])[]): Promise<SourceRecord[]> => {
   const table = coldTable('sourceRecords')
   const out: SourceRecord[] = []
   for (let i = 0; i < keys.length; i += 500) for (const rows of await Promise.all(keys.slice(i, i + 500).map((k) => table.where(index).equals(k).toArray()))) for (const r of rows) out.push(r)
@@ -81,9 +81,6 @@ export const loadKnown = async (batch: IncomingBatch, source: ImportSource, data
     for (const s of data.sourceAccounts) keep(await range(s.id, from, to))
   }
   const mine = data.sourceAccounts.filter((s) => s.connectionId === source.connectionId)
-  // All activity since a day is read against every list of holdings since that day.
-  const since = (batch.activityFrom ?? []).map((a) => a.date).sort()[0]
-  if (since) for (const s of mine) keep((await range(s.id, since, '9999')).filter((r) => r.kind === 'holding'))
   // Changed and removed rows can be older than the period.
   const ids = new Set([...batch.removed, ...batch.transactions.flatMap((t) => [t.externalId, t.replaces]), ...batch.activities.map((a) => a.externalId)])
   ids.delete(undefined)
@@ -96,7 +93,7 @@ export const loadKnown = async (batch: IncomingBatch, source: ImportSource, data
   if (targets.length <= 2000) keep(await recordsBy('targetId', targets))
   // Counts stated earlier must keep holding when activity of the same securities arrives, changes or goes away.
   const holdings = new Set(targets.flatMap((id) => data.activities.find((a) => a.id === id)?.holdingId ?? []))
-  const securities = new Map([...batch.activities, ...(since ? batch.holdings : [])].flatMap((a) => (a.security ? [[JSON.stringify([a.security.symbol, a.security.cusip, a.security.isin, a.security.name]), a.security] as const] : [])))
+  const securities = new Map(batch.activities.flatMap((a) => (a.security ? [[JSON.stringify([a.security.symbol, a.security.cusip, a.security.isin, a.security.name]), a.security] as const] : [])))
   for (const s of securities.values()) for (const id of new Set(data.holdings.map((h) => h.accountId))) {
     const h = findHolding(s, id, data.holdings, data.securities)
     if (h) holdings.add(h.id)

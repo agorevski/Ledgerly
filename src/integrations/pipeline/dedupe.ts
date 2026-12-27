@@ -17,8 +17,6 @@ export interface Incoming {
   bucket: string
   text: string
   body: string
-  /** The holding an activity is about, or '' when the ledger does not have it yet. */
-  holdingId?: string
   /** Key used by the importer before this pipeline, without its counter. */
   legacy?: string
   pending: boolean
@@ -253,13 +251,8 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     if (pause()) yield
     if (out.has(row.key)) continue
     const records = c.known.byBody.get(row.body)
-    // Equal words about another holding are another event.
-    const elsewhere = (r: SourceRecord) => {
-      const holding = r.kind === 'activity' ? (r.applied as { row?: { holdingId?: string } } | undefined)?.row?.holdingId : undefined
-      return row.holdingId !== undefined && holding !== undefined && holding !== row.holdingId
-    }
-    const usable = (r: SourceRecord) => c.sources.has(r.sourceAccountId ?? '') && open(r) && !elsewhere(r)
-    const question = JSON.stringify([pass, row.sourceId, row.externalId !== undefined, row.body, row.holdingId, pass === 'unchanged' && records ? row.values : 0])
+    const usable = (r: SourceRecord) => c.sources.has(r.sourceAccountId ?? '') && open(r)
+    const question = JSON.stringify([pass, row.sourceId, row.externalId !== undefined, row.body, pass === 'unchanged' && records ? row.values : 0])
     if (pass !== 'other') {
       const anonymous = next(records, question, (r) => r.sourceAccountId === row.sourceId && usable(r) && (row.externalId === undefined || r.externalId === undefined)
         && (pass === 'own' || same((r.applied as { source?: unknown } | undefined)?.source, row.values)))

@@ -5,9 +5,6 @@
 .wl-colors > button { width: 26px; height: 26px; border-radius: 50%; background: var(--c) }
 .wl-colors > button[aria-checked='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--c) }
 .wl-colors > button:focus-visible { outline-offset: 5px }
-.wl-estimate { display: flex; align-items: baseline; gap: 8px; margin-top: 10px }
-.wl-estimate > .lc-swatch { flex: none; transform: translateY(-3px) }
-.wl-tracked { display: block; margin-top: 2px }
 .wl-hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin-bottom: 14px }
 /* Row of figures along the bottom of a card, as in the simulator. */
 .wl-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 0; margin: 20px calc(-1 * var(--pad-card)) calc(-1 * var(--pad-card)); padding: 18px 0; border-top: 1px solid var(--border); overflow: hidden }

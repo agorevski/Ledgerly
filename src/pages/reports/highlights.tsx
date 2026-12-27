@@ -9,7 +9,6 @@ import { byCategory, byDay, byMerchant, insights, summary, type Insight } from '
 import { Card, CategoryIcon, EmptyState, Icon, IconButton, MerchantAvatar, Money, toastUndo, useMoneyText, usePrivacy } from '@/ui'
 import { annualReview, categoryChanges, elapsedDays, fmtSpan, type CategoryChange } from './logic'
 import { categoryParam, CompareNote, defineTable, Delta, drillTo as drill, NoActivity, RankedBars, Report, type ReportContext } from './parts'
-import { EstimateNote } from '../accounts/shared'
 import { EXPENSES, INCOME } from './spending'
 
 const TONE: Record<Insight['tone'], { tile: string; icon: string }> = {
@@ -85,8 +84,8 @@ export function AnnualReview({ ctx, year }: { ctx: ReportContext; year: number }
   const cats = useMemo(() => new Map(data.categories.map((c) => [c.id, c])), [data.categories])
   const { totals, previous, soFar, span } = r
   const spentChange = previous && previous.totals.expenses ? (totals.expenses - previous.totals.expenses) / previous.totals.expenses : null
-  const { change: worth, tracked, estimated } = r.netWorth.change
-  const paidDown = r.debt.start + r.debt.tracked - r.debt.end
+  const worth = r.netWorth.end.net - r.netWorth.start.net
+  const paidDown = r.debt.start - r.debt.end
   const top = r.categories.filter((c) => c.amount > 0).slice(0, 6)
   const merchants = r.merchants.filter((m) => m.amount > 0).slice(0, 6)
   type Month = (typeof r.months)[number]
@@ -126,7 +125,7 @@ export function AnnualReview({ ctx, year }: { ctx: ReportContext; year: number }
             {soFar ? 'So far this year you' : 'You'} earned <b>{text.money0(totals.income)}</b> and spent <b>{text.money0(totals.expenses)}</b>
             {totals.net >= 0 ? <>, keeping <b>{text.money0(totals.net)}</b>.</> : <>, which is <b>{text.money0(-totals.net)}</b> more than came in.</>}
             {spentChange !== null && Math.abs(spentChange) >= 0.005 && <> Spending was {pct(Math.abs(spentChange))} {spentChange > 0 ? 'higher' : 'lower'} than {soFar ? 'at this point last year' : 'the year before'}.</>}
-            {' '}Your net worth {worth >= 0 ? 'grew' : 'fell'} by {estimated && 'an estimated '}<b>{text.money0(Math.abs(worth))}</b>{tracked !== 0 && <>, not counting <b>{text.money0(tracked)}</b> that was newly tracked</>}.
+            {' '}Your net worth {worth >= 0 ? 'grew' : 'fell'} by <b>{text.money0(Math.abs(worth))}</b>.
           </p>
         </div>
         <dl>
@@ -146,8 +145,7 @@ export function AnnualReview({ ctx, year }: { ctx: ReportContext; year: number }
           />
         </Card>
         <Card title="Net worth" href={href('net-worth')}>
-          <LineChart label={`Net worth in ${year}`} height={250} hideValues={hide} series={[{ key: 'net', name: 'Net worth', color: 'var(--accent)', area: true, endDot: true, points: r.netWorth.points.map((p) => ({ date: p.date, value: p.net, estimated: p.estimated })) }]} />
-          {r.netWorth.points.some((p) => p.estimated) && <EstimateNote />}
+          <LineChart label={`Net worth in ${year}`} height={250} hideValues={hide} series={[{ key: 'net', name: 'Net worth', color: 'var(--accent)', area: true, endDot: true, points: r.netWorth.points.map((p) => ({ date: p.date, value: p.net })) }]} />
         </Card>
         <Card title="Where it went">
           <RankedBars label="Largest categories" rows={top.map((c) => ({ key: categoryParam(c.categoryId), label: c.name, value: c.amount, share: c.share, color: cats.get(c.categoryId ?? '')?.color, icon: <CategoryIcon category={cats.get(c.categoryId ?? '')} />, href: drill({ ...span, category: categoryParam(c.categoryId), type: 'expense' }) }))} />

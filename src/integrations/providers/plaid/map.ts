@@ -19,7 +19,6 @@ export interface Payload {
   holdings?: unknown
   securities?: unknown
   investmentTransactions?: unknown
-  investmentsFrom?: unknown
   notices?: unknown
   checkpoint?: unknown
 }
@@ -312,7 +311,6 @@ export const mapPayload = (data: Payload, institution: string | undefined, now: 
 
   const securities = new Map<string, SourceSecurity>()
   for (const s of rows(data.securities).filter(isRow)) if (text(s.security_id)) securities.set(s.security_id as string, mapSecurity(s))
-  const readBefore = batch.errors.length
   collect(data.investmentTransactions, batch.activities, (t) => mapActivity(t, securities))
 
   const heldOn = dayOf(updated?.investments) ?? today
@@ -333,12 +331,6 @@ export const mapPayload = (data: Payload, institution: string | undefined, now: 
       batch.errors.push({ message: e instanceof BadRow ? e.message : 'This holding could not be read.', original: items })
     }
   }
-  // A record that could not be read leaves a gap in its account, or in any of them when it does not say which.
-  const from = date(data.investmentsFrom)
-  const gaps = batch.errors.slice(readBefore).flatMap(({ original }) => (Array.isArray(original) ? original : [original])).map((row) => (isRow(row) ? text(row.account_id) : undefined))
-  if (from && Array.isArray(data.holdings) && !gaps.includes(undefined))
-    batch.activityFrom = batch.accounts.filter((a) => a.kind === 'investment' && !gaps.includes(a.externalId)).map((a) => ({ account: a.externalId, date: from }))
-
   for (const [account, items] of held) {
     const reported = items.filter((h) => decimal(h.vested_value))
     if (!reported.length) continue

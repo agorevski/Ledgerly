@@ -52,9 +52,7 @@ test('cash flow ties to account balances and ignores moves between cash accounts
   })
   const jan = { from: '2026-01-01', to: '2026-01-31' }
   const flows = (id?: string) => cashFlowReport(data, jan, [], id).flows.map((f) => [f.label, f.direction, f.amount])
-  // What was in the account when it was added did not come in.
-  expect(cashFlowReport(data, jan, buckets(jan, 0).list)).toMatchObject({ opening: 0, tracked: 5000, moneyIn: 200, moneyOut: 700, closing: 4500 })
-  expect(flows()).toEqual([['Refunds', 'in', 200], ['Credit card payments', 'out', 700]])
+  expect(flows()).toEqual([['Opening balances', 'in', 5000], ['Refunds', 'in', 200], ['Credit card payments', 'out', 700]])
   expect(flows('sav')).toEqual([['From other cash accounts', 'in', 1000]])
 })
 
@@ -71,8 +69,8 @@ test('net worth report starts from opening balances and its months add up to the
   const r = netWorthReport(sample, { from: '2020-01-01', to: today })
   expect(r.start.date).toBe(sample.accounts[0].openingDate)
   expect(r.end.net).toBe(netWorth(sample, today).net)
-  expect(r.months.reduce((s, m) => s + m.change + m.tracked, 0)).toBe(r.end.net - r.start.net)
-  expect(r.accounts.reduce((s, a) => s + a.change + a.tracked, 0)).toBe(r.end.net - r.start.net)
+  expect(r.months.reduce((s, m) => s + m.change, 0)).toBe(r.end.net - r.start.net)
+  expect(r.accounts.reduce((s, a) => s + a.change, 0)).toBe(r.end.net - r.start.net)
 })
 
 test('investments measure the first month from the day before the range, wherever it starts', () => {
@@ -87,7 +85,7 @@ test('investments measure the first month from the day before the range, whereve
     ['2026-03-15', 3000, 40, 153740], ['2026-04-01', 0, 0, 153740],
   ])
   for (const span of [{ from: '2026-10-15', to: today }, { from: '2026-12-10', to: '2026-12-20' }, { from: '2026-10-01', to: '2026-11-30' }, { from: '2020-01-05', to: today }]) {
-    expect(investmentMonths(sample, span).reduce((s, m) => s + m.gain!, 0)).toBe(investmentReturn(sample, span.from, span.to).gain)
+    expect(investmentMonths(sample, span).reduce((s, m) => s + m.gain, 0)).toBe(investmentReturn(sample, span.from, span.to).gain)
   }
 })
 

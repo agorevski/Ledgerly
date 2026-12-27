@@ -2,9 +2,9 @@ import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { diffDays, fmtDate } from '../core/dates'
 import type { ISODate } from '../core/types'
 import { Empty, PALETTE, Tooltip, axisLabels, clamp, cx, formatters, useDismiss, useSize, useSvgId, type Formatter, type FrameProps, type ValueProps } from './common'
-import { linePath, lineRuns, niceScale, placeLabels, textWidth, timeTicks, type Pt } from './scale'
+import { linePath, niceScale, placeLabels, textWidth, timeTicks, type Pt } from './scale'
 
-export interface LinePoint { date: ISODate; value: number; /** Not known, only worked out. The line is dotted there and the tooltip says so. */ estimated?: boolean }
+export interface LinePoint { date: ISODate; value: number }
 export interface LineSeries<K extends string = string> {
   key: K
   name: string
@@ -41,8 +41,7 @@ export function LineChart<K extends string = string>({
   const { lines, dates } = useMemo(() => {
     const lines = series.map((s, i) => {
       const byDate = new Map(s.points.filter((p) => Number.isFinite(p.value)).map((p) => [p.date, p.value]))
-      const guessed = new Set(s.points.flatMap((p) => (p.estimated && byDate.has(p.date) ? [p.date] : [])))
-      return { ...s, color: s.color ?? PALETTE[i % PALETTE.length], byDate, guessed, points: [...byDate].map(([date, value]) => ({ date, value })).sort((a, b) => (a.date < b.date ? -1 : 1)) }
+      return { ...s, color: s.color ?? PALETTE[i % PALETTE.length], byDate, points: [...byDate].map(([date, value]) => ({ date, value })).sort((a, b) => (a.date < b.date ? -1 : 1)) }
     }).filter((s) => s.points.length)
     return { lines, dates: [...new Set(lines.flatMap((s) => s.points.map((p) => p.date)))].sort() }
   }, [series])
@@ -73,7 +72,7 @@ export function LineChart<K extends string = string>({
 
   const geo = lines.map((s) => {
     const pts: Pt[] = s.points.map((p) => [X(p.date), Y(p.value)])
-    return { s, pts, d: linePath(pts, smooth), runs: lineRuns(pts, s.points.map((p) => s.guessed.has(p.date)), smooth), last: pts[pts.length - 1] }
+    return { s, pts, d: linePath(pts, smooth), last: pts[pts.length - 1] }
   })
 
   let refLabel: { x: number; y: number; anchor: 'start' | 'end' } | null = null
@@ -97,14 +96,13 @@ export function LineChart<K extends string = string>({
   const rowsAt = (n: number, f: Formatter) =>
     lines.flatMap((s) => {
       const v = valueAt(s, dates[n])
-      return v === undefined ? [] : [{ s, v, text: f(v), name: s.guessed.has(dates[n]) ? `${s.name}, estimated` : s.name }]
+      return v === undefined ? [] : [{ s, v, text: f(v) }]
     })
-  const speak = (n: number) => `${formatDate(dates[n])}: ${rowsAt(n, say).map((r) => (lines.length > 1 ? `${r.name} ${r.text}` : r.name === r.s.name ? r.text : `${r.text}, estimated`)).join(', ')}`
+  const speak = (n: number) => `${formatDate(dates[n])}: ${rowsAt(n, say).map((r) => (lines.length > 1 ? `${r.s.name} ${r.text}` : r.text)).join(', ')}`
   const summary = [
     label,
     `${formatDate(dates[0])} to ${formatDate(dates[dates.length - 1])}`,
     ...(hideValues ? ['Amounts hidden'] : lines.map((s) => `${s.name}: from ${say(s.points[0].value)} to ${say(s.points[s.points.length - 1].value)}`)),
-    ...(lines.some((s) => s.guessed.size) ? ['Some values are estimated'] : []),
     ...(reference ? [`${reference.label}: ${say(reference.value)}`] : []),
   ].join('. ')
 
@@ -177,9 +175,9 @@ export function LineChart<K extends string = string>({
             {geo.map(({ s, pts, d, last }) => s.area && pts.length > 1 && (
               <path key={s.key} d={`${d}L${last[0]},${floor}L${pts[0][0]},${floor}Z`} fill={`url(#${id}-${s.key})`} />
             ))}
-            {[...geo].reverse().map(({ s, runs }) => runs.map((r, k) => (
-              <path key={`${s.key}-${k}`} className={r.estimated ? 'lc-stroke lc-estimated' : 'lc-stroke'} d={r.d} stroke={s.color} strokeDasharray={r.estimated ? undefined : s.dashed ? '5 5' : undefined} />
-            )))}
+            {[...geo].reverse().map(({ s, pts, d }) => pts.length > 1 && (
+              <path key={s.key} className="lc-stroke" d={d} stroke={s.color} strokeDasharray={s.dashed ? '5 5' : undefined} />
+            ))}
           </g>
           {reference && refLabel && (
             <g style={{ color: reference.color ?? 'var(--negative)' }}>
@@ -198,7 +196,7 @@ export function LineChart<K extends string = string>({
       )}
       {i !== null && W > 0 && (
         <Tooltip x={xs[i]} y={tipY} width={W} height={H} title={formatDate(dates[i])}
-          rows={rowsAt(i, show).map((r) => ({ label: r.name, value: r.text, color: r.s.color, dashed: r.s.dashed }))} />
+          rows={rowsAt(i, show).map((r) => ({ label: r.s.name, value: r.text, color: r.s.color, dashed: r.s.dashed }))} />
       )}
     </div>
   )

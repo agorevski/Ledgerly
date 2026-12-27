@@ -1,13 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { currencySymbol } from '@/core/money'
-import { coldTable, newId, put, snapshot, type Change } from '@/core/store'
-import type { ActivityKind, Cents, ContributionSource, Holding, LedgerData, Trade } from '@/core/types'
+import { put, snapshot } from '@/core/store'
+import type { ActivityKind, Cents, ContributionSource, Holding, Trade } from '@/core/types'
 import { bookRows, Dec, investmentBook, openLots, portfolio, type OpenLot } from '@/engine'
 import { AccountIcon, Button, Checkbox, DatePicker, Dialog, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, toastUndo, useMoneyText } from '@/ui'
 import { openingChanges, planOpenings } from '@/data/opening'
-import { statedCounts, withStatedShares, type StatedCount } from '@/integrations/pipeline/positions'
 import '../transactions/transactions.css'
 import { undecided, type OpeningChoices } from '../transactions/opening'
 import { OpeningNote } from '../transactions/OpeningNote'
@@ -49,15 +48,6 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
   }
   const paired = !!original && !isTrade(original) && !!partnerOf(data, original)
 
-  /** Counts from statements. Shares that only stand in for unrecorded activity give way to what is typed here. */
-  const [stated, setStated] = useState<StatedCount[]>([])
-  useEffect(() => {
-    let current = true
-    if (form.holdingId) coldTable('sourceRecords').where('targetId').equals(form.holdingId).toArray().then((r) => { if (current) setStated(statedCounts(r)) }, () => undefined)
-    return () => { current = false }
-  }, [form.holdingId, data.importBatches])
-  const settle = (d: LedgerData, changes: Change[]) => withStatedShares(d, changes, stated.filter((f) => f.holdingId === form.holdingId), { createId: newId, now: Date.now() })
-
   const without = useMemo(() => (original ? preview(data, removalChanges(data, isTrade(original) ? { id: original.id, trade: original } : { id: original.id, activity: original })) : data), [data, original])
   const lots = useMemo(() => (u.lots && form.holdingId ? byActivity(openLots(without, form.holdingId, form.date)) : []), [u.lots, form.holdingId, form.date, without])
   const held = lots.reduce((s, l) => s.plus(l.quantity), new Dec(0))
@@ -66,12 +56,11 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
   const valid = !Object.values(problems).some(Boolean)
   const result = useMemo(() => {
     if (!valid) return null
-    const typed = formChanges(data, form, original, Date.now())
-    const changes = settle(data, typed)
+    const changes = formChanges(data, form, original, Date.now())
     const after = preview(data, changes)
-    const id = typed.at(-1)!.id
-    return { after, id, openings: planOpenings(data, moved(data, changes), today), short: form.holdingId ? shortage(data, after, form.holdingId) : null, disposal: disposalOf(after, id) ?? disposalOf(after, typed.at(-2)?.id ?? ''), cash: portfolio(after, form.date, form.accountId).cash }
-  }, [data, form, original, valid, today, stated])
+    const id = changes.at(-1)!.id
+    return { after, id, openings: planOpenings(data, moved(data, changes), today), short: form.holdingId ? shortage(data, after, form.holdingId) : null, disposal: disposalOf(after, id) ?? disposalOf(after, changes.at(-2)?.id ?? ''), cash: portfolio(after, form.date, form.accountId).cash }
+  }, [data, form, original, valid, today])
   const openings = result?.openings ?? []
   const short = !result?.short ? undefined
     : result.short.id !== result.id ? `This leaves too few shares for the sale on ${fmtDate(result.short.date)}.`
@@ -95,7 +84,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
     setTried(true)
     if (!valid || short || undecided(openings, choices)) return
     const latest = snapshot()
-    const changes = settle(latest, formChanges(latest, form, original, Date.now()))
+    const changes = formChanges(latest, form, original, Date.now())
     const entries = moved(latest, changes)
     const next = plan && (quote ? plan.accept : plan.decline)
     save(original ? 'Edit activity' : `Add ${KINDS[form.kind].label.toLowerCase()}`, [...changes, ...openingChanges(latest, entries, planOpenings(latest, entries, today), choices), ...(next && next !== holding ? [put('holdings', next)] : [])])

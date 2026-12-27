@@ -64,9 +64,6 @@ Start from `emptyBatch()` and fill what the source has. Leave out what it does n
 - **Balances** go in `balances` with the date they are valid for. If only `accounts[].balance` is set, it is recorded as of today.
 - **Holdings** need a quantity or a value. A value without a quantity is kept as a fact and creates no position. Leave out an unknown
   `costBasis`.
-- **`activityFrom`** says for an investment account from which day the batch has all activity, together with everything held. Set it only when
-  both were really read in full, and never for a part, such as an incremental run. Shares that nothing explains are then dated before that day.
-  Without it they are known only from the day they are stated. A provider whose every update reads all activity sets `readsAllActivity`.
 - **Activities** need `cash`, the signed effect on the account's cash. If the source does not say, leave it out and the row goes to review.
 - **Doubt**: set `confidence` below 1 and add a `warnings` text. The row then waits for review.
 - **Bad rows** go in `errors` with a message and the original. One bad row must not stop the rest.
