@@ -9,7 +9,7 @@ Secret Service keyring on Linux (GNOME Keyring, KWallet). Without one the servic
 
 ```
 cd server
-npm install
+npm ci
 npm start
 ```
 

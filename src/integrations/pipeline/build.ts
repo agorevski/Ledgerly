@@ -753,8 +753,13 @@ interface Anchor { date: ISODate; balance: Cents; /** Printed as the balance the
 const startOf = (own: LedgerData, account: Account, anchors: Anchor[], doubted: Anchor[], cash: Map<ISODate, Cents> | undefined, facts: HoldingFact[], today: ISODate): { balance: Cents; date: ISODate; known: boolean; /** The balance already counts entries up to this day. */ through?: ISODate; note?: string } => {
   const blank = { ...own, accounts: [{ ...account, openingBalance: 0, openingDate: '1900-01-01' }] }
   const dates = [...own.transactions, ...own.activities].map((e) => e.date)
-  // A printed opening balance is the start itself. Any other balance has to be worked back through the entries.
-  const latest = anchors.filter((a) => a.opening).sort((a, b) => (a.date < b.date ? -1 : 1))[0] ?? [...anchors].sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+  // A printed opening balance is the start itself, unless it includes securities: the same shares are added as holdings.
+  // Any other balance has to be worked back through the entries.
+  const securities = account.kind === 'investment' && (facts.length > 0 || own.trades.length > 0 || own.activities.some((a) => a.holdingId))
+  const usable = securities ? anchors.filter((a) => !a.opening) : anchors
+  if (securities && !usable.length && anchors.length && cash === undefined)
+    return { balance: 0, date: [...dates, ...anchors.map((a) => a.date)].reduce((m, d) => (d < m ? d : m)), known: false, note: `Only an opening balance was stated for ${account.name}, and it includes its holdings. The starting cash was left unknown.` }
+  const latest = usable.filter((a) => a.opening).sort((a, b) => (a.date < b.date ? -1 : 1))[0] ?? [...usable].sort((a, b) => (a.date < b.date ? 1 : -1))[0]
   const cashDay = cash && [...cash.keys()].sort().at(-1)
   const first = (...more: ISODate[]) => [...dates, ...more].reduce((m, d) => (d < m ? d : m), more[0] ?? today)
   if (cashDay !== undefined) {
@@ -767,7 +772,7 @@ const startOf = (own: LedgerData, account: Account, anchors: Anchor[], doubted: 
   // Without entries, the balance is shown from the day it was stated, and entries of that day that arrive later are part of it.
   const start = first(...anchors.map((a) => addDays(a.date, 1)))
   const balance = latest.balance - clearedBalance(blank, account.id, latest.date)
-  if (!latest.opening && doubted.some((d) => balance + clearedBalance(blank, account.id, d.date) !== d.balance))
+  if (!latest.opening && !securities && doubted.some((d) => balance + clearedBalance(blank, account.id, d.date) !== d.balance))
     return { balance: 0, date: first(latest.date), known: false, note: `The opening balance printed for ${account.name} does not fit its other balances and entries, and it was not confirmed. The starting balance was left unknown.` }
   return { balance, date: start > latest.date ? latest.date : start, known: true, ...(start > latest.date ? { through: latest.date } : {}) }
 }

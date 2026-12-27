@@ -107,11 +107,11 @@ Type one line at a time and press Enter after each. Wait until the previous comm
 **Start the service**
 
 1. Open a **second** terminal window and go to the same folder.
-2. Run these. `npm install` is needed only once, and again after each update:
+2. Run these. `npm ci` is needed only once, and again after each update:
 
    ```
    cd server
-   npm install
+   npm ci
    npm start
    ```
 
@@ -341,7 +341,7 @@ Start with two checks: is the service's window still open, and is your address e
 | "That code is not right, or it has expired. …" | Use the newest code in the service's window |
 | "Too many wrong codes. …" | Wait a minute, then use the new code |
 | "The browser refused to store the pairing. …" | Use a normal window, not a private one |
-| "The local service is from another version of Ledgerly. …" | Update Ledgerly, run `npm install` in `server` again and restart the service |
+| "The local service is from another version of Ledgerly. …" | Update Ledgerly, run `npm ci` in `server` again and restart the service |
 | **Pair again** | Enter a new code. Your connections and entries are kept |
 | **Not trusted**, or "Another program may be using the address of the local service: …" | Do not enter keys. Close the other program or restart the computer, then start the service |
 
