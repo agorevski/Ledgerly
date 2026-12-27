@@ -3,6 +3,10 @@
 A private, offline-first personal finance app: a modern take on Microsoft Money that runs in your
 browser and installs on Windows, macOS and Linux. Your data stays on your device.
 
+> **Known issues, fixes in progress (27 December 2026).** A review found bugs in the new import, bank connection and account
+> merging features that can lose or double-count entries in some cases. Until this notice is removed, try them with sample
+> data only, and download a backup before you update.
+
 ![Ledgerly dashboard](docs/screenshots/dashboard.png)
 
 ## Features
