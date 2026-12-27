@@ -1,3 +1,6 @@
 export { csvText, transactionsToCsv } from './csv'
-export { BACKUP_VERSION, createBackup, parseBackup, validateLedger } from './backup'
-export type { BackupResult } from './backup'
+export { BACKUP_VERSION, checkBackup, createBackup, emptyCold, parseBackup } from './backup'
+export type { BackupContents, BackupResult } from './backup'
+export { planRepair } from './repair'
+export type { Repair, RepairStep } from './repair'
+export { validateLedger } from './validate'

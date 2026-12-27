@@ -6,7 +6,7 @@ import { pct } from '@/core/money'
 import { byCategory, investmentReturn, investmentSeries, netWorthSeries, portfolio, summary, type Step, type Summary } from '@/engine'
 import { AccountIcon, Button, Card, CategoryIcon, EmptyState, Money, Segmented, usePrivacy } from '@/ui'
 import {
-  buckets, cashFlowReport, categoryChanges, fmtSpan, netWorthReport, summariseBuckets, yearOverYear,
+  buckets, cashFlowReport, categoryChanges, fmtSpan, investmentMonths, netWorthReport, summariseBuckets, yearOverYear,
   type CategoryChange, type Flow, type Span, type YearRow,
 } from './logic'
 import { categoryParam, CompareNote, defineTable, Delta, Figure, Figures, NoActivity, Report, type ReportContext } from './parts'
@@ -254,16 +254,8 @@ export function Investments({ ctx }: { ctx: ReportContext }) {
     const at = portfolio(data, span.to, accountId)
     const result = investmentReturn(data, span.from, span.to, accountId)
     const series = investmentSeries(data, result.from > span.from ? result.from : addDays(span.from, -1), span.to, stepFor(span), accountId)
-    const months = buckets({ from: result.from, to: span.to }, 0, 'Month').list
-    const ends = investmentSeries(data, addDays(result.from, -1), span.to, 'month', accountId)
-    const value = (d: string) => ends.findLast((p) => p.date <= d) ?? { value: 0, contributed: 0 }
     return {
-      at, result, series, months: months.map((m) => {
-        const a = value(addDays(m.from, -1))
-        const b = value(m.to)
-        const added = b.contributed - a.contributed
-        return { ...m, value: b.value, added, gain: b.value - a.value - added }
-      }),
+      at, result, series, months: investmentMonths(data, span, accountId),
       earlier: compare.status === 'full' ? investmentReturn(data, compare.from, compare.to, accountId) : null,
       holdings: at.positions.filter((p) => p.shares || p.realised).sort((x, y) => y.value - x.value),
     }

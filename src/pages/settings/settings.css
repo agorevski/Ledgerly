@@ -53,3 +53,6 @@
   .st-action { flex-wrap: wrap }
   .st-action > .btn { width: 100% }
 }
+.st-repair { display: grid; gap: 10px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); font-size: 13.5px; overflow-wrap: anywhere }
+.st-repair summary { margin-top: 4px; cursor: pointer; color: var(--text-2) }
+.st-repair details > ul { display: grid; gap: 4px; max-height: 180px; margin-top: 6px; padding-left: 12px; overflow-y: auto; color: var(--text-2) }

@@ -1,5 +1,4 @@
 import { daysInMonth, iso } from '@/core/dates'
-import { parseMoney } from '@/core/money'
 import type { Cents, ISODate } from '@/core/types'
 
 export type ImportFormat = 'csv' | 'ofx' | 'qif'
@@ -112,7 +111,7 @@ export const detectDecimal = (values: string[]): '.' | ',' => {
   return score < 0 ? ',' : '.'
 }
 
-/** Stricter than parseMoney: text that merely contains digits is not an amount. */
+/** Uses the file's own number format, never the ledger locale. Text that merely contains digits is not an amount. */
 export const parseAmount = (input: string, decimal: '.' | ',' = '.'): Cents | null => {
   let s = input.trim().replace(/[−–]/g, '-')
   const suffix = /\s*(CR|DR)\.?$/i.exec(s)
@@ -121,8 +120,9 @@ export const parseAmount = (input: string, decimal: '.' | ',' = '.'): Cents | nu
   if (!/^[-+(]*\s*[^\w\s.,()+-]{0,3}\s*[-+]?\s*\d[\d.,'’\s]*[^\w\s.,()+-]{0,3}\s*[-+)]?$|^[-+(]*\s*[^\w\s.,()+-]{0,3}\s*[-+]?[.,]\d+\)?$/.test(s)) return null
   s = decimal === ',' ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')
   if ((s.match(/\./g) ?? []).length > 1) return null
-  const value = parseMoney(s)
-  if (value === null || !Number.isSafeInteger(value)) return null
+  const size = Math.round(Number(s.replace(/[^\d.]/g, '')) * 100 + 1e-7)
+  if (!Number.isSafeInteger(size)) return null
+  const value = size && (/^\(.*\)$/.test(s) || /^\D*-/.test(s) || /-$/.test(s)) ? -size : size
   return suffix && /dr/i.test(suffix[1]) ? -Math.abs(value) || 0 : value
 }
 

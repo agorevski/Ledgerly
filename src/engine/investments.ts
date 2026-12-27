@@ -30,7 +30,7 @@ export const positions = (data: LedgerData, date: ISODate, accountId?: string): 
     let price = 0
     for (const t of trades.get(h.id) ?? []) {
       if (t.date > date) break
-      if (t.shares > 0) cost -= t.cash
+      if (t.shares > 0) cost += t.cost
       else {
         const sold = (cost * -t.shares) / shares
         realised += t.cash - sold
@@ -106,8 +106,10 @@ export const portfolio = (data: LedgerData, date: ISODate, accountId?: string): 
   }
 }
 
-/** Money moved in or out of the chosen investment accounts from outside: opening balances and transfers. */
-const externalFlows = (data: LedgerData, ids: string[]) => [
+/** What moved in or out of the chosen investment accounts from outside: opening balances, transfers, and shares already owned at their cost. */
+const externalFlows = (data: LedgerData, ids: string[], trades = effectiveTrades(data)) => [
+  ...data.holdings.filter((h) => ids.includes(h.accountId)).flatMap((h) => trades.get(h.id) ?? [])
+    .filter((t) => t.trade.alreadyOwned && t.cost).map((t) => ({ date: t.date, amount: t.cost })),
   ...data.accounts.filter((a) => ids.includes(a.id) && a.openingBalance).map((a) => ({ date: a.openingDate, amount: a.openingBalance })),
   ...data.transactions.filter((t) => t.type === 'transfer')
     .map((t) => ({ date: t.date, amount: ids.reduce((s, id) => s + txEffect(t, id), 0) })).filter((f) => f.amount),
@@ -130,7 +132,7 @@ export interface InvestmentReturn {
 }
 
 /**
- * Day-weighted (Modified Dietz) return. Transfers and opening balances are contributions;
+ * Day-weighted (Modified Dietz) return. Transfers, opening balances and shares already owned are contributions;
  * income and expenses recorded in the account, such as dividends and fees, are part of the return.
  */
 export const investmentReturn = (data: LedgerData, from: ISODate, to: ISODate, accountId?: string): InvestmentReturn => {

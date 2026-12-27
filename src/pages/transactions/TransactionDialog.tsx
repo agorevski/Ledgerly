@@ -2,16 +2,19 @@ import { ArrowDown, Copy, NotebookPen, Repeat, Split, Trash2, Undo2 } from 'luci
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { href, navigate, openTransaction, useMedia, useToday, type TransactionDialogProps } from '@/app'
 import { fmtDate } from '@/core/dates'
-import { del, newId, put, useLedger, type Change } from '@/core/store'
+import { newId, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { Frequency, Transaction, TxType } from '@/core/types'
+import { openingChanges, planOpenings } from '@/data/opening'
 import { createCategorizer } from '@/data/import'
 import {
   Button, confirm, DatePicker, Dialog, EmptyState, IconButton, MoneyInput, Segmented, Select, Switch, TextArea, toastUndo, usePrivacy,
 } from '@/ui'
 import { allTags } from './filters'
 import { remainder, toForm, toRecurring, toTransaction, validateForm, type FormState } from './form'
+import { openingResult, sentences, undecided, type OpeningChoices } from './opening'
+import { OpeningNote } from './OpeningNote'
 import { PayeeField } from './PayeeField'
-import { accountOption, byOrder, categoryOption, confirmReconciled, STATUS_OPTIONS, useLookup } from './shared'
+import { accountOption, byOrder, categoryOption, confirmReconciled, deleteTransactions, STATUS_OPTIONS, useLookup } from './shared'
 import { SplitEditor } from './SplitEditor'
 import { TagInput } from './TagInput'
 import './transactions.css'
@@ -62,7 +65,8 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
   const narrow = useMedia('(max-width: 480px)')
   const privacy = usePrivacy()
   const lookup = useLookup()
-  const { accounts, categories, transactions, rules, recurring } = useLedger()
+  const ledger = useLedger()
+  const { accounts, categories, transactions, rules, recurring } = ledger
   const base = original ?? defaults ?? {}
   const [initial] = useState<FormState>(() => {
     const open = accounts.filter((a) => !a.archived).sort(byOrder)
@@ -73,6 +77,7 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
   })
   const [form, setForm] = useState(initial)
   const [tried, setTried] = useState(false)
+  const [openings, setOpenings] = useState<OpeningChoices>({})
   const [details, setDetails] = useState(() => !!(initial.notes || initial.tags.length || base.recurringId))
   /** The category came from the merchant, so another merchant may replace it. */
   const [suggested, setSuggested] = useState(false)
@@ -113,6 +118,13 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
   const canRepeat = !linked && !form.negative
   const repeat = canRepeat ? form.repeat : ''
 
+  /** Only what moves money: the plan must not wait for a merchant or a category. */
+  const plans = useMemo(() => {
+    if (!form.amount || !form.accountId || (form.type === 'transfer' && (!form.toAccountId || form.toAccountId === form.accountId))) return []
+    const after = toTransaction(form, base, { id: original?.id ?? '', now: 0, accountName: () => undefined })
+    return planOpenings(ledger, [{ before: original, after }], today)
+  }, [ledger, form, base, original, today])
+
   /** One question at a time, and no second save while one is open. */
   const guarded = async (fn: () => Promise<void>) => {
     if (busy.current) return
@@ -128,22 +140,29 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
       return
     }
     if (original && !dirty) return onClose()
+    if (undecided(plans, openings)) {
+      requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('.tx-opening [aria-invalid]')?.focus())
+      return
+    }
     if (original?.status === 'reconciled' && !(await confirmReconciled(1, 1, 'change'))) return
     let row = toTransaction(form, base, { id: original?.id ?? newId(), now: Date.now(), accountName: (id) => lookup.accounts.get(id)?.name })
-    const changes: Change[] = []
+    const change = [{ before: original, after: row }]
+    const data = snapshot()
+    const latest = planOpenings(data, change, today)
+    const changes: Change[] = openingChanges(data, change, latest, openings)
     if (repeat) {
       const item = toRecurring(row, repeat, form.autopay, newId())
       row = { ...row, recurringId: item.id }
       changes.push(put('recurring', item))
     }
     save(original ? 'Edit transaction' : 'Add transaction', [put('transactions', row), ...changes])
-    toastUndo(original ? 'Changes saved' : repeat ? 'Transaction added, and it will repeat' : 'Transaction added')
+    toastUndo(sentences(original ? 'Changes saved' : repeat ? 'Transaction added, and it will repeat' : 'Transaction added', openingResult(latest, openings)))
     onClose()
   })
   const remove = () => void guarded(async () => {
     if (!original || !(await confirmReconciled(original.status === 'reconciled' ? 1 : 0, 1, 'delete'))) return
-    save('Delete transaction', [del('transactions', original.id)])
-    toastUndo('Transaction deleted')
+    const plans = deleteTransactions('Delete transaction', [original], today)
+    toastUndo(sentences('Transaction deleted', openingResult(plans)))
     onClose()
   })
   const duplicate = () => void guarded(async () => {
@@ -232,6 +251,7 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
           <DatePicker label="Date" hideLabel value={form.date} onChange={(date) => set({ date })} />
           <Select label="Status" hideLabel value={form.status} options={STATUS_OPTIONS} onChange={(status) => set({ status })} />
         </div>
+        {(!original || dirty) && <OpeningNote plans={plans} choices={openings} onChange={setOpenings} tried={tried} />}
 
         {(!details || !transfer) && (
           <div className="tx-extras">

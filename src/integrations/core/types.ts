@@ -1,0 +1,147 @@
+import type {
+  AccountKind, ActivityKind, AssetClass, Cents, Connection, ContributionSource, Decimal, Institution, ISODate, Security, SourceLocation,
+} from '@/core/types'
+
+/** What a provider can do. The UI shows only what is declared, and callers must check before calling. */
+export type Capability =
+  | 'connect' | 'accounts' | 'transactions' | 'pending' | 'balances' | 'holdings' | 'securities' | 'activities'
+  | 'history' | 'incremental' | 'refresh' | 'files' | 'retirement'
+
+/** Everything a source hands over. Adapters fill what they have and leave the rest undefined, never guessed. */
+interface SourceItem {
+  /** Matches SourceBatch.accounts[].externalId. */
+  account?: string
+  /** The source's own stable id, when it has one. */
+  externalId?: string
+  original: unknown
+  location?: SourceLocation
+  /** 0 to 1. Set when extraction was uncertain (PDF, OCR). Below 1 always goes to review. */
+  confidence?: number
+  warnings?: string[]
+}
+
+export interface SourceAccountInfo {
+  externalId: string
+  name: string
+  mask?: string
+  kind?: AccountKind
+  currency?: string
+  owner?: string
+  institution?: Pick<Institution, 'name' | 'kind'>
+  balance?: Cents
+  available?: Cents
+  creditLimit?: Cents
+}
+
+export interface SourceTransaction extends SourceItem {
+  date: ISODate
+  authorizedDate?: ISODate
+  /** Signed from the account's point of view: negative is money out. */
+  amount: Cents
+  currency?: string
+  description: string
+  merchant?: string
+  category?: string
+  pending?: boolean
+  /** externalId of the pending transaction this one replaces. */
+  replaces?: string
+  checkNumber?: string
+  memo?: string
+  /** Account named by the source on the other side of a transfer. */
+  transferAccount?: string
+  splits?: { category?: string; amount: Cents; note?: string }[]
+}
+
+export interface SourceSecurity extends Omit<Security, 'id' | 'kind'> { externalId?: string; kind?: Security['kind'] }
+
+export interface SourceHolding extends SourceItem {
+  security: SourceSecurity
+  date: ISODate
+  quantity: Decimal
+  price?: Decimal
+  value?: Cents
+  costBasis?: Cents
+  assetClass?: AssetClass
+}
+
+export interface SourceActivity extends SourceItem {
+  security?: SourceSecurity
+  date: ISODate
+  settlementDate?: ISODate
+  kind: ActivityKind
+  quantity?: Decimal
+  price?: Decimal
+  fee?: Cents
+  /** Signed effect on cash. */
+  cash?: Cents
+  ratio?: Decimal
+  costBasis?: Cents
+  contribution?: ContributionSource
+  description: string
+}
+
+export interface SourceBalance extends SourceItem {
+  date: ISODate
+  balance: Cents
+  available?: Cents
+  currency?: string
+  role: 'opening' | 'closing' | 'current'
+}
+
+export interface SourceRetirement extends SourceItem {
+  asOf: ISODate
+  vestedBalance?: Cents
+  vestedRatio?: Decimal
+}
+
+export interface SourceError { message: string; original?: unknown; location?: SourceLocation }
+
+export interface SourceBatch {
+  accounts: SourceAccountInfo[]
+  transactions: SourceTransaction[]
+  /** externalIds the source says no longer exist. */
+  removed: string[]
+  holdings: SourceHolding[]
+  activities: SourceActivity[]
+  balances: SourceBalance[]
+  retirement: SourceRetirement[]
+  errors: SourceError[]
+  warnings: string[]
+  /** Saved on the connection together with this data. */
+  checkpoint?: string
+}
+
+export const emptyBatch = (): SourceBatch => ({
+  accounts: [], transactions: [], removed: [], holdings: [], activities: [], balances: [], retirement: [], errors: [], warnings: [],
+})
+
+export type ProviderErrorCode =
+  | 'not-configured' | 'service-unavailable' | 'needs-login' | 'rate-limited' | 'not-ready' | 'unsupported' | 'network' | 'cancelled' | 'unknown'
+
+export class ProviderError extends Error {
+  constructor(readonly code: ProviderErrorCode, message: string, readonly retryAfterMs?: number) { super(message) }
+}
+
+export interface FetchOptions { connection: Connection; signal?: AbortSignal; from?: ISODate; to?: ISODate }
+export interface ProviderStatus { state: 'ready' | 'not-configured' | 'unavailable'; message?: string }
+
+/**
+ * A data source. Required members are what every source can answer; the rest are present only
+ * when the matching capability is declared. Providers return records and never touch the database.
+ */
+export interface IntegrationProvider {
+  readonly id: string
+  readonly name: string
+  readonly capabilities: ReadonlySet<Capability>
+  status(): Promise<ProviderStatus>
+  validateCredentials?(): Promise<ProviderStatus>
+  connect?(options: { signal?: AbortSignal; reconnect?: Connection }): Promise<Pick<Connection, 'id' | 'name'> & { accounts: SourceAccountInfo[]; institution?: Pick<Institution, 'name' | 'kind'> }>
+  disconnect?(connection: Connection): Promise<void>
+  discoverAccounts?(options: FetchOptions): Promise<SourceAccountInfo[]>
+  /** Asks the institution for newer data; may cost money at some providers. */
+  requestRefresh?(options: FetchOptions): Promise<void>
+  /** Everything new since connection.checkpoint, or full history when it is absent. */
+  synchronize?(options: FetchOptions): Promise<SourceBatch>
+  /** Files: detects, parses and returns records, or asks for a mapping. */
+  readFile?(file: { name: string; bytes: Uint8Array }, options?: unknown): Promise<SourceBatch>
+}

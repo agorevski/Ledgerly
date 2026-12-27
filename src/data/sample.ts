@@ -1,5 +1,5 @@
 import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
-import { defaultSettings } from '@/core/store'
+import { defaultSettings, emptyData } from '@/core/store'
 import type { Account, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Trade, Transaction } from '@/core/types'
 import { defaultCategories } from './categories'
 
@@ -477,6 +477,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
     ({ id: `b-${categoryId}`, categoryId, amount: cents(dollars), period: 'monthly', rollover: false, startMonth: addMonthsToMonth(thisMonth, -11), ...extra })
 
   return {
+    ...emptyData(),
     accounts,
     categories: defaultCategories(),
     transactions,

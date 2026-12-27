@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { configureMoney } from '@/core/money'
 import type { Account, Category, Transaction } from '@/core/types'
 import { transactionsToCsv } from '../export'
 import { analyzeCsv, csvToDrafts, decodeFile, parseCsv, parseCsvImport, parseImportFile, parseOfx, parseQif, prepareImport, toTransactions } from './index'
@@ -39,6 +40,16 @@ describe('values', () => {
       ['USD 5.00', '.', 500], ['.50', '.', 50], ['1.234,56', ',', 123456], ['1.234', ',', 123400], ['12 €', ',', 1200], ['5.00-', '.', -500], ['Ref 123', '.', null], ['1.2.3', '.', null], ['', '.', null],
     ] as const) expect(parseAmount(s, decimal), s).toBe(out)
   })
+})
+
+test('the file decides the number format, whatever the ledger locale', () => {
+  configureMoney('EUR', 'de-DE')
+  try {
+    expect(parseAmount('1,234', '.')).toBe(123400)
+    expect(parseAmount('-12.345,60', ',')).toBe(-1234560)
+    expect(parseAmount('12.50', '.')).toBe(1250)
+    expect(parseAmount('1.234', '.')).toBe(123)
+  } finally { configureMoney('USD', 'en-US') }
 })
 
 describe('CSV', () => {

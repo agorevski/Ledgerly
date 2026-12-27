@@ -7,9 +7,9 @@ import type { Account, AssetClass, Cents, Holding, ISODate, Trade } from '@/core
 import { portfolio, positions } from '@/engine'
 import { AccountIcon, Badge, Button, Checkbox, confirm, DatePicker, Dialog, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, toast, toastUndo, useMoneyText, usePrivacy } from '@/ui'
 import { save } from '../accounts/actions'
-import { parseNumber } from '../accounts/logic'
+import { numberText, parseNumber } from '../accounts/logic'
 import { ColorField, COLORS, inOrder, plural, useData } from '../accounts/shared'
-import { addHolding, oversold, removeHolding, sharesOn, staleFor, withPrice } from './logic'
+import { addHolding, oversold, quotePlan, removeHolding, removeTrade, sharesOn, staleFor, withPrice } from './logic'
 import { CLASSES, priceInput, shareText, usePriceText } from './parts'
 
 const nameOf = (h: Holding) => h.symbol || h.name
@@ -55,7 +55,7 @@ export function HoldingDialog({ holding, accountId, onClose }: { holding?: Holdi
     else {
       let row = starting ? withPrice(base, date, price!) : base
       if (current !== null && now.trim()) row = withPrice(row, today, current)
-      save('Add holding', addHolding(accounts.find((a) => a.id === account)!, row, starting ? { shares: n!, price: price!, date, fee: 0 } : null, owned))
+      save('Add holding', addHolding(row, starting ? { shares: n!, price: price!, date, fee: 0 } : null, owned))
     }
     onClose()
     toastUndo(`${nameOf(base)} ${holding ? 'saved' : 'added'}`)
@@ -104,13 +104,16 @@ export function TradeDialog({ holdingId, trade, kind: initialKind = 'buy', onClo
   const data = useData()
   const today = useToday()
   const text = useMoneyText()
+  const priceText = usePriceText()
   const [kind, setKind] = useState(trade?.kind ?? initialKind)
   const [target, setTarget] = useState(trade?.holdingId ?? holdingId ?? '')
   const [date, setDate] = useState(trade?.date ?? today)
-  const [shares, setShares] = useState(trade ? String(trade.shares) : '')
+  const [shares, setShares] = useState(trade ? numberText(trade.shares) : '')
   const [price, setPrice] = useState(trade ? priceInput(trade.price) : '')
   const [fee, setFee] = useState<Cents | null>(trade?.fee || null)
-  const [quote, setQuote] = useState(true)
+  const [owned, setOwned] = useState(!!trade?.alreadyOwned)
+  // Remembers which question was answered, because the question changes with the date and price.
+  const [answer, setAnswer] = useState<{ to: string; yes: boolean } | null>(null)
   const [tried, setTried] = useState(false)
   const holding = data.holdings.find((h) => h.id === target)
   const account = data.accounts.find((a) => a.id === holding?.accountId)
@@ -118,7 +121,7 @@ export function TradeDialog({ holdingId, trade, kind: initialKind = 'buy', onClo
   const held = sharesOn(others, date)
   const n = parseNumber(shares)
   const each = toPrice(price)
-  const row: Trade | null = holding && n !== null && n > 0 && each !== null ? { id: trade?.id ?? 'new', holdingId: holding.id, kind, date, shares: n, price: each, fee: fee ?? 0 } : null
+  const row: Trade | null = holding && n !== null && n > 0 && each !== null ? { id: trade?.id ?? 'new', holdingId: holding.id, kind, date, shares: n, price: each, fee: fee ?? 0, ...(kind === 'buy' && owned ? { alreadyOwned: true } : {}) } : null
   const problem = row ? oversold([...others, row]) : null
   const short = !problem ? null
     : problem.trade.id === row!.id ? (problem.held ? `You held ${shareText(problem.held)} on ${fmtDate(date)}.` : `You held no shares on ${fmtDate(date)}.`)
@@ -135,16 +138,26 @@ export function TradeDialog({ holdingId, trade, kind: initialKind = 'buy', onClo
   const cash = useMemo(
     () => (row && account ? portfolio({ ...data, trades: [...data.trades.filter((t) => t.id !== row.id), row] }, date, account.id).cash : 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, account, kind, date, n, each, fee, target],
+    [data, account, kind, date, n, each, fee, target, owned],
   )
-  const priced = holding?.prices.some((p) => p.date === date)
+  const plan = row && holding ? quotePlan(holding, others, trade, row) : null
+  const question = plan ? `${target} ${plan.kind} ${date}` : ''
+  const quote = !!plan && (answer?.to === question ? answer.yes : plan.suggested)
+  const quoteLabel = !plan || !row ? null : {
+    none: null,
+    add: 'Save this as the price for the date',
+    update: `Correct the price saved from this trade to ${priceText(row.price)}`,
+    move: `Move the price saved from this trade on ${fmtDate(trade?.date ?? date)} to ${fmtDate(date)}`,
+    replace: `Replace the price already saved for ${fmtDate(date)}, ${priceText(plan.saved ?? 0)}, with ${priceText(row.price)}`,
+  }[plan.kind]
 
   const submit = () => {
     setTried(true)
-    if (Object.values(errors).some(Boolean) || !row || !holding) return
+    if (Object.values(errors).some(Boolean) || !row || !holding || !plan) return
+    const priced = quote ? plan.accept : plan.decline
     save(trade ? 'Edit trade' : kind === 'buy' ? 'Record purchase' : 'Record sale', [
       put('trades', { ...row, id: trade?.id ?? newId() }),
-      ...(quote && !priced ? [put('holdings', withPrice(holding, date, row.price))] : []),
+      ...(priced !== holding ? [put('holdings', priced)] : []),
     ])
     onClose()
     toastUndo(trade ? 'Trade saved' : `${kind === 'buy' ? 'Bought' : 'Sold'} ${shareText(row.shares)} ${nameOf(holding)}`)
@@ -168,13 +181,22 @@ export function TradeDialog({ holdingId, trade, kind: initialKind = 'buy', onClo
         />
         <TextField
           label="Shares" value={shares} onChange={setShares} error={show.shares} inputMode="decimal" placeholder="0" data-autofocus={holding ? '' : undefined}
-          suffix={kind === 'sell' && held > 0 ? <button type="button" className="link text-sm" onClick={() => setShares(String(held))}>All</button> : undefined}
+          suffix={kind === 'sell' && held > 0 ? <button type="button" className="link text-sm" onClick={() => setShares(numberText(held))}>All</button> : undefined}
           hint={kind === 'sell' && holding ? `${shareText(held)} held on this date` : undefined}
         />
         <PrivateField label="Price per share" value={price} onChange={setPrice} error={show.price} prefix={currencySymbol()} />
         <DatePicker label="Date" value={date} onChange={setDate} max={today} />
         <MoneyInput label="Fee" value={fee} onChange={setFee} error={show.fee} placeholder="Optional" />
-        {holding && !priced && <Checkbox className="span" checked={quote} onChange={setQuote} label="Save this as the price for the date" />}
+        {quoteLabel && <Checkbox className="span" checked={quote} onChange={(yes) => setAnswer({ to: question, yes })} label={quoteLabel} />}
+        {plan?.dropped && <p className="hint span">The price this trade saved for {fmtDate(plan.dropped)} is removed.</p>}
+        {kind === 'buy' && (
+          <div className="span">
+            <Switch
+              checked={owned} onChange={setOwned} label="I already owned these"
+              description={!owned ? 'The cost is paid from the cash in the account.' : trade && !trade.alreadyOwned ? 'No cash is used, so what this trade took goes back to the cash in the account.' : 'The cash balance of the account stays the same.'}
+            />
+          </div>
+        )}
         <div className="inv-total span"><span>{kind === 'buy' ? 'Total cost' : 'You receive'}</span><Money value={total} className="strong" /></div>
         {row && kind === 'buy' && cash < 0 && account && (
           <p className="wl-note tone-warning span"><span>This takes the cash in {account.name} to {text.money(cash)}. If you moved money in to pay for it, add that transfer too.</span></p>
@@ -191,21 +213,25 @@ export async function deleteTrade(trade: Trade): Promise<boolean> {
     toast({ tone: 'error', message: `The sale on ${fmtDate(problem.trade.date)} needs these shares. Change or delete that sale first.` })
     return false
   }
-  const ok = await confirm({ title: 'Delete this trade?', message: 'The shares and the cash it moved go back to what they were.', confirmLabel: 'Delete', tone: 'danger' })
+  const changes = removeTrade(snapshot(), trade)
+  const what = trade.kind === 'buy' && trade.alreadyOwned ? 'The shares are removed and the cash in the account stays the same.' : 'The shares and the cash it moved go back to what they were.'
+  const ok = await confirm({ title: 'Delete this trade?', message: `${what}${changes.length > 1 ? ` The price it saved for ${fmtDate(trade.date)} is deleted too.` : ''}`, confirmLabel: 'Delete', tone: 'danger' })
   if (!ok) return false
-  save('Delete trade', [{ table: 'trades', id: trade.id, row: null }])
+  save('Delete trade', changes)
   toastUndo('Trade deleted')
   return true
 }
 
 export async function deleteHolding(h: Holding): Promise<boolean> {
   const data = snapshot()
-  const trades = data.trades.filter((t) => t.holdingId === h.id).length
+  const list = data.trades.filter((t) => t.holdingId === h.id)
+  const trades = list.length
+  const cash = list.some((t) => t.kind === 'sell' || !t.alreadyOwned)
   const account = data.accounts.find((a) => a.id === h.accountId)
   const ok = await confirm({
     title: `Delete ${nameOf(h)}?`, confirmLabel: 'Delete', tone: 'danger',
     message: trades
-      ? `Its ${plural(trades, 'trade')} and price history are deleted too, and the cash those trades moved goes back to ${account?.name ?? 'the account'}. If you sold it, record a sale instead.`
+      ? `Its ${plural(trades, 'trade')} and price history are deleted too${cash ? `, and the cash those trades moved goes back to ${account?.name ?? 'the account'}` : ''}. If you sold it, record a sale instead.`
       : 'Its price history is deleted too.',
   })
   if (!ok) return false

@@ -9,7 +9,7 @@ import type { Account, Cents, LedgerData } from '@/core/types'
 import { debtsFrom, type Debt, type Strategy } from '@/engine'
 import { AccountIcon, Button, Card, EmptyState, Money, MoneyInput, PopoverTrigger, ProgressBar, Segmented, Slider, Stat, TextField, toastUndo, useMoneyText, usePrivacy } from '@/ui'
 import { save } from '../accounts/actions'
-import { parseNumber } from '../accounts/logic'
+import { numberText, parseNumber } from '../accounts/logic'
 import { inOrder, plural, useData } from '../accounts/shared'
 import { chartMonths, chartPoints, compare, duration, peaks, shortfalls } from './logic'
 import './debt.css'
@@ -229,7 +229,7 @@ function Editable({ account, field, debt }: { account: Account; field: 'apr' | '
 }
 
 function EditField({ account, field, label, close }: { account: Account; field: 'apr' | 'minPayment'; label: string; close: () => void }) {
-  const [rate, setRate] = useState(account.apr === undefined ? '' : String(account.apr))
+  const [rate, setRate] = useState(account.apr === undefined ? '' : numberText(account.apr))
   const [payment, setPayment] = useState<Cents | null>(account.minPayment ?? null)
   const [error, setError] = useState<string | null>(null)
   const submit = () => {

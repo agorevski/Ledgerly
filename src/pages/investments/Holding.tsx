@@ -93,7 +93,7 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
                       <tr key={t.id}>
                         <td className="inv-nowrap num">{fmtDate(t.date)}</td><td><Badge tone={t.kind === 'buy' ? 'info' : 'neutral'}>{t.kind === 'buy' ? 'Buy' : 'Sell'}</Badge></td>
                         <td className="t-right">{shareText(t.shares)}</td><td className="t-right">{priceText(t.price)}</td><td className="t-right text-3">{t.fee ? <Money value={t.fee} /> : ''}</td>
-                        <td className="t-right"><Money value={cash} tone="income" sign="always" /></td><td className="t-right text-2">{shareText(Number(held.toFixed(8)))}</td>
+                        <td className="t-right">{t.kind === 'buy' && t.alreadyOwned ? <span className="text-3 inv-nowrap">Already owned</span> : <Money value={cash} tone="income" sign="always" />}</td><td className="t-right text-2">{shareText(Number(held.toFixed(8)))}</td>
                         <td className="t-right"><IconButton size="sm" label={`Edit trade on ${fmtDate(t.date)}`} icon={<Pencil size={15} />} onClick={() => setOpen({ kind: 'trade', trade: t })} /></td>
                       </tr>
                     ))}

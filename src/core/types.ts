@@ -29,6 +29,11 @@ export interface Account {
   notes?: string
   archived: boolean
   order: number
+  institutionId?: string
+  /** ISO code. Undefined means the ledger currency. */
+  currency?: string
+  /** Which source wins when balances conflict: 'manual' or a connection id. */
+  primarySource?: string
 }
 
 export interface Category {
@@ -73,6 +78,12 @@ export interface Transaction {
   recurringId?: string
   /** Stable fingerprint used to skip duplicates on import. */
   importId?: string
+  /** Provenance. Original values live in sourceRecords, which point back here. */
+  batchId?: string
+  authorizedDate?: ISODate
+  checkNumber?: string
+  /** Finer than `type`; set by classification or the user. */
+  classification?: TxClass
   createdAt: number
 }
 
@@ -173,6 +184,8 @@ export interface Trade {
   /** Cents per share, may be fractional. */
   price: number
   fee: Cents
+  /** Buys only: shares held before tracking began. They have a cost but took no cash out of the account. */
+  alreadyOwned?: boolean
 }
 
 export interface Reminder {
@@ -234,6 +247,191 @@ export interface Settings {
   isSample: boolean
 }
 
+export type TxClass =
+  | 'income' | 'expense' | 'transfer' | 'investment' | 'dividend' | 'interest' | 'tax' | 'fee'
+  | 'contribution' | 'distribution' | 'loan-payment'
+
+/* Data integration. See IMPLEMENTATION_PLAN.md section 6. */
+
+/** Exact base-10 number as text, e.g. "12.3456". Used for quantities and per-share prices, never for money totals. */
+export type Decimal = string
+
+export interface Institution {
+  id: string
+  name: string
+  kind: 'bank' | 'card' | 'brokerage' | 'retirement' | 'other'
+  color?: string
+}
+
+/** A configured source. Manual imports share the built-in connection 'manual'. Never holds secrets. */
+export interface Connection {
+  id: string
+  providerId: string
+  institutionId?: string
+  name: string
+  status: 'connected' | 'needs-login' | 'error' | 'disconnected'
+  createdAt: number
+  lastSyncAt?: number
+  lastError?: { code: string; message: string; at: number }
+  /** Opaque provider state such as a cursor. Written in the same database transaction as the data it covers. */
+  checkpoint?: string
+  schedule: 'manual' | 'daily' | 'twice-daily'
+}
+
+/** An account as one source knows it. Several can point to one internal account. */
+export interface SourceAccount {
+  id: string
+  connectionId: string
+  /** The source's own identifier, or a fingerprint for files. Unique within a connection. */
+  externalId: string
+  accountId?: string
+  name: string
+  mask?: string
+  kind?: AccountKind
+  currency?: string
+  owner?: string
+  lastSeenAt: number
+}
+
+export interface SourceLocation { file?: string; row?: number; page?: number }
+
+/**
+ * The untouched original of one imported row, and what it became.
+ * `applied` is what the pipeline last wrote. If the target differs from it, the user has edited the target.
+ */
+export interface SourceRecord {
+  id: string
+  batchId: string
+  sourceAccountId?: string
+  kind: 'transaction' | 'activity' | 'balance' | 'holding' | 'retirement'
+  externalId?: string
+  fingerprint: string
+  original: unknown
+  location?: SourceLocation
+  outcome: 'created' | 'updated' | 'matched' | 'duplicate' | 'review' | 'rejected' | 'removed'
+  targetId?: string
+  applied?: unknown
+  message?: string
+}
+
+export interface Security {
+  id: string
+  symbol?: string
+  cusip?: string
+  isin?: string
+  name: string
+  kind: 'stock' | 'etf' | 'mutual-fund' | 'bond' | 'cash' | 'crypto' | 'option' | 'other'
+  currency?: string
+  assetClass?: AssetClass
+}
+
+export type ActivityKind =
+  | 'buy' | 'sell' | 'dividend' | 'interest' | 'reinvest' | 'transfer-in' | 'transfer-out' | 'contribution'
+  | 'distribution' | 'fee' | 'split' | 'merger' | 'spin-off' | 'return-of-capital' | 'other'
+
+export type ContributionSource = 'employee-traditional' | 'employee-roth' | 'after-tax' | 'employer-match' | 'employer-other' | 'rollover'
+
+/** Investment activity. Replaces Trade once investment accounting has migrated. */
+export interface Activity {
+  id: string
+  accountId: string
+  /** Absent for cash-only activity. */
+  holdingId?: string
+  date: ISODate
+  settlementDate?: ISODate
+  kind: ActivityKind
+  /** Positive; `kind` gives the direction. */
+  quantity?: Decimal
+  /** Per share, in currency units (not cents). */
+  price?: Decimal
+  fee: Cents
+  /** Signed effect on the account's cash. */
+  cash: Cents
+  /** Splits: new shares per old share. */
+  ratio?: Decimal
+  /** Shares arriving without a purchase. Undefined means unknown and must be shown as unknown. */
+  costBasis?: Cents
+  /** Sells: lots chosen by the user. Undefined uses the account's method. */
+  lots?: { activityId: string; quantity: Decimal }[]
+  contribution?: ContributionSource
+  description?: string
+  batchId?: string
+  createdAt: number
+}
+
+export interface BalanceSnapshot {
+  id: string
+  accountId: string
+  date: ISODate
+  balance: Cents
+  available?: Cents
+  currency?: string
+  source: 'statement' | 'provider' | 'user'
+  batchId?: string
+}
+
+/** Retirement facts for one account. Every field is optional because most sources omit most of them. */
+export interface RetirementDetail {
+  id: string
+  accountId: string
+  asOf: ISODate
+  origin: 'imported' | 'user-estimate'
+  vestedBalance?: Cents
+  vestedRatio?: Decimal
+  vestingSchedule?: { years: number; ratio: Decimal }[]
+  serviceStart?: ISODate
+  matchFormula?: string
+  /** User-entered limit for a calendar year. */
+  contributionLimit?: { year: number; amount: Cents }
+  batchId?: string
+}
+
+export interface ImportBatch {
+  id: string
+  createdAt: number
+  connectionId: string
+  kind: 'file' | 'sync'
+  fileName?: string
+  fileHash?: string
+  format?: string
+  accountIds: string[]
+  counts: { processed: number; created: number; updated: number; duplicates: number; review: number; rejected: number; removed: number }
+  status: 'applied' | 'rolled-back' | 'partly-rolled-back'
+  warnings: string[]
+}
+
+export interface ImportTemplate {
+  id: string
+  name: string
+  institutionId?: string
+  presetId?: string
+  /** Normalised header fingerprint used to recognise the same layout again. */
+  signature: string
+  /** Owned by src/integrations/formats. */
+  mapping: unknown
+  lastUsedAt: number
+}
+
+export interface SyncRun {
+  id: string
+  connectionId: string
+  startedAt: number
+  finishedAt?: number
+  trigger: 'initial' | 'manual' | 'scheduled'
+  status: 'running' | 'succeeded' | 'failed'
+  attempts: number
+  batchId?: string
+  error?: { code: string; message: string }
+}
+
+export interface AuditEntry {
+  id: string
+  at: number
+  action: string
+  batchId?: string
+  detail?: unknown
+}
+
 export interface Tables {
   accounts: Account
   categories: Category
@@ -247,6 +445,20 @@ export interface Tables {
   rules: Rule
   scenarios: Scenario
   settings: Settings
+  institutions: Institution
+  connections: Connection
+  sourceAccounts: SourceAccount
+  securities: Security
+  activities: Activity
+  balanceSnapshots: BalanceSnapshot
+  retirementDetails: RetirementDetail
+  importBatches: ImportBatch
+  importTemplates: ImportTemplate
+  syncRuns: SyncRun
+  sourceRecords: SourceRecord
+  auditLog: AuditEntry
 }
+/** Large append-mostly tables that are read on demand instead of being held in memory. */
+export type ColdTable = 'sourceRecords' | 'auditLog'
 export type TableName = keyof Tables
-export type LedgerData = { [K in Exclude<TableName, 'settings'>]: Tables[K][] } & { settings: Settings }
+export type LedgerData = { [K in Exclude<TableName, 'settings' | ColdTable>]: Tables[K][] } & { settings: Settings }

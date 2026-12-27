@@ -2,7 +2,7 @@ import { pct } from '@/core/money'
 import type { Cents, ExposureDimension, ExposureProfile, Holding, ISODate, LedgerData } from '@/core/types'
 import { EXPOSURE_KEYS } from '@/data/exposure'
 import { NOT_APPLICABLE, type ExposureBreakdown, type ExposureReport, type ExposureSlice, type ExposureView } from '@/engine'
-import { parseNumber } from '../accounts/logic'
+import { numberText, parseNumber } from '../accounts/logic'
 import { tableCsv, type Column } from '../reports/logic'
 
 /* Rows on screen */
@@ -195,7 +195,7 @@ export interface Draft {
   sourceUrl?: string
 }
 
-const percent = (fraction: number, digits = 8) => String(Number((fraction * 100).toFixed(digits)))
+const percent = (fraction: number, digits = 8) => numberText(Number((fraction * 100).toFixed(digits)))
 export const toDraft = (p?: ExposureProfile): Draft => {
   const rows = (list?: { key: string; weight: number }[]) => list?.map((w) => ({ key: w.key, text: percent(w.weight) }))
   const weights: Draft['weights'] = {}

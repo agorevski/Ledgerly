@@ -2,7 +2,7 @@ import { ArrowUpDown, BookOpen, CalendarRange, ChartColumn, ChartPie, Flame, Lig
 import { useEffect, useMemo } from 'react'
 import { HeaderControls, href, RangePicker, setQuery, useRange, useRoute, useToday } from '@/app'
 import type { Account } from '@/core/types'
-import { isLiquid } from '@/engine'
+import { isLiquid, trackedFrom } from '@/engine'
 import { AccountIcon, Select } from '@/ui'
 import { AnnualReview, Insights } from './highlights'
 import { comparison, firstActivity, reviewYears } from './logic'
@@ -61,7 +61,7 @@ export default function ReportsPage() {
   const base = useMemo(() => {
     const span = annual ? { from: `${year}-01-01`, to: `${year}-12-31` < today ? `${year}-12-31` : today } : { from: start, to: end }
     const valued = current.id === 'net-worth' || current.id === 'investments'
-    const opened = data.accounts.filter((a) => (accountId ? a.id === accountId : valued && (current.id === 'net-worth' || a.kind === 'investment'))).map((a) => a.openingDate).sort()[0]
+    const opened = trackedFrom(data, (a) => (accountId ? a.id === accountId : valued && (current.id === 'net-worth' || a.kind === 'investment')))
     const compare = comparison(span, valued ? opened : firstActivity(data, accountId))
     const accountIds = accountId ? [accountId] : undefined
     return {

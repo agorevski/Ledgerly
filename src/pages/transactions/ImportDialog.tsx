@@ -1,13 +1,16 @@
 import { CircleCheckBig, FileText, FileUp } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { href, navigate, type ImportDialogProps } from '@/app'
+import { href, navigate, useToday, type ImportDialogProps } from '@/app'
 import { fmtDate } from '@/core/dates'
-import { put, useLedger } from '@/core/store'
+import { put, snapshot, useLedger } from '@/core/store'
 import type { Account, Category, Cents } from '@/core/types'
 import {
   analyzeCsv, csvToDrafts, decodeFile, detectFormat, parseImportFile, prepareImport, toTransactions, type CsvMapping, type DateOrder, type ImportRow,
 } from '@/data/import'
+import { openingChanges, planOpenings } from '@/data/opening'
 import { Badge, Button, CategoryIcon, Checkbox, confirm, Dialog, EmptyState, Money, Segmented, Select, Switch, toast, type SelectOption } from '@/ui'
+import { openingResult, undecided, type OpeningChoices } from './opening'
+import { OpeningNote } from './OpeningNote'
 import { accountOption, byOrder, categoryOption, count } from './shared'
 import './transactions.css'
 import { useWindowed } from './useWindowed'
@@ -19,7 +22,7 @@ const ORDERS: { value: DateOrder; label: string }[] = [
 const TRANSFER = 'transfer:'
 
 interface Source { name: string; text: string }
-interface Result { imported: number; moneyIn: Cents; moneyOut: Cents; skipped: number; unread: number; uncategorised: number; accountId: string; undo: () => void }
+interface Result { imported: number; moneyIn: Cents; moneyOut: Cents; skipped: number; unread: number; uncategorised: number; accountId: string; balances: string[]; undo: () => void }
 
 export default function ImportDialog({ onClose }: ImportDialogProps) {
   const { accounts } = useLedger()
@@ -75,6 +78,7 @@ function ChooseFile({ onChoose, onClose }: { onChoose: (source: Source) => void;
 
 function Flow({ source, accounts, onBack, onClose }: { source: Source; accounts: Account[]; onBack: () => void; onClose: () => void }) {
   const ledger = useLedger()
+  const today = useToday()
   const csv = detectFormat(source.name, source.text) === 'csv'
   const fallbackDateOrder = ledger.settings.locale.endsWith('US') ? 'mdy' as const : 'dmy' as const
   const analysis = useMemo(() => (csv ? analyzeCsv(source.text, { fallbackDateOrder }) : null), [csv, source, fallbackDateOrder])
@@ -84,6 +88,7 @@ function Flow({ source, accounts, onBack, onClose }: { source: Source; accounts:
   const [part, setPart] = useState<string | null>(null)
   const [tried, setTried] = useState(false)
   const [rows, setRows] = useState<ImportRow[] | null>(null)
+  const [openings, setOpenings] = useState<OpeningChoices>({})
   const [result, setResult] = useState<Result | null>(null)
 
   const parsed = useMemo(() => parseImportFile(source.name, source.text, { dateOrder, fallbackDateOrder }), [source, dateOrder, fallbackDateOrder])
@@ -107,11 +112,14 @@ function Flow({ source, accounts, onBack, onClose }: { source: Source; accounts:
     const save = () => {
       const transactions = toTransactions(rows, { accountId, categories: ledger.categories, now: Date.now() })
       const store = useLedger.getState()
-      store.commit(`Import ${count(transactions.length)}`, transactions.map((t) => put('transactions', t))).catch(() => undefined)
+      const data = snapshot(store)
+      const changes = transactions.map((after) => ({ after }))
+      const plans = planOpenings(data, changes, today)
+      store.commit(`Import ${count(transactions.length)}`, [...transactions.map((t) => put('transactions', t)), ...openingChanges(data, changes, plans, openings)]).catch(() => undefined)
       const batch = useLedger.getState().past.at(-1)
       const chosen = rows.filter((r) => r.selected)
       setResult({
-        imported: transactions.length, accountId, skipped: rows.length - chosen.length, unread: errors.length,
+        imported: transactions.length, accountId, balances: openingResult(plans, openings), skipped: rows.length - chosen.length, unread: errors.length,
         moneyIn: chosen.reduce((s, r) => s + Math.max(0, r.draft.amount), 0), moneyOut: chosen.reduce((s, r) => s - Math.min(0, r.draft.amount), 0),
         uncategorised: transactions.filter((t) => t.type !== 'transfer' && !t.categoryId && !t.splits?.length).length,
         undo: () => {
@@ -122,7 +130,7 @@ function Flow({ source, accounts, onBack, onClose }: { source: Source; accounts:
         },
       })
     }
-    return <Review title={title} rows={rows} setRows={setRows} accountId={accountId} unread={errors} onBack={() => setRows(null)} onSave={save} onClose={() => void leave()} />
+    return <Review title={title} rows={rows} setRows={setRows} accountId={accountId} unread={errors} openings={openings} onOpenings={setOpenings} onBack={() => setRows(null)} onSave={save} onClose={() => void leave()} />
   }
 
   const next = () => {
@@ -206,11 +214,15 @@ const STATUS = {
 } as const
 type View = 'all' | keyof typeof STATUS
 
-function Review({ title, rows, setRows, accountId, unread, onBack, onSave, onClose }: {
+function Review({ title, rows, setRows, accountId, unread, openings, onOpenings, onBack, onSave, onClose }: {
   title: string; rows: ImportRow[]; setRows: (rows: ImportRow[]) => void; accountId: string; unread: { line: number; message: string }[]
-  onBack: () => void; onSave: () => void; onClose: () => void
+  openings: OpeningChoices; onOpenings: (choices: OpeningChoices) => void; onBack: () => void; onSave: () => void; onClose: () => void
 }) {
-  const { categories, accounts, transactions } = useLedger()
+  const ledger = useLedger()
+  const { categories, accounts, transactions } = ledger
+  const today = useToday()
+  const [tried, setTried] = useState(false)
+  const top = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>('all')
   const saving = useRef(false)
   const tally = useMemo(() => {
@@ -240,17 +252,32 @@ function Review({ title, rows, setRows, accountId, unread, onBack, onSave, onClo
   const on = choosable.filter((i) => rows[i].selected).length
   const setAll = (selected: boolean) => { const set = new Set(choosable); setRows(rows.map((r, i) => (set.has(i) ? { ...r, selected } : r))) }
   const total = rows.filter((r) => r.selected).length
+  const plans = useMemo(
+    () => planOpenings(ledger, toTransactions(rows, { accountId, categories, now: 0 }).map((after) => ({ after })), today),
+    [ledger, rows, accountId, categories, today],
+  )
+  const save = () => {
+    if (saving.current) return
+    if (undecided(plans, openings)) {
+      setTried(true)
+      requestAnimationFrame(() => top.current?.querySelector<HTMLElement>('.tx-opening [aria-invalid]')?.focus())
+      return
+    }
+    saving.current = true
+    onSave()
+  }
   return (
     <Dialog
       open onClose={onClose} title={title} size="xl" description={accounts.find((a) => a.id === accountId)?.name}
       footer={
         <>
           <Button variant="ghost" onClick={onBack}>Back</Button><span className="grow" />
-          <Button variant="primary" disabled={!total} onClick={() => { if (!saving.current) { saving.current = true; onSave() } }}>{total ? `Import ${count(total)}` : 'Nothing selected'}</Button>
+          <Button variant="primary" disabled={!total} onClick={save}>{total ? `Import ${count(total)}` : 'Nothing selected'}</Button>
         </>
       }
     >
-      <div className="stack-sm">
+      <div ref={top} className="stack-sm">
+        <OpeningNote plans={plans} choices={openings} onChange={onOpenings} tried={tried} />
         <Segmented
           className="tx-seg" label="Show" size="sm" value={view} onChange={setView}
           options={([['all', 'All'], ['new', 'New'], ['possible', 'Possible duplicates'], ['imported', 'Duplicates']] as const).map(([value, label]) => ({ value, label: `${label} ${tally[value]}`, disabled: value !== 'all' && !tally[value] }))}
@@ -309,6 +336,7 @@ function Summary({ result: r, title, onClose }: { result: Result; title: string;
           {r.unread > 0 && <><dt className="text-2">Rows that could not be read</dt><dd>{r.unread}</dd></>}
           {r.uncategorised > 0 && <><dt className="text-2">Still uncategorised</dt><dd>{r.uncategorised}</dd></>}
         </dl>
+        {r.balances.map((text) => <p key={text} className="tx-done-note text-2">{text}</p>)}
       </div>
     </Dialog>
   )

@@ -18,7 +18,10 @@ export const txEffect = (tx: Pick<Transaction, 'type' | 'amount' | 'accountId' |
 export const compareTx = (a: Transaction, b: Transaction) =>
   a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-export interface EffectiveTrade { trade: Trade; date: ISODate; /** Signed. */ shares: number; /** Signed account cash. */ cash: Cents }
+export interface EffectiveTrade { trade: Trade; date: ISODate; /** Signed. */ shares: number; /** Signed account cash; 0 for shares already owned. */ cash: Cents
+  /** What a buy adds to the cost basis, fee included. 0 for sells. */
+  cost: Cents
+}
 
 /** Trades per holding, oldest first (buys before sells on one day). Sells are capped at the shares held. */
 export const effectiveTrades = (data: LedgerData): Map<string, EffectiveTrade[]> => {
@@ -32,12 +35,22 @@ export const effectiveTrades = (data: LedgerData): Map<string, EffectiveTrade[]>
     const left = have + (t.kind === 'buy' ? n : -n)
     held.set(t.holdingId, left < 1e-9 ? 0 : left)
     const gross = Math.round(n * t.price)
-    const row = { trade: t, date: t.date, shares: t.kind === 'buy' ? n : -n, cash: t.kind === 'buy' ? -gross - t.fee : gross - t.fee }
+    const cost = t.kind === 'buy' ? gross + t.fee : 0
+    const row = { trade: t, date: t.date, shares: t.kind === 'buy' ? n : -n, cash: t.kind === 'sell' ? gross - t.fee : t.alreadyOwned ? 0 : -cost, cost }
     const list = out.get(t.holdingId)
     if (list) list.push(row)
     else out.set(t.holdingId, [row])
   }
   return out
+}
+
+/** The first day the matching accounts are worth anything: when they were opened, or when shares already owned were bought. */
+export const trackedFrom = (data: LedgerData, match: (a: Account) => boolean = () => true): ISODate | undefined => {
+  const accounts = data.accounts.filter(match)
+  const ids = new Set(accounts.map((a) => a.id))
+  const holdings = new Set(data.holdings.filter((h) => ids.has(h.accountId)).map((h) => h.id))
+  const dates = [...accounts.map((a) => a.openingDate), ...data.trades.filter((t) => t.kind === 'buy' && t.alreadyOwned && holdings.has(t.holdingId)).map((t) => t.date)]
+  return dates.length ? dates.reduce((m, d) => (d < m ? d : m)) : undefined
 }
 
 const byDate = <T extends { date: ISODate }>(rows: T[]) => [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
@@ -144,12 +157,13 @@ export const register = (data: LedgerData, accountId: string): RegisterRow[] => 
   })
 }
 
-/** Dates to sample in a range, always ending on `to`. Months sample at month end. */
+/** Dates to sample in a range, always starting on `from` and ending on `to`. Months sample at month end in between. */
 export const sampleDates = (from: ISODate, to: ISODate, step: Step = 'day'): ISODate[] => {
   if (from > to) return []
   const out: ISODate[] = []
   if (step === 'month') {
-    for (const m of monthRange(monthOf(from), monthOf(to))) if (monthEnd(m) < to) out.push(monthEnd(m))
+    if (from < to) out.push(from)
+    for (const m of monthRange(monthOf(from), monthOf(to))) if (monthEnd(m) > from && monthEnd(m) < to) out.push(monthEnd(m))
   } else for (let d = from; d < to; d = addDays(d, step === 'day' ? 1 : 7)) out.push(d)
   out.push(to)
   return out

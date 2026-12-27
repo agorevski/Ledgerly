@@ -1,16 +1,17 @@
 import { addDays, diffDays } from '@/core/dates'
-import { del, put, type Change } from '@/core/store'
+import { decimalOf, parseNumber as parse } from '@/core/number'
+import { del, put, useLedger, type Change } from '@/core/store'
 import type { Account, AccountKind, Cents, ISODate, LedgerData, Recurring, ScenarioItem, Transaction } from '@/core/types'
-import { isDebt, register, type RegisterRow, type Step } from '@/engine'
+import { isDebt, register, trackedFrom, type RegisterRow, type Step } from '@/engine'
 
-/** Parses "1,234.5678", "5.9%" or "1.234,5". Null when not a number. */
-export const parseNumber = (input: string): number | null => {
-  let s = input.trim().replace(/[\s%$€£]/g, '').replace(/−/g, '-')
-  if (!/^-?[\d.,]*\d[\d.,]*$/.test(s)) return null
-  const comma = s.lastIndexOf(',')
-  if (comma > s.lastIndexOf('.') && (s.includes('.') || !/^-?\d{1,3}(,\d{3})+$/.test(s))) s = s.replace(/\./g, '').replace(',', '.')
-  const n = Number(s.replace(/,/g, ''))
-  return Number.isFinite(n) ? n : null
+const ledgerLocale = () => useLedger.getState().settings.locale
+/** parseNumber from core, reading ambiguous separators as the ledger locale does. */
+export const parseNumber = (input: string, locale = ledgerLocale()): number | null => parse(input, decimalOf(locale))
+
+/** A number as text that parseNumber reads back unchanged, for filling in a field. */
+export const numberText = (n: number, locale = ledgerLocale()): string => {
+  const s = String(n)
+  return (s.includes('e') ? n.toFixed(12).replace(/\.?0+$/, '') : s).replace('.', decimalOf(locale))
 }
 
 /** Days for short ranges, weeks up to two years or so, then months. */
@@ -26,7 +27,8 @@ export const stepFor = (from: ISODate, to: ISODate): Step => {
 export const baseDate = (data: LedgerData, start: ISODate, end: ISODate, match: (a: Account) => boolean = () => true): ISODate => {
   const ids = new Set(data.accounts.filter(match).map((a) => a.id))
   let first = end
-  for (const a of data.accounts) if (ids.has(a.id) && a.openingDate < first) first = a.openingDate
+  const tracked = trackedFrom(data, match)
+  if (tracked && tracked < first) first = tracked
   for (const t of data.transactions) if (t.date < first && (ids.has(t.accountId) || (t.toAccountId && ids.has(t.toAccountId)))) first = t.date
   const before = addDays(start, -1)
   return before > first ? before : first

@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import type { Holding, Trade } from '@/core/types'
 import { byCategory, byMerchant, monthToDate, previousRange, summary } from './aggregate'
 import { account, ledger, tx } from './fixtures'
-import { investmentReturn, portfolio, positions } from './investments'
-import { balances, netWorth, netWorthSeries, register } from './ledger'
+import { investmentReturn, investmentSeries, portfolio, positions } from './investments'
+import { balances, netWorth, netWorthSeries, register, trackedFrom } from './ledger'
 
 test('a card payment moves money but is neither income nor expense', () => {
   const d = ledger({ transactions: [
@@ -60,6 +60,17 @@ test('investment value is cash plus shares at the latest price, and matches net 
   expect([r.from, r.gain, r.ratio]).toEqual(['2026-01-01', 29900, 29900 / 40000])
 })
 
+test('shares already owned have a cost and count as put in, but never touch cash', () => {
+  const d = { ...investing(), trades: [{ ...trade('1', '2024-06-01', 'buy', 10, 1000, 50), alreadyOwned: true }, trade('2', '2026-02-20', 'sell', 4, 3000)] }
+  expect(positions(d, '2026-02-01')[0]).toMatchObject({ costBasis: 10050, shares: 10 })
+  expect(portfolio(d, '2026-02-01')).toMatchObject({ cash: 40000, total: 50000 })
+  expect(portfolio(d, '2026-02-28')).toMatchObject({ cash: 52000, realised: 12000 - 4020 })
+  expect(register(d, 'inv').map((r) => [r.effect, r.balance])).toEqual([[0, 0], [40000, 40000], [12000, 52000]])
+  expect(investmentSeries(d, '2026-01-01', '2026-02-28').at(-1)).toMatchObject({ value: 70000, contributed: 50050 })
+  expect(investmentReturn(d, '2024-01-01', '2026-02-28')).toMatchObject({ from: '2024-06-01', gain: 19950 })
+  expect(trackedFrom(d)).toBe('2024-06-01')
+})
+
 test('sells are capped at the shares held', () => {
   const d = { ...investing(), trades: [trade('1', '2026-01-02', 'buy', 1, 1000), trade('2', '2026-01-03', 'sell', 5, 1000)] }
   expect(positions(d, '2026-02-28')[0]).toMatchObject({ shares: 0, costBasis: 0, realised: 0 })
@@ -70,7 +81,7 @@ test('assets use the latest valuation, and the series matches single dates', () 
   const d = investing()
   d.accounts.push(account({ id: 'home', kind: 'asset', openingBalance: 500, valuations: [{ date: '2026-02-01', value: 900 }] }))
   const s = netWorthSeries(d, '2026-01-01', '2026-02-20', 'month')
-  expect(s.map((p) => p.date)).toEqual(['2026-01-31', '2026-02-20'])
+  expect(s.map((p) => p.date)).toEqual(['2026-01-01', '2026-01-31', '2026-02-20'])
   for (const p of netWorthSeries(d, '2026-01-01', '2026-02-20')) expect(p).toEqual(netWorth(d, p.date))
   expect(balances(d, '2026-01-31').home).toBe(500)
   expect(balances(d, '2026-02-01').home).toBe(900)

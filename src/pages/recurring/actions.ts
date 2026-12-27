@@ -1,6 +1,7 @@
 import { addDays, fmtDate, todayISO } from '@/core/dates'
 import { del, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { ISODate, LedgerData, Recurring, Reminder, Transaction } from '@/core/types'
+import { unattendedOpenings } from '@/data/opening'
 import { autopayDue, postOccurrence, skipNext } from '@/engine'
 import { toast, toastUndo } from '@/ui'
 import { realign, suggestionKey, type Suggestion } from './logic'
@@ -36,7 +37,7 @@ export const completeOccurrence = (id: string, due: ISODate, overrides: Partial<
     toast({ message: 'That one is already recorded.', tone: 'info' })
     return false
   }
-  commit(`Record ${r.name}`, [put('transactions', { ...posted.transaction, createdAt: Date.now() }), put('recurring', posted.recurring)],
+  commit(`Record ${r.name}`, [put('transactions', { ...posted.transaction, createdAt: Date.now() }), put('recurring', posted.recurring), ...unattendedOpenings(snapshot(), [posted.transaction], todayISO())],
     r.type === 'income' ? `${r.name} received` : `${r.name} marked paid`)
   return true
 }
@@ -52,7 +53,7 @@ export const skipOccurrence = (id: string) => {
 /** The rows to save for an item, including anything autopay should already have posted. */
 const withAutopay = (data: LedgerData, r: Recurring, today: ISODate) => {
   const { transactions, recurring } = autopayDue({ ...data, recurring: [r] }, today)
-  return { changes: [...transactions.map((t) => put('transactions', t)), put('recurring', recurring[0] ?? r)], posted: transactions.length }
+  return { changes: [...transactions.map((t) => put('transactions', t)), put('recurring', recurring[0] ?? r), ...unattendedOpenings(data, transactions, today)], posted: transactions.length }
 }
 
 export const saveRecurring = (r: Recurring, isNew: boolean, linkIds: string[] = []) => {

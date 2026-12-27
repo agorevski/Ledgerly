@@ -3,6 +3,7 @@ import { useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { todayISO } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { LedgerData } from '@/core/types'
+import { readBackup, RestoreDialog, type Restore } from '@/pages/settings/Restore'
 import { Button, Select, TextField, toast } from '@/ui'
 import { Logo } from './Logo'
 import { requestPersistence } from './pwa'
@@ -21,17 +22,16 @@ export function Onboarding() {
   const [step, setStep] = useState<'choose' | 'fresh'>('choose')
   const [busy, setBusy] = useState<'sample' | 'fresh' | 'restore' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [restore, setRestore] = useState<Restore | null>(null)
   const file = useRef<HTMLInputElement>(null)
 
-  const start = async (kind: NonNullable<typeof busy>, make: () => Promise<LedgerData>, welcome: string) => {
+  const start = async (kind: 'sample' | 'fresh', make: () => Promise<LedgerData>, welcome: string) => {
     setBusy(kind)
     setError(null)
     try {
       const data = await make()
-      if (kind !== 'restore') {
-        const { theme, accent, density } = useLedger.getState().settings
-        data.settings = { ...data.settings, theme, accent, density }
-      }
+      const { theme, accent, density } = useLedger.getState().settings
+      data.settings = { ...data.settings, theme, accent, density }
       navigate(href('dashboard'))
       await useLedger.getState().replaceAll({ ...data, settings: { ...data.settings, onboarded: true } })
       void requestPersistence()
@@ -41,16 +41,18 @@ export function Onboarding() {
       setBusy(null)
     }
   }
-  const restore = (e: ChangeEvent<HTMLInputElement>) => {
+  const choose = async (e: ChangeEvent<HTMLInputElement>) => {
     const chosen = e.target.files?.[0]
     e.target.value = ''
     if (!chosen) return
-    void start('restore', async () => {
-      const { parseBackup } = await import('@/data/export')
-      const result = parseBackup(await chosen.text())
-      if (!result.ok) throw new Error(result.errors.slice(0, 3).join(' '))
-      return result.data
-    }, 'Backup restored')
+    setBusy('restore')
+    setError(null)
+    try {
+      setRestore(await readBackup(chosen))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+    setBusy(null)
   }
 
   return (
@@ -69,7 +71,7 @@ export function Onboarding() {
               />
               <Option icon={<NotebookPen size={19} />} tone="info" title="Start fresh" text="Set up your own accounts." disabled={!!busy} onClick={() => { setError(null); setStep('fresh') }} />
               <Option icon={<ArchiveRestore size={19} />} tone="warning" title="Restore a backup" text="Continue from a Ledgerly backup file." busy={busy === 'restore'} disabled={!!busy} onClick={() => file.current?.click()} />
-              <input ref={file} type="file" accept=".json,application/json" hidden onChange={restore} />
+              <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => void choose(e)} />
             </div>
           </>
         ) : (
@@ -79,6 +81,7 @@ export function Onboarding() {
           />
         )}
         {error && <div role="alert" className="onboarding-error">{error}</div>}
+        {restore && <RestoreDialog restore={restore} onClose={() => setRestore(null)} />}
         <p className="onboarding-foot"><Lock size={15} aria-hidden />Everything stays in this browser. No account, no server.</p>
       </div>
     </main>

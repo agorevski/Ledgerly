@@ -23,7 +23,11 @@ export function useDescribe(data: LedgerData, account: Account) {
     return (r: RegisterRow) => {
       if (r.trade) {
         const h = holdings.get(r.trade.holdingId)
-        return { payee: `${r.trade.kind === 'buy' ? 'Bought' : 'Sold'} ${h?.symbol || h?.name || 'holding'}`, detail: `${r.trade.shares.toLocaleString('en-US', { maximumFractionDigits: 6 })} shares`, category: undefined }
+        const owned = r.trade.kind === 'buy' && r.trade.alreadyOwned
+        return {
+          payee: `${owned ? 'Already owned' : r.trade.kind === 'buy' ? 'Bought' : 'Sold'} ${h?.symbol || h?.name || 'holding'}`,
+          detail: `${r.trade.shares.toLocaleString('en-US', { maximumFractionDigits: 6 })} shares${owned ? ', no cash used' : ''}`, category: undefined,
+        }
       }
       const t = r.tx!
       if (t.type === 'transfer') {

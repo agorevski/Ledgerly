@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { href } from '@/app'
 import { pct } from '@/core/money'
 import { Button, Card, EmptyState, MerchantAvatar, Money, ProgressBar, TextField } from '@/ui'
-import { parseNumber } from '../accounts/logic'
+import { numberText, parseNumber } from '../accounts/logic'
 import { breaches, DEFAULT_LIMITS, knownText, knownSlices, LIMIT_VIEWS, nameOf, ownershipText, rowsOf, type LimitView } from './logic'
 import { fundCosts, fundOverlaps, overlapAnswer, OverlapList } from './funds'
 import { sentence } from './Breakdown'
@@ -79,7 +79,7 @@ function LimitsCard({ ctx }: { ctx: PageContext }) {
 
 function Limit({ ctx, view }: { ctx: PageContext; view: LimitView }) {
   const limit = ctx.limits[view]
-  const [text, setText] = useState(limit === null ? '' : String(limit))
+  const [text, setText] = useState(limit === null ? '' : numberText(limit))
   const b = ctx.report.breakdowns[view]
   const top = knownSlices(b)[0]
   const n = parseNumber(text)

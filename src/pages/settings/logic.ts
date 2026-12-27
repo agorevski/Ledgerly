@@ -1,5 +1,5 @@
 import { del, put, TABLES, type Change } from '@/core/store'
-import type { Category, LedgerData, Rule, Transaction } from '@/core/types'
+import type { Category, ColdTable, LedgerData, Rule, Transaction } from '@/core/types'
 
 export interface Usage { transactions: number; budgets: number; recurring: number; rules: number }
 const NONE: Usage = { transactions: 0, budgets: 0, recurring: 0, rules: 0 }
@@ -92,5 +92,8 @@ export const ruleMatches = (data: Pick<LedgerData, 'transactions' | 'rules' | 'c
 export const TABLE_LABELS: Record<(typeof TABLES)[number], string> = {
   accounts: 'Accounts', transactions: 'Transactions', categories: 'Categories', budgets: 'Budgets', recurring: 'Recurring payments', goals: 'Goals',
   holdings: 'Holdings', trades: 'Trades', reminders: 'Reminders', rules: 'Payee rules', scenarios: 'Saved scenarios',
+  institutions: 'Institutions', connections: 'Connections', sourceAccounts: 'Linked source accounts', securities: 'Securities', activities: 'Investment activity',
+  balanceSnapshots: 'Balance records', retirementDetails: 'Retirement details', importBatches: 'Imports', importTemplates: 'Import templates', syncRuns: 'Sync history',
 }
+export const COLD_LABELS: Record<ColdTable, string> = { sourceRecords: 'Original imported rows', auditLog: 'Import log entries' }
 export const formatBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`)

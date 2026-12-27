@@ -1,18 +1,32 @@
 import Dexie, { type Table } from 'dexie'
 import { create } from 'zustand'
-import type { LedgerData, Settings, TableName, Tables, WidgetId } from './types'
+import type { ColdTable, LedgerData, Settings, TableName, Tables, WidgetId } from './types'
 import { configureMoney } from './money'
 
-export const TABLES: Exclude<TableName, 'settings'>[] = [
+export const COLD: ColdTable[] = ['sourceRecords', 'auditLog']
+export const TABLES: Exclude<TableName, 'settings' | ColdTable>[] = [
   'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'goals',
   'holdings', 'trades', 'reminders', 'rules', 'scenarios',
+  'institutions', 'connections', 'sourceAccounts', 'securities', 'activities', 'balanceSnapshots',
+  'retirementDetails', 'importBatches', 'importTemplates', 'syncRuns',
 ]
-const ALL: TableName[] = [...TABLES, 'settings']
+const ALL: TableName[] = [...TABLES, 'settings', ...COLD]
+const V1: TableName[] = [
+  'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'goals', 'holdings', 'trades', 'reminders', 'rules', 'scenarios', 'settings',
+]
+const INDEXES: Partial<Record<TableName, string>> = {
+  transactions: 'id, date',
+  sourceRecords: 'id, batchId, fingerprint, targetId, [sourceAccountId+externalId]',
+  auditLog: 'id, at, batchId',
+}
 
 class LedgerDB extends Dexie {
   constructor() {
     super('ledgerly')
-    this.version(1).stores(Object.fromEntries(ALL.map((t) => [t, t === 'transactions' ? 'id, date' : 'id'])))
+    const stores = (tables: TableName[]) => Object.fromEntries(tables.map((t) => [t, INDEXES[t] ?? 'id']))
+    this.version(1).stores(stores(V1))
+    // Additive: only new, empty tables, so data from version 1 is untouched.
+    this.version(2).stores(stores(ALL))
   }
 }
 const db = new LedgerDB()
@@ -38,21 +52,34 @@ export type Change = { [K in TableName]: { table: K; id: string; row: Tables[K] 
 export const put = <K extends TableName>(table: K, row: Tables[K]) => ({ table, id: row.id, row }) as unknown as Change
 export const del = (table: TableName, id: string) => ({ table, id, row: null }) as Change
 
-interface Batch { label: string; undo: Change[]; redo: Change[] }
+export type ColdData = { [K in ColdTable]: Tables[K][] }
+
+/** Settings are undone field by field, because other fields change without going through undo history. */
+interface Batch { label: string; undo: Change[]; redo: Change[]; settings?: { undo: Partial<Settings>; redo: Partial<Settings> } }
+
+const settingsDiff = (from: Settings, to: Settings) => {
+  const keys = [...new Set([...Object.keys(from), ...Object.keys(to)])] as (keyof Settings)[]
+  const changed = keys.filter((k) => JSON.stringify(from[k]) !== JSON.stringify(to[k]))
+  const pick = (s: Settings) => Object.fromEntries(changed.map((k) => [k, s[k]])) as Partial<Settings>
+  return changed.length ? { undo: pick(from), redo: pick(to) } : undefined
+}
 
 interface LedgerState extends LedgerData {
   ready: boolean
   saveError: string | null
   past: Batch[]
   future: Batch[]
-  /** Applies changes atomically in memory, records undo, then persists in one IndexedDB transaction. */
+  /**
+   * Applies changes atomically in memory, records undo, then persists in one IndexedDB transaction.
+   * With undoable: false the undo history is cleared.
+   */
   commit: (label: string, changes: Change[], opts?: { undoable?: boolean }) => Promise<void>
   /** Returns the label of what was undone. */
   undo: () => string | null
   redo: () => string | null
   updateSettings: (patch: Partial<Settings>) => Promise<void>
   /** Replaces every table (restore, sample data, reset). Clears undo history. */
-  replaceAll: (data: LedgerData) => Promise<void>
+  replaceAll: (data: LedgerData, cold?: ColdData) => Promise<void>
   load: () => Promise<void>
 }
 
@@ -68,8 +95,8 @@ const applyChanges = (state: LedgerData, changes: Change[]) => {
     else byTable.set(c.table, [c])
   }
   for (const [table, list] of byTable) {
+    if (table === 'sourceRecords' || table === 'auditLog') continue
     if (table === 'settings') {
-      inverse.push(put('settings', state.settings))
       next.settings = list[list.length - 1].row ?? defaultSettings()
       continue
     }
@@ -100,35 +127,57 @@ const transact = (tables: TableName[], fn: () => Promise<void>): Promise<void> =
     .transaction('rw', tables, fn)
 const tbl = (t: TableName) => db.table(t) as Table<unknown, string>
 
-const persist = (changes: Change[]) =>
-  enqueue(() =>
-    transact([...new Set(changes.map((c) => c.table))], async () => {
-      for (const c of changes) {
+/**
+ * Changes shown in memory but not yet on disk, oldest first. A failed write stays here and is
+ * written with the next one, so later data can never be saved without what it depends on.
+ */
+let pending: Change[] = []
+export const hasUnsavedChanges = () => pending.length > 0
+
+const flush = () =>
+  enqueue(async () => {
+    const batch = pending
+    if (!batch.length) return
+    await transact([...new Set(batch.map((c) => c.table))], async () => {
+      for (const c of batch) {
         if (c.row) await tbl(c.table).put(c.row)
         else await tbl(c.table).delete(c.id)
       }
-    }),
-  )
+    })
+    pending = pending.slice(batch.length)
+  })
+
+const RETRY_MS = 5000
+let retry: ReturnType<typeof setTimeout> | undefined
 
 export const useLedger = create<LedgerState>((set, get) => {
-  const run = async (changes: Change[], extra: Partial<LedgerState>) => {
-    set({ ...applyChanges(get(), changes).next, ...extra })
-    configureMoney(get().settings.currency, get().settings.locale)
+  const save = async () => {
+    clearTimeout(retry)
     try {
-      await persist(changes)
+      await flush()
       set({ saveError: null })
       channel?.postMessage('changed')
     } catch (e) {
       set({ saveError: e instanceof Error ? e.message : String(e) })
+      clearTimeout(retry)
+      retry = setTimeout(() => void save().catch(() => undefined), RETRY_MS)
       throw e
     }
+  }
+  const run = (changes: Change[], extra: Partial<LedgerState>) => {
+    set({ ...applyChanges(get(), changes).next, ...extra })
+    configureMoney(get().settings.currency, get().settings.locale)
+    pending = [...pending, ...changes]
+    return save()
   }
   const step = (from: 'past' | 'future') => {
     const list = get()[from]
     const batch = list[list.length - 1]
     if (!batch) return null
     const other = from === 'past' ? 'future' : 'past'
-    void run(from === 'past' ? batch.undo : batch.redo, {
+    const patch = batch.settings?.[from === 'past' ? 'undo' : 'redo']
+    const changes = [...(from === 'past' ? batch.undo : batch.redo), ...(patch ? [put('settings', { ...get().settings, ...patch })] : [])]
+    void run(changes, {
       [from]: list.slice(0, -1),
       [other]: [...get()[other], batch],
     }).catch(() => undefined)
@@ -142,21 +191,29 @@ export const useLedger = create<LedgerState>((set, get) => {
     future: [],
     commit: (label, changes, opts) => {
       if (!changes.length) return Promise.resolve()
-      if (opts?.undoable === false) return run(changes, {})
-      const { inverse } = applyChanges(get(), changes)
-      return run(changes, { past: [...get().past.slice(-49), { label, undo: inverse, redo: changes }], future: [] })
+      // Undoing across a change that is not in the history could restore rows it replaced.
+      if (opts?.undoable === false) return run(changes, { past: [], future: [] })
+      const { inverse, next } = applyChanges(get(), changes)
+      const batch: Batch = {
+        label, undo: inverse, redo: changes.filter((c) => c.table !== 'settings'),
+        settings: next.settings && settingsDiff(get().settings, next.settings),
+      }
+      return run(changes, { past: [...get().past.slice(-49), batch], future: [] })
     },
     undo: () => step('past'),
     redo: () => step('future'),
     updateSettings: (patch) => run([put('settings', { ...get().settings, ...patch })], {}),
-    replaceAll: async (data) => {
+    replaceAll: async (input, cold) => {
+      const data = { ...emptyData(), ...input }
       await enqueue(() =>
         transact(ALL, async () => {
           for (const t of ALL) await tbl(t).clear()
           for (const t of TABLES) await tbl(t).bulkPut(data[t] as unknown[])
           await tbl('settings').put(data.settings)
-        }),
+          for (const t of COLD) if (cold) await tbl(t).bulkPut(cold[t] as unknown[])
+        }).then(() => { pending = [] }),
       )
+      clearTimeout(retry)
       set({ ...data, past: [], future: [], saveError: null, ready: true })
       configureMoney(data.settings.currency, data.settings.locale)
       channel?.postMessage('changed')
@@ -167,8 +224,10 @@ export const useLedger = create<LedgerState>((set, get) => {
         await Promise.all(TABLES.map(async (t) => { (data[t] as unknown[]) = await tbl(t).toArray() }))
         const saved = (await tbl('settings').get('settings')) as Settings | undefined
         data.settings = { ...defaultSettings(), ...saved }
-        configureMoney(data.settings.currency, data.settings.locale)
-        set({ ...data, ready: true })
+        // Edits made while reading, or that failed to save, are newer than what was read.
+        const merged = { ...data, ...applyChanges(data, pending).next }
+        configureMoney(merged.settings.currency, merged.settings.locale)
+        set({ ...merged, ready: true })
       }),
   }
 })
@@ -180,6 +239,13 @@ if (channel) {
     void useLedger.getState().load()
   }
 }
+
+/** Reads tables that are not held in memory. Write to them through commit() with { undoable: false }. */
+export const coldTable = <K extends ColdTable>(name: K) => db.table(name) as unknown as Table<Tables[K], string>
+export const readCold = async (): Promise<ColdData> => ({
+  sourceRecords: await coldTable('sourceRecords').toArray(),
+  auditLog: await coldTable('auditLog').toArray(),
+})
 
 /** Plain-data snapshot for engine calls and backups. */
 export const snapshot = (s: LedgerData = useLedger.getState()): LedgerData =>

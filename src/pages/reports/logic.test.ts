@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import { createSampleData } from '@/data/sample'
-import { liquidAt, netWorth, summary } from '@/engine'
+import { investmentReturn, liquidAt, netWorth, summary } from '@/engine'
 import { account, ledger, tx } from '@/engine/fixtures'
-import { annualReview, buckets, cashFlowReport, comparison, comparisonSpan, netWorthReport, sortRows, summariseBuckets, tableCsv, yearOverYear } from './logic'
+import { annualReview, buckets, cashFlowReport, comparison, comparisonSpan, investmentMonths, netWorthReport, sortRows, summariseBuckets, tableCsv, yearOverYear } from './logic'
 
 const today = '2026-12-27'
 const sample = createSampleData(today)
@@ -71,6 +71,22 @@ test('net worth report starts from opening balances and its months add up to the
   expect(r.end.net).toBe(netWorth(sample, today).net)
   expect(r.months.reduce((s, m) => s + m.change, 0)).toBe(r.end.net - r.start.net)
   expect(r.accounts.reduce((s, a) => s + a.change, 0)).toBe(r.end.net - r.start.net)
+})
+
+test('investments measure the first month from the day before the range, wherever it starts', () => {
+  const data = ledger({
+    accounts: [account({ id: 'chk', kind: 'checking' }), account({ id: 'inv', kind: 'investment', openingBalance: 100000 })],
+    transactions: [
+      tx({ date: '2026-02-10', amount: 50000, type: 'transfer', toAccountId: 'inv' }), tx({ date: '2026-02-20', amount: 700, type: 'income', accountId: 'inv' }),
+      tx({ date: '2026-03-20', amount: 3000, type: 'transfer', toAccountId: 'inv' }), tx({ date: '2026-03-25', amount: 40, type: 'income', accountId: 'inv' }),
+    ],
+  })
+  expect(investmentMonths(data, { from: '2026-03-15', to: '2026-04-10' }).map((m) => [m.from, m.added, m.gain, m.value])).toEqual([
+    ['2026-03-15', 3000, 40, 153740], ['2026-04-01', 0, 0, 153740],
+  ])
+  for (const span of [{ from: '2026-10-15', to: today }, { from: '2026-12-10', to: '2026-12-20' }, { from: '2026-10-01', to: '2026-11-30' }, { from: '2020-01-05', to: today }]) {
+    expect(investmentMonths(sample, span).reduce((s, m) => s + m.gain, 0)).toBe(investmentReturn(sample, span.from, span.to).gain)
+  }
 })
 
 test('annual review compares the running year with the same days last year', () => {

@@ -6,6 +6,7 @@ import { addDays, addMonths, addMonthsToMonth, fmtDay, fmtDate, fmtMonth, fmtMon
 import { money0 as whole, pct } from '@/core/money'
 import { put, snapshot, useLedger } from '@/core/store'
 import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, Transaction } from '@/core/types'
+import { unattendedOpenings } from '@/data/opening'
 import {
   balances, budgetOverview, byCategory, byMonth, compareTx, goalStatus, insights, investmentSeries, monthToDate,
   netWorthSeries, portfolio, postOccurrence, summary, type BudgetStatus, type Forecast, type Insight, type Summary,
@@ -252,7 +253,7 @@ export function BillsWidget({ view }: Props) {
     const posted = recurring && postOccurrence(s, recurring, b.date, { date: b.date < today ? b.date : today, status: 'cleared', createdAt: Date.now() })
     if (!posted) return void toast({ tone: 'info', message: `${b.name} was already recorded` })
     // A failed save is reported by the shell.
-    void useLedger.getState().commit(`Mark ${b.name} as paid`, [put('transactions', posted.transaction), put('recurring', posted.recurring)]).catch(() => undefined)
+    void useLedger.getState().commit(`Mark ${b.name} as paid`, [put('transactions', posted.transaction), put('recurring', posted.recurring), ...unattendedOpenings(s, [posted.transaction], today)]).catch(() => undefined)
     toastUndo(`${b.name} marked as paid`)
     keepFocus(index)
   }

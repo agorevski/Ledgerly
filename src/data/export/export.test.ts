@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'vitest'
-import { emptyData } from '@/core/store'
+import { emptyData, type Change, type ColdData } from '@/core/store'
 import type { LedgerData } from '@/core/types'
+import { balances } from '@/engine'
+import { ledger, rec, tx } from '@/engine/fixtures'
 import { createSampleData } from '../sample'
 import { createStarterData } from '../starter'
-import { createBackup, csvText, parseBackup, transactionsToCsv } from './index'
+import { checkBackup, createBackup, csvText, emptyCold, parseBackup, transactionsToCsv } from './index'
 
 const sample = createSampleData('2026-12-27')
 const errorsAfter = (change: (file: { version: number; data: LedgerData }) => void) => {
-  const file = JSON.parse(createBackup(sample, 0))
+  const file = JSON.parse(createBackup(sample, emptyCold(), 0))
   change(file)
   const r = parseBackup(JSON.stringify(file))
   return r.ok ? [] : r.errors
@@ -15,16 +17,16 @@ const errorsAfter = (change: (file: { version: number; data: LedgerData }) => vo
 
 describe('backup', () => {
   test.each([['sample', sample], ['empty', emptyData()], ['starter', createStarterData('Sam', 'EUR', 'de-DE')]])('%s data round-trips identically', (_, data) => {
-    const text = createBackup(data, 5)
+    const text = createBackup(data, emptyCold(), 5)
     const r = parseBackup(text)
     if (!r.ok) throw new Error(r.errors.join('\n'))
     expect(r.data).toStrictEqual(data)
     expect(r.warnings).toEqual([])
-    expect(createBackup(r.data, 5)).toBe(text)
+    expect(createBackup(r.data, r.cold, 5)).toBe(text)
   })
 
   test('rejects files that are not usable backups', () => {
-    const text = createBackup(sample, 0)
+    const text = createBackup(sample, emptyCold(), 0)
     for (const [input, message] of [[text.slice(0, -50), 'not valid JSON'], ['[]', 'not a Ledgerly backup'], ['{"a":1}', 'not a Ledgerly backup'], ['null', 'not a Ledgerly backup']]) {
       const r = parseBackup(input)
       expect(r.ok ? '' : r.errors[0]).toContain(message)
@@ -66,13 +68,129 @@ describe('backup', () => {
     const old = {
       ...sample, holdings: sample.holdings.map(({ exposure: _, ...h }) => h), accounts: sample.accounts.map(({ taxTreatment: _, ...a }) => a),
     }
-    const r = parseBackup(createBackup(old, 0))
+    const r = parseBackup(createBackup(old, emptyCold(), 0))
     expect(r.ok && r.data).toStrictEqual(old)
   })
 
   test('a link to a deleted bill is only a warning', () => {
-    const r = parseBackup(createBackup({ ...sample, recurring: sample.recurring.filter((x) => x.id !== 'r-rent') }, 0))
+    const r = parseBackup(createBackup({ ...sample, recurring: sample.recurring.filter((x) => x.id !== 'r-rent') }, emptyCold(), 0))
     expect(r.ok && r.warnings[0]).toContain('r-rent')
+  })
+})
+
+describe('version 2', () => {
+  const batch = { id: 'b', createdAt: 1, connectionId: 'manual', kind: 'file' as const, accountIds: ['chk'], counts: { processed: 1, created: 1, updated: 0, duplicates: 0, review: 0, rejected: 0, removed: 0 }, status: 'applied' as const, warnings: [] }
+  const full = ledger({
+    transactions: [tx({ date: '2026-01-02', amount: 100, batchId: 'b', classification: 'fee' })],
+    institutions: [{ id: 'i', name: 'Bank', kind: 'bank' }],
+    connections: [{ id: 'c', providerId: 'plaid', institutionId: 'i', name: 'Bank', status: 'connected', createdAt: 1, schedule: 'daily' }],
+    sourceAccounts: [{ id: 's', connectionId: 'c', externalId: 'x', accountId: 'chk', name: 'Checking', lastSeenAt: 1 }],
+    securities: [{ id: 'sec', name: 'Fund', kind: 'etf' }],
+    activities: [{ id: 'a', accountId: 'chk', date: '2026-01-02', kind: 'dividend', quantity: '1.5', fee: 0, cash: 5, createdAt: 1 }],
+    balanceSnapshots: [{ id: 'n', accountId: 'chk', date: '2026-01-02', balance: 5, source: 'statement' }],
+    retirementDetails: [{ id: 'r', accountId: 'chk', asOf: '2026-01-02', origin: 'imported', vestedRatio: '0.5' }],
+    importBatches: [batch], importTemplates: [{ id: 't', name: 'T', signature: 'x', mapping: { any: [1] }, lastUsedAt: 1 }],
+    syncRuns: [{ id: 'y', connectionId: 'c', startedAt: 1, trigger: 'manual', status: 'succeeded', attempts: 1 }],
+  })
+  const cold: ColdData = {
+    sourceRecords: [{ id: 'q', batchId: 'b', sourceAccountId: 's', kind: 'transaction', fingerprint: 'f', original: { raw: ['x'] }, outcome: 'created', targetId: 'deleted-since' }],
+    auditLog: [{ id: 'l', at: 1, action: 'import', batchId: 'b' }],
+  }
+
+  test('every table round-trips, including those read on demand', () => {
+    const r = parseBackup(createBackup(full, cold, 0))
+    expect(r).toMatchObject({ ok: true, warnings: [] })
+    expect(r.ok && [r.data, r.cold]).toStrictEqual([full, cold])
+  })
+
+  test('checks the new tables', () => {
+    const broken = (change: (d: any) => void) => {
+      const file = JSON.parse(createBackup(full, cold, 0))
+      change(file.data)
+      const r = parseBackup(JSON.stringify(file))
+      return r.ok ? r.warnings : r.errors
+    }
+    expect(broken((d) => { d.activities[0].quantity = 1.5 })[0]).toContain('"quantity"')
+    expect(broken((d) => { d.sourceRecords[0].outcome = 'x' })[0]).toContain('"outcome"')
+    expect(broken((d) => { delete d.auditLog })).toEqual(['The "auditLog" section is missing or damaged.'])
+    expect(broken((d) => { delete d.connections })).toEqual(['The "connections" section is missing or damaged.'])
+    expect(broken((d) => { d.connections = [] })[0]).toContain('Source account 1 (Checking) refers to a connection')
+    expect(broken((d) => { d.importBatches = [] })[0]).toContain('refers to an import')
+    expect(broken((d) => { d.balanceSnapshots[0].accountId = 'gone' })[0]).toContain('Balance record 1')
+    expect(errorsAfter((f) => { (f.data.trades[0] as { alreadyOwned: unknown }).alreadyOwned = 'yes' })[0]).toContain('"alreadyOwned"')
+  })
+
+  test('restores version 1, which had none of these tables', () => {
+    const old = JSON.parse(createBackup(sample, emptyCold(), 0))
+    old.version = 1
+    for (const t of Object.keys(old.data)) if (!old.data[t].length && t !== 'settings') delete old.data[t]
+    const r = parseBackup(JSON.stringify(old))
+    expect(r.ok && [r.data, r.cold]).toStrictEqual([sample, emptyCold()])
+  })
+})
+
+describe('repair', () => {
+  const today = '2026-12-27'
+  const apply = (data: LedgerData, changes: Change[]) => {
+    const next = { ...data } as unknown as Record<string, { id: string }[]>
+    for (const c of changes) next[c.table] = [...next[c.table].filter((r) => r.id !== c.id), ...(c.row ? [c.row as { id: string }] : [])]
+    return next as unknown as LedgerData
+  }
+  const sorted = (d: LedgerData) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, Array.isArray(v) ? [...v].sort((a, b) => (a.id < b.id ? -1 : 1)) : v]))
+  const damaged = ledger({
+    transactions: [
+      tx({ id: '1', date: '2026-02-01', amount: 500, accountId: 'gone', payee: 'Cafe' }),
+      tx({ id: '2', date: '2026-03-01', amount: 700, type: 'transfer', toAccountId: 'gone' }),
+      tx({ id: '3', date: '2026-03-02', amount: 900, categoryId: 'nope' }),
+      tx({ id: '4', date: '2026-03-03', amount: 300, splits: [{ id: 'a', categoryId: 'food', amount: 100 }, { id: 'b', categoryId: 'lost', amount: 150 }] }),
+      tx({ id: '5', date: '2026-03-04', amount: 100, type: 'transfer' }),
+      tx({ id: '6', date: '2026-03-05', amount: 100, type: 'transfer', toAccountId: 'chk' }),
+      tx({ id: '7', date: '2026-03-06', amount: 50, categoryId: 'food' }),
+    ],
+    recurring: [rec({ id: 'twice', startDate: '2026-01-20', frequency: 'semimonthly' })],
+    rules: [{ id: 'rule', match: 'x', categoryId: 'lost' }],
+    trades: [{ id: 'trade', holdingId: 'none', date: '2026-01-01', kind: 'buy', shares: 2, price: 1000, fee: 0 }],
+  })
+
+  test('a flawed backup is reported when it is made, and offers a repair when it is restored', () => {
+    const made = checkBackup(damaged, emptyCold(), today)!
+    expect(made.errors.length).toBeGreaterThan(5)
+    const r = parseBackup(createBackup(damaged, emptyCold(), 0), today)
+    if (r.ok || !r.repaired) throw new Error('expected a repair')
+    expect(r.errors).toEqual(made.errors)
+    expect(parseBackup(createBackup(r.repaired.data, emptyCold(), 0)).ok).toBe(true)
+    expect(sorted(apply(damaged, made.repair!.changes))).toEqual(sorted(r.repaired.data))
+    expect(checkBackup(sample, emptyCold(), today)).toBeNull()
+  })
+
+  test('changes only what it lists, and no existing balance', () => {
+    const { data, steps, changes } = checkBackup(damaged, emptyCold(), today)!.repair!
+    const before = balances(damaged, today)
+    expect(balances(data, today)).toMatchObject(before)
+    expect(balances(data, today).gone).toBe(200)
+    expect(data.accounts.find((a) => a.id === 'gone')).toMatchObject({ name: 'Recovered account', openingBalance: 0, openingDate: '2026-02-01' })
+    expect(data.transactions.find((t) => t.id === '3')).not.toHaveProperty('categoryId')
+    expect(data.transactions.find((t) => t.id === '4')!.splits!.map((s) => s.amount)).toEqual([100, 150, 50])
+    expect(data.transactions.find((t) => t.id === '7')).toBe(damaged.transactions[6])
+    const listed = steps.flatMap((s) => [s.text, ...s.items]).join('\n')
+    for (const c of changes) {
+      const row = c.row ?? (damaged[c.table as 'trades'] as { id: string }[]).find((r) => r.id === c.id)!
+      const i = (damaged[c.table as 'trades'] as { id: string }[]).findIndex((r) => r.id === c.id)
+      expect(listed).toContain(i < 0 ? (row as unknown as { name: string }).name : { transactions: 'Transaction', recurring: 'Recurring payment', trades: 'Trade', rules: 'Rule' }[c.table as 'trades'] + ` ${i + 1}`)
+    }
+  })
+
+  test('offers nothing when a record itself is damaged', () => {
+    const file = JSON.parse(createBackup(damaged, emptyCold(), 0))
+    file.data.transactions[0].amount = 1.5
+    const r = parseBackup(JSON.stringify(file))
+    expect(!r.ok && r.repaired).toBeUndefined()
+  })
+
+  test('a missing account that held investments comes back as an investment account', () => {
+    const lost = { ...sample, accounts: sample.accounts.filter((a) => a.id !== 'brokerage') }
+    const { data } = checkBackup(lost, emptyCold(), today)!.repair!
+    expect(data.accounts.find((a) => a.id === 'brokerage')).toMatchObject({ kind: 'investment' })
   })
 })
 

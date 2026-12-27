@@ -1,14 +1,17 @@
 import { CircleCheck, Shapes, Tag, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { del, put, useLedger, type Change } from '@/core/store'
+import { useToday } from '@/app'
+import { put, useLedger, type Change } from '@/core/store'
 import type { Transaction, TxStatus } from '@/core/types'
 import { Button, confirm, IconButton, Menu, PopoverTrigger, Select, toast, toastUndo } from '@/ui'
 import { categorisable } from './filters'
 import { mergeTags } from './form'
-import { categoryOption, confirmReconciled, count, STATUS_OPTIONS, useLookup } from './shared'
+import { openingResult, sentences } from './opening'
+import { categoryOption, confirmReconciled, count, deleteTransactions, STATUS_OPTIONS, useLookup } from './shared'
 import { TagInput } from './TagInput'
 
 export function BulkBar({ selected, tags, onClear }: { selected: Transaction[]; tags: string[]; onClear: () => void }) {
+  const today = useToday()
   const apply = (label: string, message: string, targets: Transaction[], change: (t: Transaction) => Change) => {
     // The shell reports a failed write.
     useLedger.getState().commit(label, targets.map(change)).catch(() => undefined)
@@ -41,7 +44,10 @@ export function BulkBar({ selected, tags, onClear }: { selected: Transaction[]; 
     const ok = reconciled(selected)
       ? await confirmReconciled(reconciled(selected), n, 'delete')
       : await confirm({ title: `Delete ${count(n)}?`, message: 'You can undo this afterwards.', confirmLabel: 'Delete', tone: 'danger' })
-    if (ok) apply('Delete transactions', `${count(n)} deleted`, selected, (t) => del('transactions', t.id))
+    if (!ok) return
+    const plans = deleteTransactions('Delete transactions', selected, today)
+    toastUndo(sentences(`${count(n)} deleted`, openingResult(plans)))
+    onClear()
   }
   return (
     <div className="tx-bulk" role="region" aria-label="Actions for selected transactions">

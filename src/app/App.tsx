@@ -1,6 +1,6 @@
 import { CloudAlert } from 'lucide-react'
 import { Component, lazy, Suspense, useEffect, useRef, type ComponentType, type LazyExoticComponent, type ReactNode } from 'react'
-import { useLedger } from '@/core/store'
+import { hasUnsavedChanges, useLedger } from '@/core/store'
 import { Button, EmptyState, toast, UIHost } from '@/ui'
 import { useAppearance } from './appearance'
 import { CommandPalette } from './CommandPalette'
@@ -82,8 +82,13 @@ function Shell() {
     main.current?.focus({ preventScroll: true })
   }, [route])
   useEffect(() => {
-    if (saveError) toast({ id: 'save-error', tone: 'error', message: `Your last change was not saved. ${saveError}` })
+    if (saveError) toast({ id: 'save-error', tone: 'error', message: `Your latest changes are not saved yet. Ledgerly will keep trying, so leave this tab open. ${saveError}` })
   }, [saveError])
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (hasUnsavedChanges()) e.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
   useEffect(() => {
     if (autopayCheckedOn === today) return
     autopayCheckedOn = today

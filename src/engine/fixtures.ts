@@ -1,3 +1,4 @@
+import { emptyData } from '@/core/store'
 import type { Account, Budget, Category, Goal, LedgerData, Recurring, Transaction } from '@/core/types'
 
 /** Test data builders. Not exported from the engine index. */
@@ -19,9 +20,9 @@ export const goal = (g: Partial<Goal>): Goal => ({
 })
 const cat = (cid: string, kind: Category['kind'] = 'expense'): Category => ({ id: cid, name: cid, kind, icon: '', color: '' })
 export const ledger = (d: Partial<LedgerData> = {}): LedgerData => ({
+  ...emptyData(),
   accounts: [account({ id: 'chk', kind: 'checking' }), account({ id: 'sav', kind: 'savings' }), account({ id: 'card', kind: 'credit' }), account({ id: 'loan', kind: 'loan' })],
   categories: [cat('food'), cat('home'), cat('pay', 'income')],
-  transactions: [], recurring: [], budgets: [], goals: [], holdings: [], trades: [], reminders: [], rules: [], scenarios: [],
   settings: {
     id: 'settings', name: '', currency: 'USD', locale: 'en-US', theme: 'system', accent: 'green', density: 'comfortable', privacy: false,
     sidebarCollapsed: false, weekStart: 0, widgets: [], dismissed: [], onboarded: true, isSample: false,

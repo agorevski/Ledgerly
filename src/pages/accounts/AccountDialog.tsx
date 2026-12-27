@@ -4,7 +4,7 @@ import { newId, put, useLedger } from '@/core/store'
 import type { Account, AccountKind, Cents } from '@/core/types'
 import { isDebt } from '@/engine'
 import { ACCOUNT_KIND_ICON, Button, DatePicker, Dialog, Icon, MoneyInput, Select, TextArea, TextField, toast, toastUndo } from '@/ui'
-import { parseNumber, signed } from './logic'
+import { numberText, parseNumber, signed } from './logic'
 import { ColorField, KIND_LABEL } from './shared'
 
 const KINDS = Object.keys(KIND_LABEL) as AccountKind[]
@@ -20,7 +20,7 @@ const COLOR: Record<AccountKind, string> = {
 }
 /** Changing kind is limited to kinds whose balances mean the same thing. */
 const family = (k: AccountKind): AccountKind[] => (k === 'credit' || k === 'loan' ? ['credit', 'loan'] : k === 'investment' || k === 'asset' ? [k] : ['checking', 'savings', 'cash'])
-const text = (n?: number) => (n === undefined ? '' : String(n))
+const text = (n?: number) => (n === undefined ? '' : numberText(n))
 
 export function AccountDialog({ account, kind: initialKind = 'checking', onClose }: { account?: Account; kind?: AccountKind; onClose: () => void }) {
   const today = useToday()
@@ -64,6 +64,9 @@ export function AccountDialog({ account, kind: initialKind = 'checking', onClose
       ...(account?.valuations ? { valuations: account.valuations } : {}),
       ...(account?.reconciledThrough ? { reconciledThrough: account.reconciledThrough } : {}),
       ...(kind === 'investment' && account?.taxTreatment ? { taxTreatment: account.taxTreatment } : {}),
+      ...(account?.institutionId ? { institutionId: account.institutionId } : {}),
+      ...(account?.currency ? { currency: account.currency } : {}),
+      ...(account?.primarySource ? { primarySource: account.primarySource } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     }
     void useLedger.getState().commit(account ? 'Edit account' : 'Add account', [put('accounts', row)]).catch(() => undefined)

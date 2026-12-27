@@ -1,6 +1,7 @@
 import type { AssetClass } from '@/core/types'
 import { useLedger } from '@/core/store'
 import { HIDDEN_AMOUNT, usePrivacy } from '@/ui'
+import { numberText } from '../accounts/logic'
 
 export const CLASSES: Record<AssetClass, { label: string; color: string }> = {
   'us-stock': { label: 'US stocks', color: '#3b74d8' }, 'intl-stock': { label: 'International stocks', color: '#109c6c' }, bond: { label: 'Bonds', color: '#b98d14' },
@@ -19,4 +20,4 @@ export function usePriceText() {
 }
 /** Average costs are computed, so round them to cents unless the price is tiny. */
 export const roundCost = (cents: number) => (cents < 100 ? Number(cents.toPrecision(4)) : Math.round(cents))
-export const priceInput = (cents: number) => String(Number((cents / 100).toFixed(8)))
+export const priceInput = (cents: number) => numberText(Number((cents / 100).toFixed(8)))

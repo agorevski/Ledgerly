@@ -1,7 +1,7 @@
 import { addDays, addMonths, addMonthsToMonth, diffDays, fmtDate, fmtDay, fmtMonth, fmtMonthShort, fmtMonthYear, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
 import type { Account, AccountKind, Cents, ISODate, ISOMonth, LedgerData, Transaction } from '@/core/types'
 import {
-  byCategory, byDay, byMerchant, byMonth, isDebt, isLiquid, lines, netWorth, netWorthSeries, payeeKey, previousRange, savingsRate, summary, txEffect, valuesAt,
+  byCategory, byDay, byMerchant, byMonth, investmentReturn, investmentSeries, isDebt, isLiquid, lines, netWorth, netWorthSeries, payeeKey, previousRange, savingsRate, summary, trackedFrom, txEffect, valuesAt,
   type CategoryGroup, type Filter, type MerchantGroup, type MonthSummary, type NetWorthPoint, type Summary,
 } from '@/engine'
 import { csvText } from '@/data/export/csv'
@@ -208,15 +208,15 @@ export const categoryChanges = (now: CategoryGroup[], before: CategoryGroup[]): 
 /* Net worth */
 
 /** The first day there is anything to measure, so that opening balances do not look like growth. */
-const measuredFrom = (accounts: Account[], from: ISODate) => {
-  const opened = accounts.reduce<ISODate | undefined>((m, a) => (!m || a.openingDate < m ? a.openingDate : m), undefined)
+const measuredFrom = (data: LedgerData, from: ISODate) => {
+  const opened = trackedFrom(data)
   const start = addDays(from, -1)
   return opened && opened > start ? opened : start
 }
 export interface NetWorthReport { start: NetWorthPoint; end: NetWorthPoint; months: (Bucket & NetWorthPoint & { change: Cents })[]; accounts: { account: Account; start: Cents; end: Cents; change: Cents }[] }
 export const netWorthReport = (all: LedgerData, span: Span, accountId?: string): NetWorthReport => {
   const data = accountId ? { ...all, accounts: all.accounts.filter((a) => a.id === accountId) } : all
-  const from = measuredFrom(data.accounts, span.from)
+  const from = measuredFrom(data, span.from)
   const start = netWorth(data, from < span.to ? from : span.to)
   const list = months(span).filter((b) => b.to >= start.date)
   let before = start.net
@@ -231,6 +231,24 @@ export const netWorthReport = (all: LedgerData, span: Span, accountId?: string):
     start, end: netWorth(data, span.to), months: rows,
     accounts: data.accounts.map((account, i) => ({ account, start: a[i], end: b[i], change: b[i] - a[i] })).filter((r) => r.start || r.end).sort((x, y) => Math.abs(y.end) - Math.abs(x.end)),
   }
+}
+
+/* Investments */
+
+export type InvestmentMonth = Bucket & { value: Cents; added: Cents; gain: Cents }
+/**
+ * Money added and gained per month. The first month is measured from the close of the day before the range,
+ * so that nothing earlier counts as added or gained in it. The months add up to investmentReturn's figures.
+ */
+export const investmentMonths = (data: LedgerData, span: Span, accountId?: string): InvestmentMonth[] => {
+  const { from } = investmentReturn(data, span.from, span.to, accountId)
+  const [baseline, ...ends] = investmentSeries(data, addDays(from, -1), span.to, 'month', accountId)
+  return months({ from, to: span.to }).map((m, i) => {
+    const a = i ? ends[i - 1] : baseline
+    const b = ends[i]
+    const added = b.contributed - a.contributed
+    return { ...m, value: b.value, added, gain: b.value - a.value - added }
+  })
 }
 
 /* Annual review */
@@ -274,7 +292,7 @@ export const annualReview = (data: LedgerData, year: number, today: ISODate): An
   const days = start <= to ? byDay(data, { from: start, to }) : []
   const spent = new Set(lines(data, span).filter((l) => l.type === 'expense').map((l) => l.date))
   const busiest = days.reduce<(typeof days)[number] | undefined>((m, d) => (d.expenses > (m?.expenses ?? 0) ? d : m), undefined)
-  const worthFrom = measuredFrom(data.accounts, from)
+  const worthFrom = measuredFrom(data, from)
   const debts = data.accounts.map((a) => isDebt(a.kind))
   const owed = (v: Cents[]) => v.reduce((s, x, i) => s + (debts[i] ? Math.max(0, -x) : 0), 0)
   const [a, b] = valuesAt(data, [worthFrom < to ? worthFrom : to, to])
