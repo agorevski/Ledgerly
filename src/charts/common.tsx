@@ -1,0 +1,133 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
+import { money, money0, moneyK } from '../core/money'
+import { axisMoneyLabels } from './scale'
+
+export type Formatter = (value: number) => string
+
+export interface ValueProps {
+  /** Default: money(). A custom formatter is also used on the axis unless formatAxis is given. */
+  formatValue?: Formatter
+  /** Privacy mode: replaces every amount, including in accessible text. */
+  hideValues?: boolean
+}
+export interface FrameProps {
+  /** Accessible name of the chart. */
+  label: string
+  /** Pixels, or 'fill' to take the height of the parent. */
+  height?: number | 'fill'
+  emptyText?: string
+  className?: string
+}
+
+export const MASK = '•••'
+export const PALETTE = ['var(--accent)', 'var(--info)', 'var(--expense)', '#c9568a', '#8a6fd1', '#b8901c', '#3a9aa8', 'var(--text-3)']
+
+export const formatters = (format: Formatter = money, hide = false) => ({
+  show: hide ? () => MASK : format,
+  say: hide ? () => 'amount hidden' : format,
+})
+
+export function axisLabels(ticks: number[], formatValue?: Formatter, formatAxis?: Formatter, hide?: boolean) {
+  if (hide) return ticks.map(() => MASK)
+  if (formatAxis) return ticks.map(formatAxis)
+  if (formatValue && ![money, money0, moneyK].includes(formatValue)) return ticks.map(formatValue)
+  return axisMoneyLabels(ticks)
+}
+
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
+export const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+export const useSvgId = () => `lc${useId().replace(/[^\w-]/g, '')}`
+
+export function useSize<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const read = () => {
+      const width = Math.floor(el.clientWidth)
+      const height = Math.floor(el.clientHeight)
+      setSize((s) => (s.width === width && s.height === height ? s : { width, height }))
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, size] as const
+}
+
+/** Touch has no hover, so a tapped tooltip stays until the next tap elsewhere. */
+export function useDismiss(ref: RefObject<HTMLElement | null>, active: boolean, close: () => void) {
+  const latest = useRef(close)
+  latest.current = close
+  useEffect(() => {
+    if (!active) return
+    const f = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) latest.current()
+    }
+    document.addEventListener('pointerdown', f)
+    return () => document.removeEventListener('pointerdown', f)
+  }, [ref, active])
+}
+
+/** Moves focus between `[data-i]` items. Only one item is in the tab order. */
+export function rove(e: KeyboardEvent<Element>, i: number, count: number, keys: Record<string, number>) {
+  let next = i
+  if (e.key in keys) next = i + keys[e.key]
+  else if (e.key === 'Home') next = 0
+  else if (e.key === 'End') next = count - 1
+  else return
+  e.preventDefault()
+  if (next < 0 || next >= count) return
+  e.currentTarget.closest('[data-rove]')?.querySelector<HTMLElement>(`[data-i="${next}"]`)?.focus()
+}
+export const activate = (e: KeyboardEvent, f?: () => void) => {
+  if (!f || (e.key !== 'Enter' && e.key !== ' ')) return
+  e.preventDefault()
+  f()
+}
+
+export interface TipRow { label: string; value: string; color?: string; dashed?: boolean; strong?: boolean }
+
+/** Visual only: the focused element carries the same information for assistive technology. */
+export function Tooltip({ x, y, width, height, title, rows, gap = 12 }: {
+  x: number; y: number; width: number; height: number; title: string; rows: TipRow[]; gap?: number
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const { offsetWidth: w, offsetHeight: h } = el
+    const right = x + gap + w <= width
+    const left = x - gap - w >= 0
+    el.style.left = `${right ? x + gap : left ? x - gap - w : clamp(x - w / 2, 0, Math.max(0, width - w))}px`
+    // Rows shorter than the tooltip let it rise above them; charts keep it inside.
+    const above = Math.max(y - h - 12, height > h ? 0 : -h - 12)
+    el.style.top = `${right || left ? clamp(y - h / 2, 0, Math.max(0, height - h)) : above}px`
+  })
+  return (
+    <div className="lc-tip" ref={ref} aria-hidden="true">
+      <div className="lc-tip-title">{title}</div>
+      {rows.map((r, i) => (
+        <div key={i} className={cx('lc-tip-row', r.strong && 'lc-strong')}>
+          {r.color && <Swatch color={r.color} shape={r.dashed ? 'dashed' : 'dot'} />}
+          <span className="lc-tip-label">{r.label}</span>
+          <span className="lc-tip-value">{r.value}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export const Swatch = ({ color, shape = 'dot' }: { color: string; shape?: 'dot' | 'line' | 'dashed' }) => (
+  <i className={`lc-swatch lc-swatch-${shape}`} style={{ '--c': color } as CSSProperties} aria-hidden="true" />
+)
+
+export const Empty = ({ label, height, text = 'No data for this period', className }: {
+  label: string; height: number | 'fill'; text?: string; className?: string
+}) => (
+  <div className={cx('lc-empty', className)} style={{ height: height === 'fill' ? '100%' : height }} role="img" aria-label={`${label}. ${text}`}>
+    <span>{text}</span>
+  </div>
+)
