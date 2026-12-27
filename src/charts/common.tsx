@@ -40,9 +40,14 @@ export const useSvgId = () => `lc${useId().replace(/[^\w-]/g, '')}`
 
 export function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null)
+  const observed = useRef<{ el: T; ro: ResizeObserver } | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
+  // Runs after every render because the element appears only once a chart has data.
   useLayoutEffect(() => {
     const el = ref.current
+    if (observed.current?.el === el) return
+    observed.current?.ro.disconnect()
+    observed.current = null
     if (!el) return
     const read = () => {
       const width = Math.floor(el.clientWidth)
@@ -52,7 +57,11 @@ export function useSize<T extends HTMLElement>() {
     read()
     const ro = new ResizeObserver(read)
     ro.observe(el)
-    return () => ro.disconnect()
+    observed.current = { el, ro }
+  })
+  useLayoutEffect(() => () => {
+    observed.current?.ro.disconnect()
+    observed.current = null
   }, [])
   return [ref, size] as const
 }

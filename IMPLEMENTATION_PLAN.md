@@ -79,6 +79,28 @@ src/pages    one folder per section            src/styles  design tokens
 | Bank CSV formats vary | Column mapping and a preview before anything is saved |
 | Data is not encrypted at rest | Say so in Settings; rely on OS disk encryption |
 
+### Added after the initial plan: Exposure
+
+A page under Insights showing what the whole portfolio is really exposed to, looking through funds to
+what they hold.
+
+- **Dimensions:** asset class, region, country, sector, industry, currency, company, market cap, style, bond credit quality and maturity, tax treatment, account and institution, and fund costs.
+- **Scope:** investments only, or all net worth including cash, property and other assets.
+- **Concentration:** largest companies across funds and direct shares, overlap between funds, and user-set limits.
+- **Honesty:** each breakdown states how much of the portfolio is classified. Unclassified value is shown as unknown and is never spread over known categories.
+- **Data:** the app is offline, so breakdowns come from the user or from a small, dated and sourced reference set, always editable.
+- **Required views, each checked against sample data before release:**
+  1. Single company, looking inside funds
+  2. Fund overlap
+  3. Country, and US, developed and emerging markets
+  4. Sector, with industries such as semiconductors
+  5. Company size and style
+  6. Bond quality and maturity
+  7. Tax treatment
+  8. Account and institution
+  9. Fund costs per year
+- **Later:** factor exposure, stress tests, and revenue-based geography, which need licensed data.
+
 ## 6. Stage 2: financial data integration platform
 
 Full requirements: [IMPORT.md](IMPORT.md). Starts once the base app (sections 1 to 4) is finished,

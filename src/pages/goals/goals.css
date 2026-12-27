@@ -1,0 +1,62 @@
+.gl-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 40px; }
+.gl-head > .stat { max-width: 100%; }
+.gl-new { margin-left: auto; }
+.gl-when { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--text-3); white-space: nowrap; }
+
+.gl-grid { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
+/* Text sits on artwork that stays dark at the bottom in both themes, so these are fixed. */
+.gl-card { --gl-ring: #7ff0c3; --gl-track: rgb(255 255 255 / .26); position: relative; height: 300px; border-radius: var(--r-lg); color: #fff; }
+.gl-card > a { display: block; height: 100%; border-radius: inherit; }
+.gl-card .lc-scene { position: absolute; inset: 0; border-radius: inherit; }
+.gl-card-body { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; gap: 16px; padding: 22px; font-size: 13.5px; line-height: 1.5; color: rgb(255 255 255 / .8); }
+.gl-card h2, .gl-card h3 { color: #fff; font-size: 18px; overflow-wrap: anywhere; }
+.gl-card p { font-size: 14px; }
+.gl-card .money.is-hidden { color: inherit; }
+.gl-amount { margin-top: 8px; font-size: 14.5px; }
+.gl-amount b { font-size: 16px; color: #fff; }
+.gl-ring { flex: none; color: #fff; font-weight: 600; }
+.gl-ring > span { color: #fff; }
+.gl-ring > span > svg { position: static; }
+.is-large h3, .gl-hero h2 { font-size: 25px; letter-spacing: -.02em; }
+.is-large .gl-amount b, .gl-hero .gl-amount b { font-size: 19px; }
+.gl-more { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; color: var(--text-2); }
+.gl-more:hover { background: var(--hover); }
+.gl-card > .gl-more { position: absolute; top: 14px; right: 14px; background: rgb(20 25 28 / .55); color: #fff; transition: opacity var(--dur), background var(--dur); }
+.gl-card > .gl-more:hover, .gl-card > .gl-more[aria-expanded='true'] { background: rgb(20 25 28 / .8); }
+@media (hover: hover) {
+  .gl-grid .gl-card > .gl-more { opacity: 0; }
+  .gl-grid .gl-card:hover > .gl-more, .gl-grid .gl-card:focus-within > .gl-more, .gl-grid .gl-card > .gl-more[aria-expanded='true'] { opacity: 1; }
+}
+@media (min-width: 640px) {
+  .gl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gl-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 1000px) {
+  .gl-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .gl-grid > .gl-card, .gl-grid > :last-child:nth-child(odd) { grid-column: span var(--span); height: 350px; }
+  .gl-grid .gl-card-body { padding: 24px; }
+}
+.gl-hero { height: 320px; }
+
+.gl-archived > summary { padding: 14px var(--pad-card); font-weight: 500; cursor: pointer; border-radius: var(--r-lg); }
+.gl-archived > ul { padding: 0 var(--pad-card) 8px; }
+.gl-thumb { flex: none; width: 52px; height: 38px; border-radius: var(--r-sm); overflow: hidden; }
+.gl-plain { display: grid; }
+
+.gl-bar { flex-wrap: wrap; }
+.gl-history td:first-child { white-space: nowrap; }
+.gl-back { margin-left: -12px; }
+.gl-facts { display: grid; gap: 18px; }
+.gl-transfer { margin-top: 12px; }
+.gl-actions { display: inline-flex; }
+.gl-foot { padding: 8px var(--pad-card); border-top: 1px solid var(--border); }
+
+.gl-quick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: -6px; }
+.gl-scenes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.gl-scenes > button { position: relative; height: 66px; border-radius: var(--r-md); overflow: hidden; }
+.gl-scenes > button[aria-checked='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.gl-scenes > button:focus-visible { outline-offset: 5px; }
+.gl-scenes > button > svg { position: absolute; top: 6px; right: 6px; padding: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.gl-preview { padding: 11px 14px; border-radius: var(--r-md); background: var(--surface-2); color: var(--text-2); }
+@media (max-width: 560px) { .gl-wide { display: none; } .gl-history th, .gl-history td { padding-inline: 8px; } }
+.gl-details { align-self: start; }

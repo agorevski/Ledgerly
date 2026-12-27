@@ -50,6 +50,26 @@ describe('backup', () => {
     expect(many[20]).toMatch(/and \d+ more/)
   })
 
+  test('checks exposure profiles and tax treatment', () => {
+    const withProfile = (change: (e: Record<string, any>) => void) => errorsAfter((f) => { change(f.data.holdings[0].exposure!) })
+    expect(withProfile((e) => { e.weights.region = [{ key: 'us', weight: 1.01 }] })[0]).toContain('a number from 0 to 1')
+    expect(withProfile((e) => { e.weights.region = [{ key: 'us', weight: -0.1 }] })[0]).toContain('a number from 0 to 1')
+    expect(withProfile((e) => { e.weights.region = [{ key: 'us', weight: 0.7 }, { key: 'japan', weight: 0.31 }] })[0]).toContain('add up to no more than 1')
+    expect(withProfile((e) => { e.companies = [{ key: 'A', weight: 0.7 }, { key: 'B', weight: 0.4 }] })[0]).toContain('add up to no more than 1')
+    expect(withProfile((e) => { e.weights.region = [{ key: 'us', weight: 0.7 }, { key: 'japan', weight: 0.3002 }] })).toEqual([])
+    expect(withProfile((e) => { e.weights.toString = [] })[0]).toContain('"weights"')
+    expect(withProfile((e) => { e.sourceUrl = 'javascript:alert(1)' })[0]).toContain('a web address')
+    expect(errorsAfter((f) => { (f.data.accounts[5] as { taxTreatment: string }).taxTreatment = 'none' })[0]).toContain('"taxTreatment"')
+  })
+
+  test('accepts backups made before exposure existed', () => {
+    const old = {
+      ...sample, holdings: sample.holdings.map(({ exposure: _, ...h }) => h), accounts: sample.accounts.map(({ taxTreatment: _, ...a }) => a),
+    }
+    const r = parseBackup(createBackup(old, 0))
+    expect(r.ok && r.data).toStrictEqual(old)
+  })
+
   test('a link to a deleted bill is only a warning', () => {
     const r = parseBackup(createBackup({ ...sample, recurring: sample.recurring.filter((x) => x.id !== 'r-rent') }, 0))
     expect(r.ok && r.warnings[0]).toContain('r-rent')

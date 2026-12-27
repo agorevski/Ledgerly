@@ -1,0 +1,90 @@
+.dash { container: dash / inline-size }
+.dash .page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 20px; margin-bottom: 18px }
+.dash .page-head > .btn { grid-area: 1 / 2 / span 2; max-width: none; margin-right: -10px }
+.dash .page-head > p { grid-column: 1 }
+@container dash (max-width: 560px) {
+  .dash .page-head > .btn { grid-row: 1 }
+  .dash .page-head > p { grid-column: 1 / -1 }
+}
+.dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap) }
+.dash-cell { display: grid; grid-template-columns: minmax(0, 1fr); grid-column: span 12; min-width: 0 }
+@container dash (min-width: 640px) { .dash-cell { grid-column: span var(--medium) } }
+@container dash (min-width: 1000px) { .dash-cell { grid-column: span var(--wide) } }
+
+.dash-card { display: flex; flex-direction: column; container: dash-card / inline-size }
+.dash-card > .empty { margin: auto }
+.dash-card .card-aside { font-size: 13.5px; white-space: nowrap }
+.dash-strong { color: var(--text); font-weight: 550 }
+.dash-label { display: block; font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--text-3) }
+.dash-label > a { display: inline-flex; align-items: center; gap: 3px; border-radius: 6px }
+.dash-label > a:hover { color: var(--text) }
+.dash-fill { position: relative; flex: 1 1 270px; min-height: 270px }
+.dash-fill.is-short { flex-basis: 190px; min-height: 190px }
+.dash-fill > div { position: absolute; inset: 0 }
+
+.dash-worth-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin-bottom: 14px }
+.dash-worth .figure-xl { margin-top: 1px }
+.dash-change { display: flex; flex-wrap: wrap; gap: 0 8px; margin-top: 3px; font-variant-numeric: tabular-nums }
+.dash-change > span { display: inline-flex; align-items: center; gap: 4px }
+
+.dash-month { gap: 0 }
+.dash-flow + .dash-flow { margin-top: 18px }
+.dash-flow .progress { margin: 8px 0 7px }
+.dash-compare { font-size: 13.5px; color: var(--text-3) }
+.dash-compare > b { font-weight: 500 }
+.dash-saved { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0 14px; padding-top: 16px; border-top: 1px solid var(--border) }
+.dash-saved.is-plain { margin: 0 0 12px; padding: 0; border: 0 }
+.dash-saved > :last-child { text-align: right }
+.dash-month > .lc-frame { margin-top: auto }
+
+.dash-spending { display: grid; align-items: center; justify-items: center; gap: 18px; flex: 1 }
+.dash-spending > .lc-legend { max-width: 420px }
+@container dash-card (min-width: 290px) {
+  .dash-spending { grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 20px }
+}
+@container dash-card (min-width: 640px) {
+  .dash-spending { grid-template-columns: 200px minmax(0, 420px); justify-content: center; gap: 48px }
+}
+
+.dash-list { display: flex; flex-direction: column }
+.dash-list > li { display: flex; align-items: center; gap: 10px; min-height: var(--row-h); min-width: 0 }
+.dash-row { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 46px; margin: 0 -8px; padding: 4px 8px; border-radius: 10px; text-align: left; transition: background var(--dur) }
+:is(a, button).dash-row:hover { background: var(--hover) }
+.dash-row:has(+ .dash-pay) { margin-right: 0; padding-right: 0 }
+.dash-name { display: block; font-weight: 450; line-height: 1.35 }
+.dash-row .hint { line-height: 1.35 }
+.dash-late { color: var(--negative) }
+.dash-pay { color: var(--text-3) }
+.dash-pay:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); background: var(--accent-soft) }
+.dash-more { align-self: flex-start; margin-top: auto; padding-top: 8px; font-size: 13.5px; color: var(--text-3); border-radius: 6px }
+.dash-more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px }
+
+.dash-planned { margin: 8px 0 10px; font-size: 13.5px; color: var(--text-3) }
+.dash-budget .between { margin-bottom: 6px; line-height: 1.3 }
+.dash-note { flex: none; font-size: 13.5px }
+
+.dash-insights > li { align-items: flex-start; gap: 13px; padding: 10px 0 }
+.dash-insights > li:first-child { padding-top: 2px }
+.dash-insights a { font-weight: 550; border-radius: 4px }
+.dash-insights a:hover { text-decoration: underline; text-underline-offset: 3px }
+.dash-insights p { margin-top: 2px; font-size: 13.5px; color: var(--text-2) }
+.dash-insights .icon-btn { margin: -5px -8px 0 -4px; color: var(--text-3) }
+
+.dash-goals { flex: 1 }
+.dash-goals > li { flex: 1; max-height: 82px }
+.dash-thumb { flex: none; width: 42px; height: 42px; border-radius: 11px; overflow: hidden }
+.dash-legend { margin-top: 10px }
+.dash-invest { display: grid; grid-template-columns: auto minmax(60px, 180px); align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px }
+
+.dash-custom { margin: 0 -8px }
+.dash-custom > li { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 8px; border-radius: var(--r-md); background: var(--surface) }
+.dash-custom.is-dragging { user-select: none }
+.dash-custom.is-dragging > li:not(.is-held) { transition: transform var(--dur) var(--ease) }
+.dash-custom > .is-held { position: relative; z-index: 1; box-shadow: var(--shadow-2) }
+.dash-handle { display: grid; place-items: center; flex: none; width: 30px; height: 40px; border-radius: var(--r-sm); color: var(--text-3); cursor: grab; touch-action: none }
+.dash-handle:hover { background: var(--hover); color: var(--text) }
+.is-dragging .dash-handle { cursor: grabbing }
+.dash-arrows { display: flex; flex: none }
+@media (hover: hover) {
+  .dash-custom:not(.is-dragging) > li:hover { background: var(--surface-2) }
+}

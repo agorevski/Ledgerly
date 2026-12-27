@@ -1,0 +1,66 @@
+.rec-page { display: flex; flex-direction: column; gap: var(--gap) }
+.rec-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: var(--pad-card) 0 }
+.rec-summary > .stat { padding: 0 var(--pad-card) }
+.rec-summary > .stat + .stat { border-left: 1px solid var(--border) }
+.rec-found .hint { line-height: 1.35 }
+.rec-more { margin: 6px -11px -6px }
+.rec-suggest-amount { white-space: nowrap }
+.rec-suggest-actions { gap: 6px }
+.rec-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px }
+.rec-list { border-top: 1px solid var(--border) }
+.rec-row { position: relative; display: grid; grid-template-columns: 34px minmax(0, 2.4fr) 124px minmax(0, 1.2fr) 132px 78px; align-items: center; gap: 4px 16px; min-height: 64px; padding: 8px var(--pad-card) }
+.rec-row + .rec-row { border-top: 1px solid var(--border) }
+.rec-row:hover { background: var(--hover) }
+.rec-name, .rec-when, .rec-amount { display: flex; flex-direction: column; min-width: 0 }
+.rec-open { align-self: flex-start; max-width: 100% }
+.rec-open::after { content: ''; position: absolute; inset: 0 }
+.rec-open:focus-visible { outline: none }
+.rec-row:has(.rec-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px }
+.rec-when .text-negative { color: var(--negative) }
+.rec-status { display: flex; flex-wrap: wrap; gap: 6px }
+.rec-amount { align-items: flex-end; text-align: right }
+.rec-actions { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 6px }
+.rec-check { border-radius: 50% }
+.rec-check:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong) }
+.is-stopped .tile { opacity: .6 }
+
+.rec-preview { margin-top: -6px }
+.rec-detail-name { font-size: 18px }
+.rec-figures { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 32px; margin-bottom: 20px }
+.rec-detail .field-row { align-items: baseline }
+.rec-detail .field-row > :not(:first-child) { color: var(--text); text-align: right }
+.rec-detail .field-row > .badge { align-self: center }
+.rec-detail .field-row > .tone-negative { color: var(--negative) }
+.rec-detail .field-row > .tone-warning { color: var(--warning) }
+.rec-detail .field-row > .tone-info { color: var(--info) }
+.rec-detail .field-row > .tone-positive { color: var(--positive) }
+.rec-route { flex-wrap: wrap; justify-content: flex-end; gap: 6px }
+.rec-sub { margin: 26px 0 8px; font-size: 15px }
+.rec-sub > h3 { font-size: 15px }
+.rec-past { min-height: 42px }
+.rec-manage { display: flex; flex-wrap: wrap; gap: 4px; margin: 24px -11px 0; padding-top: 14px; border-top: 1px solid var(--border) }
+
+@media (max-width: 1180px) {
+  .rec-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 20px }
+  .rec-summary > .stat { grid-column: span 2 }
+  .rec-summary > .stat:nth-child(n + 4) { grid-column: span 3 }
+  .rec-summary > .stat:nth-child(4) { border-left: 0 }
+  .rec-row { grid-template-columns: 34px minmax(0, 1fr) 108px 100px 78px }
+  .rec-row > .rec-status { display: none }
+}
+@media (max-width: 640px) {
+  .rec-summary { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .rec-summary > .stat, .rec-summary > .stat:nth-child(n + 4) { grid-column: auto; padding: 0 16px }
+  .rec-summary > .stat:nth-child(odd) { border-left: 0 }
+  .rec-summary > .stat:nth-child(4) { border-left: 1px solid var(--border) }
+  .rec-summary > .stat:last-child { grid-column: 1 / -1 }
+  .rec-row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 16px }
+  .rec-row > .tile { grid-row: 1 / 3; align-self: start }
+  .rec-name { grid-area: 1 / 2 }
+  .rec-amount { grid-area: 1 / 3 }
+  .rec-when { grid-area: 2 / 2; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 13px }
+  .rec-actions { grid-area: 2 / 3 }
+  .rec-page .card-aside { text-align: right }
+  .rec-suggest { flex-wrap: wrap }
+  .rec-suggest-actions { width: 100%; justify-content: flex-end }
+}

@@ -1,0 +1,146 @@
+.exp-defs { position: absolute }
+.exp-page { max-width: 1600px }
+/* Eighteen views fit a laptop screen without scrolling the list. */
+.exp-page .subnav a { min-height: 32px; padding-block: 3px }
+.exp-page .subnav-group + .subnav-group { margin-top: 10px }
+.exp-page .subnav-label { padding-block: 2px 3px }
+.exp-page, .exp-dialog { --hatch: repeating-linear-gradient(135deg, var(--sunken) 0 3px, color-mix(in srgb, var(--text-3) 55%, var(--sunken)) 3px 5px) }
+.exp-head { align-items: flex-start }
+.exp-heading { flex: 1 1 300px; min-width: 0 }
+.exp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
+.exp-tools > .field { width: 230px }
+.exp-block { display: block }
+.exp-dot { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 4px; background: var(--c) }
+.exp-dot.is-unknown, .exp-stack > .is-unknown, .exp-bar.is-unknown > i { background: var(--hatch) }
+.exp-stack { display: flex; gap: 3px; height: 11px }
+.exp-stack > span { flex: 1 1 0; min-width: 3px; border-radius: 4px; background: var(--c) }
+.exp-bar { display: block; height: 5px; margin-top: 6px; border-radius: 9px; background: var(--sunken); overflow: hidden }
+.exp-bar > i { display: block; width: var(--w); height: 100%; border-radius: inherit; background: var(--c) }
+
+/* Overview */
+.exp-answer { max-width: 80ch; font-size: 16.5px; line-height: 1.5; text-wrap: pretty }
+.exp-say { margin: -4px 0 16px; color: var(--text-2); text-wrap: pretty }
+.exp-total { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 56px }
+.exp-total > :first-child { flex: 1 1 260px }
+.exp-key { display: flex; flex-wrap: wrap; gap: 5px 18px; margin-top: 11px; font-size: 13.5px; color: var(--text-2) }
+.exp-key li { display: inline-flex; align-items: center; gap: 7px; min-width: 0 }
+.exp-key b { font-weight: 550; color: var(--text) }
+.exp-key .exp-dot { width: 9px; height: 9px }
+.exp-pairs { display: grid; gap: 20px }
+.exp-pairs h3 { margin-bottom: 7px; font-size: 14px }
+.exp-pairs .exp-say { margin: 0 0 11px }
+.exp-sublink { display: inline-flex; align-items: center; gap: 3px; border-radius: 6px }
+.exp-sublink > svg { color: var(--text-3) }
+.exp-sublink:hover { text-decoration: underline; text-underline-offset: 3px }
+.exp-costlist > li { display: flex; align-items: center; gap: 12px; padding: 9px 0 }
+.exp-costlist .money { min-width: 72px; text-align: right }
+.exp-breaches { display: grid; gap: 8px }
+.exp-mini { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px }
+.exp-mini-end { display: inline-flex; gap: 14px; flex: none }
+.exp-mini-end b { min-width: 48px; text-align: right; font-weight: 550 }
+.exp-todo-intro { padding: 0 var(--pad-card) 14px; max-width: 72ch }
+.exp-todo-fill { padding: 0 var(--pad-card) 16px }
+.exp-todo { border-top: 1px solid var(--border) }
+.exp-todo > .list-row { padding: 8px var(--pad-card) }
+
+/* Breakdown */
+.exp-split { display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); gap: var(--gap); align-items: start }
+.exp-donut { margin: 0 auto 20px }
+.exp-known { display: grid; gap: 9px }
+.exp-known .btn { margin-top: 4px }
+.exp-region ul { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-top: 12px }
+.exp-region li { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2) }
+.exp-region b { color: var(--text) }
+.exp-callout { display: flex; align-items: center; gap: 10px; padding: 13px var(--pad-card); border-bottom: 1px solid var(--border); color: var(--text-2) }
+.exp-table { table-layout: fixed }
+.exp-table th:nth-child(2) { width: 150px }
+.exp-table th:nth-child(3) { width: 132px }
+.exp-table td.t-right { white-space: nowrap }
+.exp-table td { height: calc(var(--row-h) + 2px) }
+.exp-table tr.is-active { background: var(--hover) }
+.exp-toggle { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border-radius: 6px }
+.exp-toggle > svg { margin-left: -5px; color: var(--text-3); transition: transform var(--dur) }
+.exp-toggle[aria-expanded='true'] > svg { transform: rotate(90deg) }
+.exp-toggle:disabled > svg { visibility: hidden }
+.exp-toggle:disabled { cursor: default }
+.exp-toggle-text { flex: 1; min-width: 0; padding: 6px 0 }
+.exp-nested .exp-toggle { padding-left: 24px }
+.exp-table tbody .exp-source td { height: 46px; border-top-color: transparent; background: var(--surface-2); font-size: 13.5px }
+.exp-source-name { display: flex; align-items: center; gap: 10px; padding-left: 22px }
+.exp-source .hint { font-size: 12.5px; line-height: 1.3 }
+
+.exp-subhead td { height: 30px !important; padding-top: 8px !important; font-size: 12.5px; color: var(--text-3); background: var(--surface-2); border-top-color: transparent }
+.exp-table .exp-nested td { background: var(--surface-2) }
+
+/* Concentration */
+.exp-limits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 32px; margin: 18px 0 16px }
+.exp-limit { display: grid; gap: 9px; align-content: start }
+.exp-limit > .stat-label { justify-self: start }
+.exp-limit-top { display: flex; align-items: baseline; gap: 9px; min-width: 0 }
+.exp-limit .field { margin-top: 5px; max-width: 150px }
+.exp-note { padding: 13px var(--pad-card); border-top: 1px solid var(--border) }
+.exp-gap { margin-top: 12px }
+.exp-overlaps > li { display: flex; align-items: center; gap: 13px; padding: 11px 0 }
+.exp-overlaps > li:first-child { padding-top: 0 }
+.exp-pair { display: flex; flex: none }
+.exp-pair > * + * { margin-left: -6px; box-shadow: 0 0 0 2px var(--surface) }
+.exp-overlap-end { flex: none; white-space: nowrap }
+.exp-more { display: flex; justify-content: center }
+.exp-cost-head { display: flex; flex-wrap: wrap; gap: 14px 52px; padding: 0 var(--pad-card) 18px }
+.exp-costs td:first-child { max-width: 0; width: 60% }
+
+/* Classify dialog */
+.exp-reference { display: flex; align-items: center; gap: 13px; padding: 12px 14px; border-radius: var(--r-md); background: var(--accent-soft) }
+.exp-reference > svg { color: var(--accent-strong) }
+.exp-reference .hint { color: var(--text-2) }
+.exp-reference .btn { flex: none }
+.exp-url { display: inline-flex; align-items: center; gap: 3px }
+.exp-copied { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-strong); font-weight: 500 }
+.exp-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px }
+.exp-rule { margin: 6px 0 }
+.exp-editor { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 26px; min-height: 380px }
+.exp-tabs { display: flex; flex-direction: column; gap: 2px }
+.exp-tabs > button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 4px 11px; border-radius: 9px; color: var(--text-2); text-align: left }
+.exp-tabs > button:hover { background: var(--hover) }
+.exp-tabs > button > .num { font-size: 13px; color: var(--text-3) }
+.exp-tabs > button[aria-current] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 500 }
+.exp-tabs > button[aria-current] > .num { color: inherit }
+.exp-tabs > .is-bad > .num { color: var(--negative) }
+.exp-weights { display: flex; flex-direction: column; gap: 14px; min-width: 0 }
+.exp-tally { display: grid; gap: 8px }
+.exp-fixed { display: grid; gap: 6px }
+.exp-fixed-group { display: block; padding: 6px 0 4px; font-size: 13px; color: var(--text-3) }
+.exp-percent { flex: 0 0 122px }
+.exp-percent .input { min-height: 36px }
+.exp-percent input { text-align: right }
+.exp-percent.is-row { display: grid; grid-template-columns: minmax(0, 1fr) 122px; align-items: center; gap: 2px 12px }
+.exp-percent.is-row > .field-label { font-weight: 400; color: var(--text) }
+.exp-percent.is-row > .field-error { grid-column: 1 / -1; text-align: right }
+.exp-dynamic { display: grid; gap: 8px }
+.exp-dynamic > li { display: flex; align-items: flex-start; gap: 8px }
+.exp-dynamic .input { min-height: 36px }
+.exp-dynamic .icon-btn { margin-top: 2px }
+.exp-add { align-self: flex-start }
+
+@media (max-width: 1240px) { .exp-split { grid-template-columns: minmax(0, 1fr) } .exp-split > .stack:first-child > .card:first-child { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: center } .exp-split .exp-donut { width: 200px; margin: 0 } .exp-known .btn { justify-self: start; width: auto } }
+@media (min-width: 901px) and (max-width: 1040px) {
+  .exp-table th:nth-child(2) { width: 118px }
+  .exp-table th:nth-child(3) { width: 84px }
+  .exp-split > .stack:first-child > .card:first-child { grid-template-columns: 150px minmax(0, 1fr); gap: 20px }
+  .exp-split .exp-donut { width: 150px }
+}
+@media (max-width: 640px) {
+  .exp-tools { width: 100% }
+  .exp-tools > .field { flex: 1 1 170px; width: auto }
+  .exp-split > .stack:first-child > .card:first-child { display: block }
+  .exp-split .exp-donut { width: auto; margin: 0 auto 18px }
+  .exp-table th:nth-child(2) { width: 108px }
+  .exp-table th:nth-child(3) { width: 74px; white-space: normal; line-height: 1.25 }
+  .exp-table tfoot td:last-child { padding-left: 0 }
+  .exp-source-name { flex-wrap: wrap; padding: 6px 0 6px 10px }
+  .exp-nested .exp-toggle { padding-left: 10px }
+  .exp-limits { grid-template-columns: minmax(0, 1fr) }
+  .exp-editor { grid-template-columns: minmax(0, 1fr); gap: 16px }
+  .exp-tabs { flex-flow: row wrap; gap: 6px }
+  .exp-tabs > button { border: 1px solid var(--border); min-height: 32px; font-size: 13.5px }
+}

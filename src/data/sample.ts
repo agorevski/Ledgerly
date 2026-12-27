@@ -1,6 +1,6 @@
 import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
 import { defaultSettings } from '@/core/store'
-import type { Account, Budget, Cents, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Trade, Transaction } from '@/core/types'
+import type { Account, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Trade, Transaction } from '@/core/types'
 import { defaultCategories } from './categories'
 
 const MONTHS_BACK = 24
@@ -108,6 +108,62 @@ const FUNDS = [
   { id: 'h-reix', accountId: 'roth', symbol: 'REIX', name: 'Real Estate Index Fund', assetClass: 'real-estate', color: '#1b95a8', from: 88, to: 93.5, wobble: 0.03, dividend: 0.037, start: 0.18, buy: 0.15 },
 ] as const
 
+type Weights = Record<string, number>
+const profile = (weights: Partial<Record<ExposureDimension, Weights>>, companies?: Weights, expenseRatio?: number): ExposureProfile => {
+  const rows = (w: Weights) => Object.entries(w).map(([key, weight]) => ({ key, weight }))
+  return {
+    source: 'sample', weights: Object.fromEntries(Object.entries(weights).map(([d, w]) => [d, rows(w)])),
+    ...(companies ? { companies: rows(companies) } : {}), ...(expenseRatio === undefined ? {} : { expenseRatio }),
+  }
+}
+
+/** Invented figures for invented funds. Funds list their largest companies only, and the real estate fund is left mostly unclassified on purpose. */
+const PROFILES: Record<(typeof FUNDS)[number]['id'], ExposureProfile> = {
+  'h-ustm': profile({
+    region: { us: 1 }, country: { US: 1 }, currency: { USD: 1 },
+    sector: {
+      'information-technology': 0.3, financials: 0.13, 'health-care': 0.12, 'consumer-discretionary': 0.11, industrials: 0.1, 'communication-services': 0.09,
+      'consumer-staples': 0.05, energy: 0.04, utilities: 0.02, 'real-estate': 0.02, materials: 0.02,
+    },
+    industry: {
+      semiconductors: 0.11, software: 0.1, 'technology-hardware': 0.06, 'interactive-media': 0.06, banks: 0.04, pharmaceuticals: 0.04, biotechnology: 0.03,
+      'capital-markets': 0.03, 'aerospace-defence': 0.02, 'oil-gas': 0.03, 'broadline-retail': 0.04, homebuilding: 0.01, 'construction-engineering': 0.01,
+    },
+    marketCap: { mega: 0.42, large: 0.3, mid: 0.19, small: 0.09 }, style: { value: 0.27, blend: 0.38, growth: 0.35 },
+  }, { 'Orchard Lane Devices': 0.058, 'Cobalt Peak Software': 0.051, 'Novatech Systems': 0.044, 'Riverbend Retail': 0.031, 'Halden Biosciences': 0.012, 'Union Prairie Bank': 0.011 }, 0.0004),
+  'h-intx': profile({
+    region: { 'europe-developed': 0.29, uk: 0.09, japan: 0.16, canada: 0.08, 'pacific-developed': 0.07, 'emerging-asia': 0.24, 'emerging-americas': 0.03, 'emerging-emea': 0.03 },
+    country: { JP: 0.16, GB: 0.09, CA: 0.08, CN: 0.08, TW: 0.07, FR: 0.07, CH: 0.06, DE: 0.06, IN: 0.05, AU: 0.05, KR: 0.04, NL: 0.03, SE: 0.02, BR: 0.02 },
+    currency: { EUR: 0.2, JPY: 0.16, GBP: 0.09, CAD: 0.08, CNY: 0.04, HKD: 0.05, TWD: 0.07, CHF: 0.06, INR: 0.05, AUD: 0.05, KRW: 0.04, SEK: 0.02, BRL: 0.02 },
+    sector: {
+      financials: 0.22, industrials: 0.15, 'information-technology': 0.14, 'consumer-discretionary': 0.11, 'health-care': 0.09, materials: 0.07,
+      'consumer-staples': 0.07, 'communication-services': 0.05, energy: 0.05, utilities: 0.03, 'real-estate': 0.02,
+    },
+    industry: { banks: 0.13, semiconductors: 0.08, pharmaceuticals: 0.06, insurance: 0.05, automobiles: 0.03, 'aerospace-defence': 0.02, 'construction-engineering': 0.01 },
+    marketCap: { mega: 0.4, large: 0.36, mid: 0.2, small: 0.04 }, style: { value: 0.34, blend: 0.36, growth: 0.3 },
+  }, { 'Formosa Circuit Works': 0.024, 'Alpenrose Pharma': 0.013, 'Hinode Motors': 0.011, 'Lowlands Lithography': 0.011 }, 0.0009),
+  'h-agbd': profile({
+    region: { us: 0.93, 'europe-developed': 0.03, canada: 0.01, 'emerging-americas': 0.01 }, country: { US: 0.93, CA: 0.01, DE: 0.01, FR: 0.01, MX: 0.01 }, currency: { USD: 1 },
+    creditQuality: { 'us-government': 0.7, aaa: 0.03, aa: 0.03, a: 0.12, bbb: 0.12 },
+    maturity: { '0-1': 0.01, '1-3': 0.22, '3-5': 0.19, '5-7': 0.14, '7-10': 0.24, '10-20': 0.1, '20-plus': 0.1 },
+  }, undefined, 0.0005),
+  'h-nvtc': profile({
+    region: { us: 1 }, country: { US: 1 }, currency: { USD: 1 }, sector: { 'information-technology': 1 }, industry: { semiconductors: 1 }, marketCap: { mega: 1 }, style: { growth: 1 },
+  }, { 'Novatech Systems': 1 }),
+  'h-tr55': profile({
+    region: { us: 0.61, 'europe-developed': 0.11, uk: 0.03, japan: 0.06, canada: 0.03, 'pacific-developed': 0.03, 'emerging-asia': 0.09, 'emerging-americas': 0.01, 'emerging-emea': 0.01 },
+    country: { US: 0.61, JP: 0.06, GB: 0.03, CA: 0.03, CN: 0.03, TW: 0.03, FR: 0.03, CH: 0.02, DE: 0.02, IN: 0.02, AU: 0.02 },
+    currency: { USD: 0.62, EUR: 0.08, JPY: 0.06, GBP: 0.03, CAD: 0.03, TWD: 0.03, CHF: 0.02, INR: 0.02, AUD: 0.02 },
+    sector: {
+      'information-technology': 0.22, financials: 0.15, industrials: 0.11, 'consumer-discretionary': 0.1, 'health-care': 0.1, 'communication-services': 0.07,
+      'consumer-staples': 0.05, energy: 0.04, materials: 0.04, utilities: 0.02, 'real-estate': 0.02,
+    },
+    industry: { semiconductors: 0.09, software: 0.06, banks: 0.07, pharmaceuticals: 0.04, 'interactive-media': 0.04, biotechnology: 0.02, 'aerospace-defence': 0.02 },
+    marketCap: { mega: 0.38, large: 0.3, mid: 0.17, small: 0.07 }, style: { value: 0.27, blend: 0.34, growth: 0.31 },
+  }, { 'Orchard Lane Devices': 0.034, 'Cobalt Peak Software': 0.03, 'Novatech Systems': 0.026, 'Riverbend Retail': 0.018, 'Formosa Circuit Works': 0.009 }, 0.0012),
+  'h-reix': profile({ region: { us: 1 }, sector: { 'real-estate': 0.97 }, industry: { 'specialized-reits': 0.38, 'residential-reits': 0.14 } }, undefined, 0.0012),
+}
+
 const cents = (dollars: number): Cents => Math.round(dollars * 100)
 const inMonth = (m: ISOMonth, day: number): ISODate => `${m}-${String(Math.min(day, daysInMonth(m))).padStart(2, '0')}`
 const nextBusinessDay = (d: ISODate): ISODate => addDays(d, ({ 0: 1, 6: 2 } as Record<number, number>)[weekday(d)] ?? 0)
@@ -139,8 +195,8 @@ export const createSampleData = (today: ISODate): LedgerData => {
     { ...accountBase, id: 'wallet', name: 'Wallet', kind: 'cash', institution: '', color: '#6b9440', openingBalance: cents(85), order: 2 },
     { ...accountBase, id: 'card-everyday', name: 'Harbor Cash Back Card', kind: 'credit', institution: 'Harbor Credit Union', color: '#d67b2a', openingBalance: cents(-1284.52), apr: 21.9, minPayment: cents(40), creditLimit: cents(12000), dueDay: 18, order: 3 },
     { ...accountBase, id: 'card-travel', name: 'Summit Travel Card', kind: 'credit', institution: 'Summit Financial', color: '#8a5fd3', openingBalance: cents(-486.9), apr: 23.4, minPayment: cents(35), creditLimit: cents(8000), dueDay: 22, order: 4 },
-    { ...accountBase, id: 'brokerage', name: 'Brokerage', kind: 'investment', institution: 'Meridian Invest', color: '#2f8fd0', openingBalance: cents(21000), order: 5 },
-    { ...accountBase, id: 'roth', name: 'Roth IRA', kind: 'investment', institution: 'Meridian Invest', color: '#6673d6', openingBalance: cents(20000), order: 6 },
+    { ...accountBase, id: 'brokerage', name: 'Brokerage', kind: 'investment', institution: 'Meridian Invest', color: '#2f8fd0', openingBalance: cents(21000), taxTreatment: 'taxable', order: 5 },
+    { ...accountBase, id: 'roth', name: 'Roth IRA', kind: 'investment', institution: 'Meridian Invest', color: '#6673d6', openingBalance: cents(20000), taxTreatment: 'tax-free', order: 6 },
     { ...accountBase, id: 'car-loan', name: 'Car Loan', kind: 'loan', institution: 'Harbor Credit Union', color: '#d4557d', openingBalance: cents(-17600), apr: 5.9, minPayment: cents(362), dueDay: 12, order: 7 },
     { ...accountBase, id: 'student-loan', name: 'Student Loan', kind: 'loan', institution: 'EdFirst Servicing', color: '#b98d14', openingBalance: cents(-17900), apr: 4.8, minPayment: cents(248), dueDay: 15, order: 8 },
     {
@@ -359,7 +415,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
     }
     priceOn.set(f.id, price)
     const dates = new Set([openingDate, ...months.map(monthEnd).filter((d) => d < today), today])
-    holdings.push({ id: f.id, accountId: f.accountId, symbol: f.symbol, name: f.name, assetClass: f.assetClass, color: f.color, prices: [...dates].map((date) => ({ date, price: price(date) })) })
+    holdings.push({ id: f.id, accountId: f.accountId, symbol: f.symbol, name: f.name, assetClass: f.assetClass, color: f.color, exposure: PROFILES[f.id], prices: [...dates].map((date) => ({ date, price: price(date) })) })
   }
   const trades: Trade[] = []
   const cashIn = (accountId: string, through: ISODate) =>

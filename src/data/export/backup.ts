@@ -1,6 +1,6 @@
 import { daysInMonth } from '@/core/dates'
 import { TABLES, defaultSettings } from '@/core/store'
-import type { LedgerData, Settings, TableName } from '@/core/types'
+import type { ExposureDimension, LedgerData, Settings, TableName } from '@/core/types'
 
 export const BACKUP_VERSION = 1
 const FORMAT = 'ledgerly-backup'
@@ -49,6 +49,25 @@ const shape = (fields: Record<string, Check>): Check => (v) => {
   return null
 }
 
+const WEIGHT_TOLERANCE = 0.005
+const fraction: Check = (v) => (typeof v === 'number' && v >= 0 && v <= 1 ? null : 'a number from 0 to 1')
+/** Published weights are rounded, so their sum may pass 1 by a little. */
+const weights: Check = (v) =>
+  list(shape({ key: id, weight: fraction }))(v)
+  ?? ((v as { weight: number }[]).reduce((s, x) => s + x.weight, 0) > 1 + WEIGHT_TOLERANCE ? 'a list whose weights add up to no more than 1' : null)
+const DIMENSIONS: Record<ExposureDimension, Check> = {
+  region: optional(weights), country: optional(weights), sector: optional(weights), industry: optional(weights), currency: optional(weights),
+  marketCap: optional(weights), style: optional(weights), creditQuality: optional(weights), maturity: optional(weights),
+}
+/** Shown as a link, so only web addresses are accepted. */
+const webAddress: Check = (v) => {
+  try { return typeof v === 'string' && /^https?:$/.test(new URL(v).protocol) ? null : 'a web address' } catch { return 'a web address' }
+}
+const exposure = shape({
+  weights: (v) => shape(DIMENSIONS)(v) ?? (Object.keys(v as Obj).every((k) => Object.hasOwn(DIMENSIONS, k)) ? null : `an object with only ${Object.keys(DIMENSIONS).join(', ')}`),
+  companies: optional(weights), expenseRatio: optional(fraction), source: oneOf('user', 'reference', 'sample'), asOf: optional(date), sourceUrl: optional(webAddress),
+})
+
 const txType = oneOf('expense', 'income', 'transfer')
 const SCENARIO: Record<string, Record<string, Check>> = {
   purchase: { price: cents, installments: positive, apr: num },
@@ -64,11 +83,14 @@ const scenarioItem: Check = (v) => {
   return base ?? shape(SCENARIO[(v as { kind: string }).kind])(v)
 }
 
+const percentLimit: Check = (v) => (v === null || (typeof v === 'number' && v > 0 && v <= 100) ? null : 'a percentage from 0 to 100, or null')
+
 const SCHEMA: Record<TableName, Record<string, Check>> = {
   accounts: {
     id, name: str, kind: oneOf('checking', 'savings', 'cash', 'credit', 'investment', 'loan', 'asset'), institution: str, color: str,
     openingBalance: cents, openingDate: date, apr: optional(num), minPayment: optional(cents), creditLimit: optional(cents), dueDay: optional(num),
-    valuations: optional(list(shape({ date, value: cents }))), reconciledThrough: optional(date), notes: optional(str), archived: bool, order: num,
+    valuations: optional(list(shape({ date, value: cents }))), reconciledThrough: optional(date),
+    taxTreatment: optional(oneOf('taxable', 'tax-deferred', 'tax-free')), notes: optional(str), archived: bool, order: num,
   },
   categories: { id, name: str, kind: oneOf('expense', 'income'), icon: str, color: str, archived: optional(bool) },
   transactions: {
@@ -89,7 +111,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
   },
   holdings: {
     id, accountId: id, symbol: str, name: str, assetClass: oneOf('us-stock', 'intl-stock', 'bond', 'crypto', 'cash', 'real-estate', 'other'),
-    color: str, prices: list(shape({ date, price: positive })),
+    color: str, prices: list(shape({ date, price: positive })), exposure: optional(exposure),
   },
   trades: { id, holdingId: id, date, kind: oneOf('buy', 'sell'), shares: positive, price: positive, fee: cents },
   reminders: { id, title: str, date, notes: optional(str), done: bool },
@@ -102,7 +124,8 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
     },
     theme: oneOf('light', 'dark', 'system'), accent: oneOf('green', 'blue', 'purple', 'orange', 'pink', 'graphite'),
     density: oneOf('comfortable', 'compact'), privacy: bool, sidebarCollapsed: bool, weekStart: oneOf(0, 1),
-    widgets: list(shape({ id: str, visible: bool })), dismissed: list(str), lastBackupAt: optional(num), onboarded: bool, isSample: bool,
+    widgets: list(shape({ id: str, visible: bool })), dismissed: list(str),
+    exposureLimits: optional(shape({ company: percentLimit, sector: percentLimit, country: percentLimit })), lastBackupAt: optional(num), onboarded: bool, isSample: bool,
   },
 }
 const LABEL: Record<TableName, string> = {

@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import type { Change } from '@/core/store'
+import type { Holding, LedgerData, Trade } from '@/core/types'
+import { validateLedger } from '@/data/export/backup'
+import { balances, clearedBalance } from '@/engine'
+import { account, goal, ledger, rec, tx } from '@/engine/fixtures'
+import { baseDate, finishReconcile, parseNumber, planDelete, reconcile } from './logic'
+
+const apply = (data: LedgerData, changes: Change[]): LedgerData => {
+  const next = structuredClone(data) as unknown as Record<string, { id: string }[]>
+  for (const c of changes) {
+    next[c.table] = next[c.table].filter((r) => r.id !== c.id)
+    if (c.row) next[c.table].push(c.row as { id: string })
+  }
+  return next as unknown as LedgerData
+}
+const holding: Holding = { id: 'h', accountId: 'inv', symbol: 'ABC', name: 'Abc', assetClass: 'other', color: '#000', prices: [{ date: '2026-01-05', price: 1200 }] }
+const buy: Trade = { id: 'b', holdingId: 'h', date: '2026-01-05', kind: 'buy', shares: 10, price: 1000, fee: 0 }
+const D = '2026-06-30'
+
+const data = ledger({
+  accounts: [
+    account({ id: 'chk', kind: 'checking', openingBalance: 100000 }), account({ id: 'sav', kind: 'savings', openingBalance: 5000, openingDate: '2024-01-01' }),
+    account({ id: 'loan', kind: 'loan', openingBalance: -50000 }), account({ id: 'inv', kind: 'investment', openingBalance: 20000 }),
+    account({ id: 'inv2', kind: 'investment' }),
+  ],
+  holdings: [holding], trades: [buy],
+  recurring: [rec({ id: 'r-sav', type: 'transfer', toAccountId: 'sav', startDate: '2026-01-01' }), rec({ id: 'r-shop', startDate: '2026-01-01' })],
+  transactions: [
+    tx({ id: 'to-sav', date: '2026-02-01', amount: 3000, type: 'transfer', toAccountId: 'sav', recurringId: 'r-sav', status: 'reconciled' }),
+    tx({ id: 'from-sav', date: '2026-02-02', amount: 700, type: 'transfer', accountId: 'sav', toAccountId: 'loan' }),
+    tx({ id: 'sav-int', date: '2026-02-03', amount: 50, type: 'income', accountId: 'sav' }),
+    tx({ id: 'shop', date: '2026-02-04', amount: 900, recurringId: 'r-shop' }),
+  ],
+  goals: [goal({ id: 'g', accountId: 'sav' })],
+  scenarios: [{ id: 's', name: 'Plan', createdAt: 0, items: [
+    { id: '1', enabled: true, name: 'x', kind: 'extra-debt', accountId: 'loan', monthly: 1, lumpSum: 0, date: D },
+    { id: '2', enabled: true, name: 'y', kind: 'cancel-subscriptions', recurringIds: ['r-sav', 'r-shop'], date: D },
+  ] }],
+})
+
+describe('planDelete', () => {
+  for (const a of data.accounts) {
+    it(`deleting ${a.id} leaves valid data and other balances unchanged`, () => {
+      const next = apply(data, planDelete(data, a.id))
+      expect(validateLedger(next)).toEqual({ errors: [], warnings: [] })
+      const { [a.id]: _, ...others } = balances(data, D)
+      expect(balances(next, D)).toEqual(others)
+    })
+  }
+  it('moving history combines the two balances', () => {
+    for (const [from, to] of [['sav', 'chk'], ['chk', 'sav'], ['inv', 'inv2'], ['loan', 'chk']]) {
+      const next = apply(data, planDelete(data, from, to))
+      expect(validateLedger(next)).toEqual({ errors: [], warnings: [] })
+      const before = balances(data, D)
+      expect(balances(next, D)[to]).toBe(before[from] + before[to])
+    }
+  })
+})
+
+describe('reconcile', () => {
+  it('finishes at zero and marks only the ticked items', () => {
+    const d = ledger({
+      accounts: [account({ id: 'chk', kind: 'checking', openingBalance: 10000 })],
+      transactions: [
+        tx({ id: 'a', date: '2026-01-02', amount: 1000 }), tx({ id: 'b', date: '2026-01-03', amount: 500, status: 'pending' }),
+        tx({ id: 'c', date: '2026-01-04', amount: 200, status: 'pending' }), tx({ id: 'late', date: '2026-02-01', amount: 9 }),
+      ],
+    })
+    const s = { date: '2026-01-31', ending: 8500 }
+    expect(reconcile(d, 'chk', s, {}).difference).toBe(-500)
+    const done = reconcile(d, 'chk', s, { b: true })
+    expect(done.difference).toBe(0)
+    const next = apply(d, finishReconcile(d.accounts[0], s.date, done.items))
+    expect(Object.fromEntries(next.transactions.map((t) => [t.id, t.status]))).toEqual({ a: 'reconciled', b: 'reconciled', c: 'pending', late: 'cleared' })
+    expect(next.accounts[0].reconciledThrough).toBe('2026-01-31')
+    expect(clearedBalance(next, 'chk', s.date)).toBe(8500)
+    expect(reconcile(next, 'chk', s, {}).items.map((i) => i.tx.id)).toEqual(['c'])
+  })
+  it('still offers a transfer that the other account reconciled', () => {
+    const t = data.transactions[0]
+    expect(reconcile(data, 'sav', { date: D, ending: 0 }, {}).items.map((i) => i.tx.id)).toContain(t.id)
+    const past = { ...data, accounts: data.accounts.map((a) => ({ ...a, reconciledThrough: '2026-02-28' })) }
+    expect(reconcile(past, 'sav', { date: D, ending: 0 }, {}).items.map((i) => i.tx.id)).not.toContain(t.id)
+  })
+})
+
+it('starts comparisons the day before the range, but not before any history', () => {
+  expect(baseDate(data, '2026-02-01', D)).toBe('2026-01-31')
+  expect(baseDate(data, '2020-01-01', D)).toBe('2024-01-01')
+  expect(baseDate(data, '2020-01-01', D, (a) => a.id === 'chk')).toBe('2025-01-01')
+})
+
+it('parses decimals typed by people', () => {
+  expect(['5.9%', '1,234.5678', '1.234,5', '0,5', '1,000', 'abc', ''].map(parseNumber)).toEqual([5.9, 1234.5678, 1234.5, 0.5, 1000, null, null])
+})

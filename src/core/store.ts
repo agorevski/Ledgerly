@@ -62,7 +62,11 @@ const applyChanges = (state: LedgerData, changes: Change[]) => {
   const next: Record<string, unknown> = {}
   const inverse: Change[] = []
   const byTable = new Map<TableName, Change[]>()
-  for (const c of changes) byTable.set(c.table, [...(byTable.get(c.table) ?? []), c])
+  for (const c of changes) {
+    const list = byTable.get(c.table)
+    if (list) list.push(c)
+    else byTable.set(c.table, [c])
+  }
   for (const [table, list] of byTable) {
     if (table === 'settings') {
       inverse.push(put('settings', state.settings))

@@ -1,0 +1,41 @@
+.debt-main { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--gap) }
+.debt-inputs { display: flex; flex-direction: column; gap: 20px }
+.debt-inputs .slider { margin-top: 10px }
+.debt-about { margin-top: 8px; min-height: 2.9em }
+.debt-total { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--border) }
+.debt-total .strong dt { color: var(--text) }
+.debt-list > li { display: grid; grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1.5fr) 120px 140px 120px; align-items: center; gap: 18px; min-height: calc(var(--row-h) + 12px); padding: 9px var(--pad-card); border-top: 1px solid var(--border) }
+.debt-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0 }
+.debt-name > * { max-width: 100% }
+.debt-progress { display: grid; gap: 6px }
+.debt-owed, .debt-field { text-align: right; font-variant-numeric: tabular-nums }
+.debt-edit { display: inline-flex; align-items: center; gap: 6px; padding: 1px 6px; margin-right: -6px; border-radius: 7px }
+.debt-edit > svg { color: var(--text-3) }
+.debt-edit:hover { background: var(--hover) }
+.debt-edit.is-missing { background: var(--warning-soft); color: var(--warning); font-weight: 500 }
+.debt-edit.is-missing > svg { color: inherit }
+.debt-pop-foot { display: flex; justify-content: flex-end; gap: 8px }
+.debt-tip { padding: 13px var(--pad-card); border-top: 1px solid var(--border) }
+.debt-bottom { display: grid; grid-template-columns: 340px minmax(0, 1fr); align-items: start; gap: var(--gap) }
+.debt-order > li { display: flex; align-items: center; gap: 13px; min-height: var(--row-h); padding: 6px 0 }
+.debt-order > li + li { border-top: 1px solid var(--border) }
+.debt-step { display: grid; place-items: center; flex: none; width: 27px; height: 27px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; font-weight: 600 }
+.debt-step.is-stuck { background: var(--negative-soft); color: var(--negative) }
+.debt-block { display: block }
+.debt-nowrap { white-space: nowrap }
+.debt-foot { text-align: center }
+@media (max-width: 1180px) {
+  .debt-main, .debt-bottom { grid-template-columns: minmax(0, 1fr) }
+  .debt-about { min-height: 0 }
+}
+@media (max-width: 1000px) {
+  .debt-list > li { grid-template-columns: auto 1fr 1fr; gap: 10px 14px; padding: 14px var(--pad-card) }
+  .debt-name { grid-column: 2 }
+  .debt-owed { grid-column: 3; grid-row: 1 }
+  .debt-progress { grid-column: 1 / -1 }
+  .debt-field { text-align: left }
+  .debt-field:nth-of-type(3) { grid-column: 1 / 3 }
+  .debt-edit { margin: 0 0 0 -6px }
+}
+@media (max-width: 640px) { .debt-wide, .debt-wide-text { display: none } }
+.debt-col { display: inline-block; max-width: 96px; vertical-align: middle }

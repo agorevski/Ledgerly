@@ -1,5 +1,6 @@
 export { defaultCategories } from './categories'
 export { createSampleData } from './sample'
 export { createStarterData } from './starter'
+export { EXPOSURE_KEYS, findReference, type Market } from './exposure'
 export * from './import'
 export * from './export'

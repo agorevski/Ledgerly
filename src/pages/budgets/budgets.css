@@ -1,0 +1,72 @@
+.bud-page { display: flex; flex-direction: column; gap: var(--gap) }
+.bud-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr) minmax(0, 1fr) }
+.bud-hero > section { min-width: 0; padding: var(--pad-card) }
+.bud-hero > section + section { border-left: 1px solid var(--border) }
+.bud-left { font-size: clamp(26px, 2.4vw, 34px); font-weight: 650; letter-spacing: -.03em; line-height: 1.15 }
+.bud-gauge { text-align: center }
+.bud-gauge .card-head { margin-bottom: 8px }
+.bud-advice { max-width: 260px; margin: 18px auto 0; text-wrap: balance }
+.bud-advice b { color: var(--text); font-variant-numeric: tabular-nums }
+.bud-days .lc-days { margin-inline: auto }
+.bud-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 8px }
+.bud-bar .row-wrap { justify-content: flex-end }
+
+.bud-card { position: relative; display: flex; flex-direction: column; transition: border-color var(--dur) }
+.bud-card:hover { border-color: var(--border-strong) }
+.bud-card h3 { font-size: 15.5px; font-weight: 550 }
+.bud-open { max-width: 100%; text-align: left }
+.bud-open::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-lg) }
+.bud-open:focus-visible { outline: none }
+.bud-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px }
+.bud-amount { margin: 18px 0 12px; font-size: 25px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2 }
+.bud-amount > span:last-child { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--text-3) }
+.bud-of { margin-top: 9px }
+.bud-card > footer { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border) }
+.bud-card > footer > :first-child { white-space: nowrap }
+
+.bud-table .bud-cat { text-align: left; border-radius: 8px }
+.bud-table .bud-cat:hover { color: var(--accent-strong) }
+.bud-table .t-right { white-space: nowrap }
+.bud-bars-cell { width: 34% }
+.bud-bars { display: grid; gap: 3px }
+.bud-bars > i { display: block; height: 7px; min-width: 2px; border-radius: 4px; background: var(--border-strong) }
+.bud-bars > i + i { background: var(--accent) }
+.bud-bars > i.is-over { background: var(--negative) }
+.bud-key-plan { --c: var(--border-strong) }
+.bud-un-note { margin: -8px 0 8px }
+.bud-un { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 0 40px }
+.bud-un .grow > .strong { display: block }
+
+.bud-day-head { margin: 14px 0 2px; font-size: 13.5px; font-weight: 500; color: var(--text-3) }
+.bud-day-head:first-child { margin-top: 0 }
+.bud-day-head .strong { color: var(--text); font-size: 15px }
+.bud-templates { display: grid; gap: 4px; margin: 0 -12px }
+.bud-templates .list-row { padding: 12px }
+.bud-templates .list-row:disabled { opacity: .55 }
+.bud-templates .list-row:disabled:hover { background: none }
+.bud-preview-head { margin-top: 20px; padding-bottom: 6px; border-bottom: 1px solid var(--border) }
+.bud-preview-head h3 { font-size: 14px }
+.bud-preview-row { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 6px 0; border-bottom: 1px solid var(--border) }
+.bud-preview-row .grow > .strong { display: block }
+.bud-preview-row.is-off > :not(.checkbox) { opacity: .7 }
+.bud-preview-input { width: 124px }
+.bud-preview-total { margin: 18px 0 10px; font-size: 15.5px }
+.bud-preview-sum { text-align: right }
+
+@media (max-width: 1240px) {
+  .bud-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+  .bud-hero > .bud-pace { grid-column: 1 / -1; grid-row: 2; border-left: 0; border-top: 1px solid var(--border) }
+}
+@media (max-width: 720px) {
+  .bud-hero { grid-template-columns: minmax(0, 1fr) }
+  .bud-hero > section + section { border-left: 0; border-top: 1px solid var(--border) }
+  .bud-hero > .bud-pace { grid-row: auto }
+  .bud-bar .row-wrap { justify-content: flex-start }
+  .bud-bars-cell { display: none }
+  .bud-table td, .bud-table th { padding-left: 6px; padding-right: 6px }
+  .bud-table .hint, .bud-table .tile { display: none }
+  .bud-table { font-size: 13.5px }
+  .bud-table tr > :first-child { padding-left: 14px }
+  .bud-table tr > :last-child { padding-right: 14px }
+  .bud-preview-sum { order: -1; flex-basis: 100%; text-align: left }
+}

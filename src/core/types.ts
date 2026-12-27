@@ -24,6 +24,8 @@ export interface Account {
   /** Only for kind 'asset': latest valuation on or before a date is its value. */
   valuations?: { date: ISODate; value: Cents }[]
   reconciledThrough?: ISODate
+  /** Investment accounts only. Undefined means not set. */
+  taxTreatment?: 'taxable' | 'tax-deferred' | 'tax-free'
   notes?: string
   archived: boolean
   order: number
@@ -130,6 +132,25 @@ export interface Goal {
 
 export type AssetClass = 'us-stock' | 'intl-stock' | 'bond' | 'crypto' | 'cash' | 'real-estate' | 'other'
 
+export type ExposureDimension =
+  | 'region' | 'country' | 'sector' | 'industry' | 'currency' | 'marketCap' | 'style' | 'creditQuality' | 'maturity'
+
+/**
+ * What a holding is made of. A company has one entry per dimension; a fund has several.
+ * Weights are fractions of the whole holding. Anything short of 1 is unknown and must be shown as unknown, never spread over the rest.
+ */
+export interface ExposureProfile {
+  weights: Partial<Record<ExposureDimension, { key: string; weight: number }[]>>
+  /** Issuers inside the holding, for look-through: [{ key: 'Apple', weight: 1 }] for a share, top holdings for a fund. */
+  companies?: { key: string; weight: number }[]
+  /** Annual fund cost as a fraction, e.g. 0.0003. */
+  expenseRatio?: number
+  /** 'reference' was copied from a published fund document; 'user' was entered or edited here. */
+  source: 'user' | 'reference' | 'sample'
+  asOf?: ISODate
+  sourceUrl?: string
+}
+
 export interface Holding {
   id: string
   accountId: string
@@ -139,6 +160,7 @@ export interface Holding {
   color: string
   /** Manually maintained, ascending by date. Price is in cents per share, may be fractional. */
   prices: { date: ISODate; price: number }[]
+  exposure?: ExposureProfile
 }
 
 /** Buys take cash out of the investment account, sells return it. Cost basis uses average cost. */
@@ -205,6 +227,8 @@ export interface Settings {
   weekStart: 0 | 1
   widgets: { id: WidgetId; visible: boolean }[]
   dismissed: string[]
+  /** Warn above this whole percentage of the portfolio. Null turns a limit off. */
+  exposureLimits?: { company: number | null; sector: number | null; country: number | null }
   lastBackupAt?: number
   onboarded: boolean
   isSample: boolean

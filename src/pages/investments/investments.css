@@ -1,0 +1,36 @@
+.inv-allocation { display: flex; flex-direction: column; gap: 18px }
+.inv-allocation > .card-head { margin: 0 }
+.inv-allocation > .lc-donut { margin: 0 auto }
+.inv-slices > li { display: grid; grid-template-columns: minmax(0, 1fr) auto 52px; align-items: center; gap: 12px; padding: 6px 0; transition: opacity var(--dur) }
+.inv-slices > li.is-dim { opacity: .45 }
+.inv-slices b { text-align: right; font-weight: 550 }
+.inv-info { display: inline-flex; align-items: center; gap: 5px; text-align: left; border-radius: 5px }
+.inv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px var(--pad-card); border-bottom: 1px solid var(--border) }
+.inv-actions { display: flex; flex-wrap: wrap; gap: 10px }
+.inv-table td .hint { font-weight: 400; white-space: nowrap }
+.inv-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: 260px }
+.inv-name > * { max-width: 100% }
+.inv-stale { display: inline-flex; align-items: center; gap: 4px }
+.inv-stale.text-warning { color: var(--warning) }
+.inv-table .inv-stale { display: flex; justify-content: flex-end }
+.inv-weight { display: grid; grid-template-columns: minmax(44px, 1fr) 46px; align-items: center; gap: 10px; min-width: 110px }
+.inv-weight > .num { text-align: right }
+.inv-block { display: block }
+.inv-list > li { display: flex; align-items: center; padding-right: 8px }
+.inv-list .list-row { flex: 1; min-width: 0; padding: 9px 6px 9px 16px; border-radius: 0 }
+.inv-list .list-row:focus-visible { outline-offset: -2px }
+.inv-list > .inv-cash { min-height: var(--row-h); padding: 8px 46px 8px 16px }
+.inv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin-bottom: 20px }
+.inv-head > .grow { min-width: 200px }
+.inv-nowrap { white-space: nowrap }
+.inv-prices { align-self: start }
+.inv-form-head { padding-top: 14px; border-top: 1px solid var(--border) }
+.inv-form-head h3 { font-size: 15px }
+.inv-total { display: flex; justify-content: space-between; padding: 11px 14px; border-radius: var(--r-md); background: var(--surface-2) }
+.inv-bulk-date { max-width: 220px; margin-bottom: 10px }
+.inv-bulk > li { display: flex; align-items: center; gap: 12px; padding: 9px 0 }
+.inv-bulk .field { flex: 0 0 150px }
+.inv-bulk .hint { white-space: nowrap }
+
+.inv-bulk-change { font-size: 13.5px }
+@media (max-width: 560px) { .inv-bulk .field { flex-basis: 118px } .inv-bulk .tile, .inv-bulk .badge { display: none } .inv-bar { padding: 14px 16px } .inv-bulk .hint { white-space: normal } }

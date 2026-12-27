@@ -1,0 +1,8 @@
+.cf-callout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; padding: 12px 16px; border-radius: var(--r-md); }
+.cf-callout > svg { margin-top: 2px; }
+.cf-callout > .grow { flex-basis: 200px; color: var(--text); }
+.cf-callout b + div { color: var(--text-2); }
+.cf-callout > .btn { align-self: center; color: var(--text); }
+.cf-notes { display: grid; gap: 8px; padding-left: 18px; color: var(--text-2); }
+.cf-notes li { list-style: disc; }
+.cf-notes li::marker { color: var(--text-3); }

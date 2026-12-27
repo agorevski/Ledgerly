@@ -1,5 +1,5 @@
 import {
-  Archive, CalendarDays, ChartLine, ChartNoAxesColumn, FlaskConical, LayoutDashboard, PiggyBank, ReceiptText,
+  Archive, CalendarDays, ChartLine, ChartNoAxesColumn, ChartPie, FlaskConical, LayoutDashboard, PiggyBank, ReceiptText,
   Repeat, Scale, Settings2, Target, TrendingDown, TrendingUp, type LucideIcon,
 } from 'lucide-react'
 import type { RouteId } from './router'
@@ -16,6 +16,7 @@ export const PAGES: Record<RouteId, { title: string; icon: LucideIcon; keywords?
   'net-worth': { title: 'Net worth', icon: Scale, keywords: 'assets liabilities' },
   debt: { title: 'Debt planner', icon: TrendingDown, keywords: 'loans payoff' },
   reports: { title: 'Reports', icon: ChartNoAxesColumn, keywords: 'analysis export' },
+  exposure: { title: 'Exposure', icon: ChartPie, keywords: 'portfolio allocation sector industry country currency concentration diversification' },
   'cash-flow': { title: 'Cash flow', icon: ChartLine, keywords: 'forecast' },
   'what-if': { title: 'What-if simulator', icon: FlaskConical, keywords: 'scenario plan' },
   settings: { title: 'Settings', icon: Settings2, keywords: 'preferences backup categories' },
@@ -25,6 +26,6 @@ export const NAV: { label: string; items: RouteId[] }[] = [
   { label: 'Overview', items: ['dashboard', 'transactions', 'accounts'] },
   { label: 'Planning', items: ['budgets', 'calendar', 'recurring', 'goals'] },
   { label: 'Wealth', items: ['investments', 'net-worth', 'debt'] },
-  { label: 'Insights', items: ['reports', 'cash-flow', 'what-if'] },
+  { label: 'Insights', items: ['reports', 'exposure', 'cash-flow', 'what-if'] },
   { label: 'System', items: ['settings'] },
 ]
