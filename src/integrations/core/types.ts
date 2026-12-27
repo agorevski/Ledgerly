@@ -121,6 +121,12 @@ export interface SourceBatch {
   activities: SourceActivity[]
   balances: SourceBalance[]
   retirement: SourceRetirement[]
+  /**
+   * For each investment account, the day from which this batch has all of its activity, together with everything it holds.
+   * Shares that nothing explains were then there before that day. Leave it out unless both were really read in full: without
+   * it, such shares are only known from the day they are stated.
+   */
+  activityFrom?: { account: string; date: ISODate }[]
   securities?: SourceSecurity[]
   prices?: SourcePrice[]
   errors: SourceError[]
@@ -210,6 +216,8 @@ export interface IntegrationProvider {
   readonly id: string
   readonly name: string
   readonly capabilities: ReadonlySet<Capability>
+  /** Every update so far read all the activity the source had, so the earliest entry shows how far back it goes. */
+  readonly readsAllActivity?: true
   /** Without it, `status()` alone decides whether the user can connect. */
   readonly setup?: ProviderSetup
   readonly wording?: ProviderWording

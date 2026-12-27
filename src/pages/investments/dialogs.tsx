@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react'
 import { useToday } from '@/app'
 import { fmtDate, todayISO } from '@/core/dates'
 import { currencySymbol, pct } from '@/core/money'
-import { newId, put, snapshot } from '@/core/store'
+import { coldTable, newId, put, snapshot } from '@/core/store'
 import type { Account, AssetClass, Holding, ISODate } from '@/core/types'
 import { investmentBook, positions, type Entry } from '@/engine'
 import { AccountIcon, Badge, Button, confirm, DatePicker, Dialog, MerchantAvatar, Select, Switch, TextField, toast, toastUndo, usePrivacy } from '@/ui'
 import { openingChanges, planOpenings } from '@/data/opening'
+import { statedCounts, withStatedShares } from '@/integrations/pipeline/positions'
 import { save } from '../accounts/actions'
 import { parseNumber } from '../accounts/logic'
 import { ColorField, COLORS, inOrder, plural, useData } from '../accounts/shared'
@@ -105,15 +106,18 @@ export function PrivateField(props: Parameters<typeof TextField>[0]) {
 /** Confirms, then deletes, unless a later sale depends on these shares. */
 export async function deleteEntry(entry: Entry): Promise<boolean> {
   const data = snapshot()
-  const changes = removeEntry(data, entry)
+  const removed = removeEntry(data, entry)
+  const stated = entry.holdingId ? statedCounts(await coldTable('sourceRecords').where('targetId').equals(entry.holdingId).toArray().catch(() => [])) : []
+  // What was typed explained shares on a statement. Without it, the statement is all there is again.
+  const changes = withStatedShares(data, removed, stated, { createId: newId, now: Date.now() })
   const after = preview(data, changes)
   const problem = entry.holdingId ? shortage(data, after, entry.holdingId) : null
   if (problem) {
     toast({ tone: 'error', message: `The sale on ${fmtDate(problem.date)} needs these shares. Change or delete that sale first.` })
     return false
   }
-  const relotted = changes.some((c) => c.table === 'activities' && c.row)
-  const paired = changes.filter((c) => c.table === 'activities' && !c.row).length > 1
+  const relotted = removed.some((c) => c.table === 'activities' && c.row)
+  const paired = removed.filter((c) => c.table === 'activities' && !c.row).length > 1
   const message = [
     entry.cash ? 'The cash it moved goes back to what it was, along with any change in shares.' : 'Any change in shares is undone and the cash in the account stays the same.',
     paired && 'The other half of this event is deleted too.', relotted && 'A sale that used it as a chosen lot will use your oldest shares instead.',

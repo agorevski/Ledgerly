@@ -3,6 +3,7 @@ import type { BalanceSnapshot, Cents, ISODate, ImportBatch, LedgerData, Transact
 import { clearedBalance, positions, quantityChecks, txEffect, type HoldingFact } from '@/engine'
 import { moneyText } from '@/engine/text'
 import { similarText } from './text'
+import type { Settled } from './positions'
 import type { LikelyCause, Reconciliation } from './types'
 
 export interface StatedBalance { accountId: string; date: ISODate; balance: Cents; source: BalanceSnapshot['source']; currency?: string }
@@ -116,3 +117,14 @@ export const balanceConflicts = (data: LedgerData, accountId: string): BalanceCo
     return { date, preferred, others }
   })
 }
+
+/** Whether shares that were put right change what an account held on a day. */
+export const countsChanged = (before: LedgerData, after: LedgerData, { accountId, date }: Pick<StatedBalance, 'accountId' | 'date'>, moves: Settled[]): boolean => {
+  const count = (d: LedgerData, id: string) => positions(d, date, accountId).find((p) => p.holding.id === id)?.quantity ?? '0'
+  return moves.some((s) => s.accountId === accountId && count(before, s.holdingId) !== count(after, s.holdingId))
+}
+/** Whether everything held has a price of that very day, so that a stated total can be split into holdings and cash. */
+export const pricedOn = (data: LedgerData, accountId: string, date: ISODate): boolean => positions(data, date, accountId).every((p) => !p.shares || p.priceDate === date)
+/** What has to be added to the starting cash of an account for it to agree with the stated balance. */
+export const startingCashError = (data: LedgerData, { accountId, date, balance }: Pick<StatedBalance, 'accountId' | 'date' | 'balance'>): Cents =>
+  balance - balanceOn(onlyAccount(data, accountId), accountId, date)

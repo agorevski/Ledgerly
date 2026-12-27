@@ -11,7 +11,7 @@ import { KnownRows, push, undecided } from './known'
 import {
   activityProblem, asActivity, balanceDate, buildActivity, buildTransaction, isCents, directionDoubt, isDate, messageOf, problemOf, valuesOf,
 } from './rows'
-import { activityBucket, findHolding, holdingKey, impliedCash, shareBucket, tradeBucket } from './securities'
+import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket, shareBucket, tradeBucket } from './securities'
 import { bodyOf, exactText, INVALID, securityKey, transactionBody } from './text'
 import { isPosition } from './positions'
 import { pairSides, WINDOW, type Side } from './transfers'
@@ -142,7 +142,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     if (account.kind !== 'investment' && (a.security || !a.cash)) { invalid(item, `${messageOf('wrong-account')} Choose an investment account.`, 'wrong-account'); continue }
     const holding = a.security && holdingOf(a.security, account.id)
     push(incoming, account.id, {
-      key: item.key, sourceId: place.source!.id, date: a.date, bucket: shareBucket(holding ? holdingKey(holding) : securityKey(a.security), a.quantity, a.cash), text: a.description ?? '',
+      key: item.key, sourceId: place.source!.id, date: a.date, ...(a.security && a.security.kind !== 'cash' ? { holdingId: holding?.id ?? '' } : {}), bucket: likeBucket(holding ? holdingKey(holding) : securityKey(a.security), a.quantity, a.cash), text: a.description ?? '',
       body: bodyOf(item.fingerprint), pending: false, movesMoney: /^(transfer|contribution|distribution)/.test(a.kind), ...(a.externalId ? { externalId: a.externalId } : {}),
       ...(a.cash ? { amount: a.cash } : {}),
     })
@@ -250,6 +250,24 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
       ?? data.sourceAccounts.find((s) => s.accountId && s.accountId !== from.id && (s.name.toLowerCase() === name || (tail.length === 4 && s.mask?.endsWith(tail))))?.accountId
     return hit && accounts.has(hit) ? hit : undefined
   }
+  /* A pending entry whose amount the user fixed, by splitting or reconciling it, cannot take the place of one row of several */
+  const partial = new Map<string, Target>()
+  if (sync) {
+    const postings = new Map<string, { key: string; amount: number; externalId?: string }[]>()
+    for (const item of items) if (item.kind === 'transaction' && batch.transactions[item.index].replaces !== undefined && values.has(item.key)) {
+      const { replaces, externalId } = batch.transactions[item.index]
+      push(postings, `${planned.get(item.accountKey)?.source?.id}|${replaces}`, { key: item.key, amount: values.get(item.key)!.amount, ...(externalId === undefined ? {} : { externalId }) })
+    }
+    for (const [id, rows] of postings) {
+      const pending = known.byId.get(id)?.at(-1)
+      const t = transactions.get(pending?.targetId ?? '')
+      if (!pending || !t || !(t.status === 'reconciled' || t.splits?.length)) continue
+      const [sourceId, own] = [pending.sourceAccountId, pending.externalId]
+      const isNew = rows.filter((r) => !known.byId.has(`${sourceId}|${r.externalId}`))
+      const before = known.byTarget.get(t.id)!.some((r) => r.sourceAccountId === sourceId && r.externalId !== undefined && r.externalId !== own && r.outcome !== 'review')
+      if (before || isNew.some((r) => r.amount !== txEffect(t, t.accountId))) for (const r of isNew) partial.set(r.key, { table: 'transactions', id: t.id })
+    }
+  }
   const sides: Side[] = []
   done = 0
   for (const item of items) {
@@ -281,6 +299,12 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     }
     if (item.kind === 'transaction') draftTransaction(item, row as SourceTransaction, account)
     else draftActivity(item, row as SourceActivity, account)
+    const whole = partial.get(item.key)
+    if (whole) {
+      flag(item, 'review', 'amount-changed', 'A pending entry that you split or reconciled has posted with another amount, or as several entries. Choose what to keep.')
+      item.candidates = [{ ...whole, score: 0.6, gap: Math.abs(diffDays(transactions.get(whole.id)!.date, row.date)), similar: true }]
+      delete item.recordId
+    }
     if (doubtful(row) && item.action !== 'review') flag(item, 'review', 'uncertain', row.warnings?.[0])
     const foreign = item.kind === 'activity' ? wrongCurrency(account, row.currency ?? (row as SourceActivity).security?.currency) : null
     if (foreign) flag(item, 'review', 'currency', `${foreign} Enter the amount in the currency of the account to import it.`)

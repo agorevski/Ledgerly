@@ -5,7 +5,7 @@ import { Sparkline } from '@/charts'
 import { addDays } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Account, AccountKind, Cents } from '@/core/types'
-import { isDebt, netWorth, sampleDates, valuesAt } from '@/engine'
+import { isDebt, netWorth, sampleDates, worthAt, worthChange } from '@/engine'
 import { AccountIcon, Button, Card, EmptyState, IconButton, Menu, Money, ProgressBar, Stat, usePrivacy } from '@/ui'
 import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
@@ -13,7 +13,7 @@ import { AccountDetail, usedTone, utilization } from './Detail'
 import { ReconcilePage } from './Reconcile'
 import { SourceBadge } from '../integrations/SourceBadge'
 import { accountOrigins, type AccountOrigin } from '../integrations/sources'
-import { Change, GROUPS, inOrder, KIND_LABEL, plural, useData } from './shared'
+import { Change, TrackedNote, GROUPS, inOrder, KIND_LABEL, plural, useData } from './shared'
 import './accounts.css'
 
 export default function AccountsPage() {
@@ -29,7 +29,7 @@ export default function AccountsPage() {
     : <AccountDetail key={account.id} account={account} data={data} />
 }
 
-interface Item { account: Account; balance: Cents; change: Cents; history: Cents[] }
+interface Item { account: Account; balance: Cents; change: Cents; tracked: Cents; history: Cents[]; estimated: boolean[] }
 
 function AccountList() {
   const data = useData()
@@ -43,13 +43,13 @@ function AccountList() {
 
   const items = useMemo(() => {
     const dates = sampleDates(addDays(today, -90), today, 'week')
-    const values = valuesAt(data, [...dates.slice(0, -1), addDays(today, -30), today].sort())
-    const month = [...dates.slice(0, -1), addDays(today, -30), today].sort().indexOf(addDays(today, -30))
+    const worth = worthAt(data, dates)
+    const month = worthChange(data, addDays(today, -30), today).accounts
     const at = new Map(data.accounts.map((a, i) => [a.id, i]))
     return inOrder(data.accounts).map((account): Item => {
       const i = at.get(account.id)!
-      const history = values.map((v) => v[i])
-      return { account, history: isDebt(account.kind) ? history.map((v) => -v) : history, balance: history.at(-1)!, change: history.at(-1)! - history[month] }
+      const history = worth.map((w) => w.values[i])
+      return { account, history: isDebt(account.kind) ? history.map((v) => -v) : history, estimated: worth.map((w) => w.estimated[i]), balance: history.at(-1)!, change: month[i].change, tracked: month[i].tracked }
     })
   }, [data, today])
   const total = useMemo(() => netWorth(data, today), [data, today])
@@ -99,7 +99,7 @@ function AccountList() {
   )
 }
 
-function Row({ item: { account: a, balance, change, history }, origin, today, onEdit, onDelete }: { item: Item; origin?: AccountOrigin; today: string; onEdit: () => void; onDelete: () => void }) {
+function Row({ item: { account: a, balance, change, tracked, history, estimated }, origin, today, onEdit, onDelete }: { item: Item; origin?: AccountOrigin; today: string; onEdit: () => void; onDelete: () => void }) {
   const privacy = usePrivacy()
   const used = utilization(a, balance)
   const debt = isDebt(a.kind)
@@ -116,8 +116,8 @@ function Row({ item: { account: a, balance, change, history }, origin, today, on
             <span className="acc-used"><ProgressBar value={used} label={`${a.name} credit used`} tone={usedTone(used)} size="sm" /><span className="hint">{pct(used)} of <Money value={a.creditLimit!} precision="whole" /> used</span></span>
           ) : a.apr !== undefined && <span className="hint">{a.apr}% {debt ? 'APR' : 'APY'}</span>}
         </span>
-        <span className="acc-row-spark"><Sparkline values={history} label={`${a.name}, last 90 days`} height={34} color={debt ? 'var(--expense)' : 'var(--accent)'} endDot={false} formatValue={money} hideValues={privacy} /></span>
-        <span className="acc-row-end"><Money value={balance} className="strong" /><Change value={debt ? -change : change} goodWhen={debt ? 'down' : 'up'}>30 days</Change></span>
+        <span className="acc-row-spark"><Sparkline values={history} estimated={estimated} label={`${a.name}, last 90 days`} height={34} color={debt ? 'var(--expense)' : 'var(--accent)'} endDot={false} formatValue={money} hideValues={privacy} /></span>
+        <span className="acc-row-end"><Money value={balance} className="strong" /><Change value={debt ? -change : change} goodWhen={debt ? 'down' : 'up'}>30 days</Change><TrackedNote value={tracked}>{''}</TrackedNote></span>
       </a>
       <Menu
         label={`${a.name} actions`} trigger={<IconButton size="sm" label={`Actions for ${a.name}`} icon={<Ellipsis size={17} />} />}

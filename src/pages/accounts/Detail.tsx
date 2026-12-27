@@ -5,7 +5,7 @@ import { LineChart } from '@/charts'
 import { fmtDate } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Account, LedgerData } from '@/core/types'
-import { accountSeries, balanceAt, changeRatio, isDebt, isRetirement, portfolio } from '@/engine'
+import { accountSeries, balanceAt, changeRatio, isDebt, isRetirement, portfolio, worthChange } from '@/engine'
 import { AccountIcon, Badge, Button, Card, IconButton, Menu, Money, ProgressBar, usePrivacy } from '@/ui'
 import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
@@ -13,7 +13,7 @@ import { baseDate, stepFor } from './logic'
 import { MergeDialog } from './Merge'
 import { Register } from './Register'
 import { RetirementSection, StatedBalances } from './Retirement'
-import { Change, KIND_LABEL } from './shared'
+import { Change, EstimateNote, KIND_LABEL, TrackedNote } from './shared'
 import { Sources } from './Sources'
 import { SourceBadge } from '../integrations/SourceBadge'
 import { accountOrigins } from '../integrations/sources'
@@ -37,8 +37,12 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
   const balance = useMemo(() => balanceAt(data, account.id, today), [data, account.id, today])
   const series = useMemo(() => {
     const from = baseDate(data, range.start, end, (a) => a.id === account.id)
-    return accountSeries(data, account.id, from, end, stepFor(from, end)).map((p) => ({ date: p.date, value: debt && p.value ? -p.value : p.value }))
+    return accountSeries(data, account.id, from, end, stepFor(from, end)).map((p) => ({ ...p, value: debt && p.value ? -p.value : p.value }))
   }, [data, account.id, range.start, end, debt])
+  const { change, tracked, estimated } = useMemo(() => {
+    const own = { ...data, accounts: [account] }
+    return series.length ? worthChange(own, series[0].date, series.at(-1)!.date) : { change: 0, tracked: 0, estimated: false }
+  }, [data, account, series])
   const holdings = useMemo(() => (account.kind === 'investment' ? portfolio(data, today, account.id) : null), [data, account, today])
   const origin = useMemo(() => accountOrigins(data).get(account.id), [data, account.id])
   const first = series[0]?.value ?? 0
@@ -86,13 +90,15 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
               <div>
                 <div className="stat-label">{debt ? (balance > 0 ? 'In credit' : 'You owe') : asset ? 'Current value' : account.kind === 'investment' ? 'Account value' : 'Balance'}</div>
                 <div className="figure figure-xl"><Money value={debt ? Math.abs(balance) : balance} /></div>
-                <Change value={latest - first} ratio={changeRatio(latest, first)} goodWhen={debt ? 'down' : 'up'}>{range.label.toLowerCase()}</Change>
+                <Change value={debt ? -change : change} ratio={tracked ? null : changeRatio(latest, first)} goodWhen={debt ? 'down' : 'up'}>{estimated && 'estimated, '}{range.label.toLowerCase()}</Change>
+                <TrackedNote value={tracked} />
               </div>
             </div>
             <LineChart
               label={`${account.name} ${debt ? 'amount owed' : 'balance'}`} height={230} hideValues={privacy} formatValue={money}
               series={[{ key: 'value', name: debt ? 'Owed' : asset ? 'Value' : 'Balance', points: series, color: lineColor, area: true, endDot: true }]} smooth={!asset}
             />
+            {series.some((p) => p.estimated) && <EstimateNote color={lineColor} />}
           </Card>
           <div className="stack">
             <Card title="Details" aside={<Button size="sm" variant="ghost" onClick={() => setOpen('edit')}>Edit</Button>}>

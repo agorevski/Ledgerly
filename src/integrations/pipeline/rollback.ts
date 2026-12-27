@@ -260,12 +260,16 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
     const typed = !!was && a.costBasis !== was.costBasis && a.quantity === was.quantity && a.kind === was.kind && a.date === was.date
     if (ask('activities', a as unknown as Row, 'created', typed ? ['edited'] : [])) { work.remove('activities', a.id); removed++ }
   }
+  const back = new Set<string | undefined>()
   for (const u of positions) {
     const before = u.before as Activity | null
     if (!before || before.batchId === batch.id || undone.has(before.batchId ?? '') || !work.get('holdings', before.holdingId)) continue
-    if (same(work.get('activities', u.id) ?? null, u.after)) { work.put('activities', before); restored++ }
+    if (same(work.get('activities', u.id) ?? null, u.after)) { work.put('activities', before); restored++; back.add(before.holdingId) }
   }
-  settlePositions(work, input.stated ?? [], { createId, now })
+  // Where the import only put stated shares elsewhere, they are back as they were, and there is nothing to work out.
+  for (const t of work.touched('activities')) if (!isPosition(t.id) || !(t.after && back.has(t.after.holdingId))) for (const a of [t.before, t.after]) back.delete(a?.holdingId)
+  settlePositions(work, input.stated ?? [], { createId, now, done: back })
+  const positionsLeft = [...work.touched('activities')].flatMap((t) => (t.after && isPosition(t.id) ? [t.after] : []))
 
   /* Starting balances */
   const touches = (e: Transaction | Activity | null | undefined, id: string) => !!e && (e.accountId === id || ('toAccountId' in e && e.toAccountId === id))
@@ -346,17 +350,20 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   }
 
   /* History */
+  const waitingFor = new Map<string, SourceRecord[]>()
+  for (const x of input.waiting ?? []) push(waitingFor, waitsFor(x)!, x)
+  const statedStay = new Set(data.activities.flatMap((x) => (x.holdingId && isPosition(x.id) && kept.has(x.id) ? [x.holdingId] : [])))
   for (const r of input.records) {
     if (isUndone(r)) continue
     const target = r.targetId && (input.merged[r.targetId] ?? r.targetId)
     // A holding can stay for the sake of others. What this statement said about it is undone all the same.
-    const stays = r.kind === 'holding' ? data.activities.some((x) => x.holdingId === target && isPosition(x.id) && kept.has(x.id)) : !!target && kept.has(target)
+    const stays = r.kind === 'holding' ? statedStay.has(target ?? '') : !!target && kept.has(target)
     if (stays && r.outcome !== 'duplicate' && !handed.has(target!)) continue
     if (r.outcome === 'review') {
-      const heir = input.waiting?.find((x) => waitsFor(x) === r.id)
+      const [heir, ...rest] = waitingFor.get(r.id) ?? []
       if (heir) {
         work.changeRecord(heir, { ...heir, outcome: 'review', applied: r.applied, ...(r.targetId ? { targetId: r.targetId } : {}), ...(r.message ? { message: r.message } : {}) })
-        for (const x of input.waiting!) if (x !== heir && waitsFor(x) === r.id) work.changeRecord(x, { ...x, applied: { waitsFor: heir.id } })
+        for (const x of rest) work.changeRecord(x, { ...x, applied: { waitsFor: heir.id } })
         const b = work.get('importBatches', heir.batchId)
         if (b) work.put('importBatches', { ...b, counts: { ...b.counts, review: b.counts.review + 1 } })
       }
@@ -389,7 +396,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
     ...[...inherited].map(([to, entries]) => put('auditLog', { id: createId(), at: now, action: 'import.inherited', batchId: to, detail: { from: batch.id, undo: entries } })),
     put('auditLog', {
       id: createId(), at: now, action: 'import.rolled-back', batchId: batch.id,
-      detail: { removed, restored, kept: keptItems.map(({ table, id, reasons }) => ({ table, id, reasons })), forced: items.filter((i) => i.reasons.length && i.decision === 'undo').map(({ table, id }) => ({ table, id })) },
+      detail: { ...(positionsLeft.length ? { positions: positionsLeft } : {}), removed, restored, kept: keptItems.map(({ table, id, reasons }) => ({ table, id, reasons })), forced: items.filter((i) => i.reasons.length && i.decision === 'undo').map(({ table, id }) => ({ table, id })) },
     }),
   ]
   return { batchId: batch.id, items, removed, restored, kept: items.filter((i) => i.decision === 'keep').length, warnings: [...new Set(warnings)], changes }

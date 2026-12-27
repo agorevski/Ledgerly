@@ -56,6 +56,7 @@ export class PlaidProvider implements IntegrationProvider {
   readonly id = 'plaid'
   readonly name = 'Plaid'
   readonly wording = wording
+  readonly readsAllActivity = true
   readonly setup = createPlaidSetup(this)
   /** Everything Plaid can offer. A connection usually offers less; see `capabilitiesOf`. */
   readonly capabilities: ReadonlySet<Capability> = new Set(all)

@@ -2,10 +2,12 @@ import { useState, type CSSProperties } from 'react'
 import { addMonths, diffDays, fmtMonthYear, monthOf, monthsBetween } from '../core/dates'
 import type { ISODate } from '../core/types'
 import { Swatch, Tooltip, activate, clamp, cx, formatters, useDismiss, useSize, useSvgId, type ValueProps } from './common'
-import { linePath, type Pt } from './scale'
+import { linePath, lineRuns, type Pt } from './scale'
 
 export interface SparklineProps extends ValueProps {
   values: readonly number[]
+  /** For each value, whether it is only an estimate. */
+  estimated?: readonly boolean[]
   /** Accessible name; the start, end, low and high are added to it. */
   label: string
   height?: number
@@ -15,11 +17,12 @@ export interface SparklineProps extends ValueProps {
   className?: string
 }
 
-export function Sparkline({ values, label, height = 36, color = 'var(--accent)', area = true, endDot = true, formatValue, hideValues, className }: SparklineProps) {
+export function Sparkline({ values, estimated, label, height = 36, color = 'var(--accent)', area = true, endDot = true, formatValue, hideValues, className }: SparklineProps) {
   const [ref, { width: W }] = useSize<HTMLDivElement>()
   const id = useSvgId()
   const { say } = formatters(formatValue, hideValues)
   const v = values.filter(Number.isFinite)
+  const guessed = values.flatMap((x, i) => (Number.isFinite(x) ? [!!estimated?.[i]] : []))
   const lo = v.reduce((a, b) => Math.min(a, b), Infinity)
   const hi = v.reduce((a, b) => Math.max(a, b), -Infinity)
   const pad = 5
@@ -30,7 +33,7 @@ export function Sparkline({ values, label, height = 36, color = 'var(--accent)',
   const text = !v.length ? 'No data' : hideValues ? 'Amounts hidden' : `From ${say(v[0])} to ${say(v[v.length - 1])}, low ${say(lo)}, high ${say(hi)}`
   const last = pts[pts.length - 1]
   return (
-    <div ref={ref} className={cx('lc-spark', className)} style={{ height }} role="img" aria-label={`${label}. ${text}`}>
+    <div ref={ref} className={cx('lc-spark', className)} style={{ height }} role="img" aria-label={`${label}. ${text}${guessed.includes(true) ? '. Some values are estimated' : ''}`}>
       {W > pad * 2 && (
         <svg width={W} height={height} aria-hidden="true">
           <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
@@ -39,7 +42,7 @@ export function Sparkline({ values, label, height = 36, color = 'var(--accent)',
           </linearGradient>
           {!v.length && <line className="lc-grid" x1={pad} x2={W - pad} y1={height / 2} y2={height / 2} />}
           {area && v.length > 1 && <path d={`${linePath(pts)}L${last[0]},${height}L${pts[0][0]},${height}Z`} fill={`url(#${id})`} />}
-          {v.length > 1 && <path className="lc-stroke" d={linePath(pts)} stroke={color} />}
+          {lineRuns(pts, guessed).map((r, i) => <path key={i} className={r.estimated ? 'lc-stroke lc-estimated' : 'lc-stroke'} d={r.d} stroke={color} />)}
           {last && (endDot || v.length === 1) && <circle cx={last[0]} cy={last[1]} r={3} fill={color} />}
         </svg>
       )}

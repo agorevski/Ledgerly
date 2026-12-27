@@ -1,6 +1,6 @@
 import type { ActivityKind, AssetClass, ContributionSource, Decimal } from '@/core/types'
 import { useLedger } from '@/core/store'
-import { Dec, type CostMethod, type Entry, type Issue, type IssueCode, type Term } from '@/engine'
+import { Dec, isPosition, type CostMethod, type Entry, type Issue, type IssueCode, type Term } from '@/engine'
 import { HIDDEN_AMOUNT, usePrivacy, type Tone } from '@/ui'
 import { numberText } from '../accounts/logic'
 
@@ -45,7 +45,8 @@ export const SOURCES: Record<ContributionSource | 'unspecified', string> = {
 }
 export const TERMS: Record<Term, string> = { short: 'Short term', long: 'Long term', unknown: 'Not known' }
 export const METHODS: Record<CostMethod, string> = { fifo: 'Oldest first', specific: 'Chosen lots', average: 'Average cost' }
-export const kindLabel = (e: Pick<Entry, 'kind' | 'cash'>) => (e.kind === 'buy' && !e.cash ? 'Already owned' : KINDS[e.kind].label)
+/** Shares a statement shows were not transferred. They were there, and nobody recorded how they came. */
+export const kindLabel = (e: Pick<Entry, 'kind' | 'cash'> & { id?: string }) => (e.id && isPosition(e.id) && e.kind === 'transfer-in' ? 'Shares on record' : e.id && isPosition(e.id) && e.kind === 'transfer-out' ? 'Shares no longer there' : e.kind === 'buy' && !e.cash ? 'Already owned' : KINDS[e.kind].label)
 
 /** What a row says beyond its numbers. */
 export const detailOf = (e: Entry): string => {

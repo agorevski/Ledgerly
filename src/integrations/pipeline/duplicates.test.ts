@@ -5,8 +5,8 @@ import type { Connection } from '@/core/types'
 import { toTransactions, prepareImport } from '@/data/import'
 import { tx } from '@/engine/fixtures'
 import type { SourceBatch } from '@/integrations/core'
-import { actions, at, balance, base, batch, books, checked, file, into, now, put, row, rows, save, start, txs } from './fixtures'
-import { planImport, planReview, storeSync } from './store'
+import { act, actions, at, balance, base, batch, books, checked, file, into, now, put, row, rows, save, start, TODAY, txs } from './fixtures'
+import { applyRollback, planImport, planReview, storeSync } from './store'
 
 beforeEach(() => start())
 const bank = () => now().connections[0] as Connection
@@ -178,4 +178,20 @@ describe('synchronised sources', () => {
     expect((await save(chosen)).counts.created).toBe(1)
     expect(balance('sav')).toBe(99_900)
   })
+})
+
+test('two splits on one day in the same words are told apart by their holding, also after an undo', async () => {
+  const security = (symbol: string) => ({ symbol, name: `Fund ${symbol}`, kind: 'etf' as const })
+  const buy = (s: string) => act('2026-01-06', 'buy', { security: security(s), quantity: s === 'AAA' ? '9' : '1', cash: -1000 })
+  const split = (s: string) => act('2026-01-25', 'split', { security: security(s), ratio: '2' })
+  const splits = () => now().activities.filter((a) => a.kind === 'split').map((a) => now().holdings.find((h) => h.id === a.holdingId)!.symbol).sort()
+  await start()
+  await put(batch({ activities: [buy('AAA'), buy('BBB'), split('BBB')] }), into('inv'))
+  const { batchId } = await put(batch({ activities: [split('AAA'), split('BBB')] }), into('inv'))
+  expect(splits()).toEqual(['AAA', 'BBB'])
+  await applyRollback(batchId!, {}, TODAY)
+  expect(splits()).toEqual(['BBB'])
+  await put(batch({ activities: [split('AAA'), split('BBB')] }), into('inv'))
+  await put(batch({ activities: [split('BBB'), split('AAA')] }), into('inv'))
+  expect(splits()).toEqual(['AAA', 'BBB'])
 })

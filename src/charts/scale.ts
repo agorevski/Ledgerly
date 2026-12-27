@@ -126,6 +126,19 @@ export function linePath(p: Pt[], smooth = true): string {
   return `M${at(p[0])}${rest.join('')}`
 }
 
+/** The line in pieces, so that stretches that touch an estimated point can be drawn in another style. */
+export function lineRuns(p: Pt[], estimated: readonly boolean[], smooth = true): { d: string; estimated: boolean }[] {
+  const out: { d: string; estimated: boolean }[] = []
+  for (let i = 0; i < p.length - 1;) {
+    const kind = !!estimated[i] || !!estimated[i + 1]
+    let j = i + 1
+    while (j < p.length - 1 && (!!estimated[j] || !!estimated[j + 1]) === kind) j++
+    out.push({ d: linePath(p.slice(i, j + 1), smooth), estimated: kind })
+    i = j
+  }
+  return out
+}
+
 /** Keeps centred labels inside lo..hi and drops any that would touch the previous one. */
 export function placeLabels(items: { x: number; w: number }[], lo: number, hi: number, gap = 10): (number | null)[] {
   let edge = -Infinity

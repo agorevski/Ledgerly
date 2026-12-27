@@ -5,7 +5,7 @@ import { LineChart } from '@/charts'
 import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
 import type { ActivityKind, Holding, LedgerData } from '@/core/types'
-import { investmentBook, openLots, positions, splitFactor, type EntryRow } from '@/engine'
+import { investmentBook, isPosition, openLots, positions, splitFactor, type EntryRow } from '@/engine'
 import { Badge, Button, Card, EmptyState, IconButton, Menu, MerchantAvatar, Money, Stat, usePrivacy } from '@/ui'
 import { Change, plural } from '../accounts/shared'
 import { ActivityDialog } from './ActivityDialog'
@@ -98,7 +98,7 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
                 <tbody>
                   {lots.slice(0, moreLots ? undefined : 12).map((l) => (
                     <tr key={l.key}>
-                      <td className="inv-nowrap num">{l.acquired ? fmtDate(l.acquired) : <>Not known<span className="hint">Arrived {fmtDate(l.arrived)}</span></>}</td>
+                      <td className="inv-nowrap num">{l.acquired ? fmtDate(l.acquired) : <>Not known<span className="hint">{isPosition(l.activityId) ? 'Tracked from' : 'Arrived'} {fmtDate(l.arrived)}</span></>}</td>
                       <td className="text-2 inv-nowrap">{TERMS[l.term]}</td><td className="t-right">{shareText(l.quantity)}</td>
                       {l.cost === null ? <><td className="t-right text-3">Not known</td><td className="t-right text-3">Not known</td></> : <><td className="t-right text-2">{priceText(roundCost(l.cost / Number(l.quantity)))}</td><td className="t-right"><Money value={l.cost} /></td></>}
                       <td className="t-right"><Money value={l.value} /></td><td className="t-right">{l.gain === null ? <span className="text-3">Not known</span> : <Money value={l.gain} tone="auto" sign="always" />}</td>

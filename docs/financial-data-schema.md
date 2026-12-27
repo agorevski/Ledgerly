@@ -86,7 +86,7 @@ not stored again.
 | `applied` | What the pipeline last wrote. If the target differs, the user has edited it |
 
 `applied` holds different things. For transactions and activities it is the written row plus the source's values. For holdings it is the
-stated share count. For rows in review it is the row itself, so that it can be replayed. The types are in
+stated share count, with `since` when the same import had all activity from that day on. For rows in review it is the row itself, so that it can be replayed. The types are in
 [`pipeline/types.ts`](../src/integrations/pipeline/types.ts).
 
 A record with outcome `removed` and **no** `targetId` was rolled back. With a `targetId`, the source withdrew the row.
@@ -96,8 +96,10 @@ A record with outcome `removed` and **no** `targetId` was rolled back. With a `t
 | Prefix | Table | Meaning |
 | --- | --- | --- |
 | `opening-<accountId>` | `balanceSnapshots` | The balance known for the day before tracking began. Not a statement, so reconciliation skips it |
-| `position-` | `activities` | Shares taken from a stated position, not from a recorded purchase |
+| `position-` | `activities` | Shares taken from a stated position, not from a recorded purchase. The date is the first day they are known to be there |
 | `merge-` | `auditLog` | A merge or joined transfer. Undo reads these to follow replaced ids |
+
+An import batch with the format `history` is a correction of older data by Ledgerly itself. Nothing was fetched for it.
 
 Audit actions: `import.applied`, `import.rolled-back`, `connection.added`, `source.linked`, `source.primary`, `accounts.merged` and
 `transfer.joined`.

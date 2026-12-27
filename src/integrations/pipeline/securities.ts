@@ -90,8 +90,11 @@ export const shareBucket = (key: string, quantity: Decimal | undefined, cash: nu
   const q = dec(quantity)
   return q && !q.isZero() && key ? key.replaceAll('|', ' ') + '|' + q.abs().toFixed() : 'cash|' + (cash ?? '?')
 }
+/** For likeness: without shares and cash, as in a split, the security is all that tells two events apart. */
+export const likeBucket = (key: string, quantity: Decimal | undefined, cash: number | undefined) =>
+  !cash && !dec(quantity)?.abs().gt(0) && key ? key.replaceAll('|', ' ') + '|' : shareBucket(key, quantity, cash)
 export const holdingKey = (h: Holding | undefined, s?: SourceSecurity) => (h ? (h.symbol || h.name).trim().toUpperCase() : securityKey(s))
-export const activityBucket = (a: Activity, h: Holding | undefined) => shareBucket(holdingKey(h), a.quantity, a.cash)
+export const activityBucket = (a: Activity, h: Holding | undefined) => likeBucket(holdingKey(h), a.quantity, a.cash)
 export const tradeBucket = (t: Trade, h: Holding | undefined) => shareBucket(holdingKey(h), new Dec(t.shares).toFixed(), 0)
 
 /** Cash that an activity states without naming it: shares times price, with the fee. Undefined when anything is missing. */
