@@ -1,0 +1,459 @@
+import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
+import { defaultSettings } from '@/core/store'
+import type { Account, Budget, Cents, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Trade, Transaction } from '@/core/types'
+import { defaultCategories } from './categories'
+
+const MONTHS_BACK = 24
+
+/** Seeded by a string so each month and category has its own repeatable stream. */
+const random = (seed: string) => {
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619)
+  const next = () => {
+    h = (h + 0x6d2b79f5) | 0
+    let t = Math.imul(h ^ (h >>> 15), 1 | h)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  return {
+    next,
+    between: (lo: number, hi: number) => lo + next() * (hi - lo),
+    int: (lo: number, hi: number) => Math.floor(lo + next() * (hi - lo + 1)),
+    pick: <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)],
+  }
+}
+
+type NewTx = Omit<Transaction, 'id' | 'createdAt' | 'status' | 'tags'> & { tags?: string[] }
+
+/** Payee with a typical price range in dollars. */
+type Merchant = readonly [name: string, lo: number, hi: number]
+interface Habit {
+  key: string
+  categoryId: string
+  /** Typical monthly total in dollars. */
+  total: number
+  count: number
+  accounts: readonly string[]
+  merchants: readonly Merchant[]
+  /**
+   * Replaces the pattern in the current month. Spending stops after `lastDay`, so with the one-off
+   * purchases below, the category reaches its intended budget status by mid-month and stays there.
+   */
+  current?: { total: number; count: number; lastDay: number }
+}
+
+const HABITS: readonly Habit[] = [
+  { key: 'groceries', categoryId: 'groceries', total: 610, count: 11, accounts: ['card-everyday', 'card-everyday', 'card-everyday', 'checking'], merchants: [['Greenleaf Market', 28, 85], ['Harvest Wholesale', 70, 130], ['Corner Pantry', 10, 32], ['Sunrise Foods', 30, 75]] },
+  { key: 'farm-stand', categoryId: 'groceries', total: 40, count: 3, accounts: ['wallet'], merchants: [['Saturday Farm Stand', 8, 22]] },
+  { key: 'restaurants', categoryId: 'dining', total: 365, count: 14, current: { total: 240, count: 10, lastDay: 15 }, accounts: ['card-everyday', 'card-everyday', 'card-travel'], merchants: [['Luca’s Trattoria', 32, 68], ['Noodle Yard', 14, 28], ['Taqueria Sol', 11, 24], ['Bento Corner', 13, 26], ['The Copper Pot', 28, 60], ['Fresh Fork Salads', 12, 18], ['Stone Oven Pizza', 18, 36]] },
+  { key: 'coffee', categoryId: 'dining', total: 88, count: 15, accounts: ['card-everyday'], merchants: [['Bluebird Coffee', 4, 8], ['Morning Bakehouse', 5, 11]] },
+  { key: 'street-food', categoryId: 'dining', total: 42, count: 4, accounts: ['wallet'], merchants: [['Lunch Truck', 9, 15], ['Ice Cream Stand', 5, 9]] },
+  { key: 'fuel', categoryId: 'transport', total: 126, count: 3, accounts: ['card-everyday'], merchants: [['Fuel Stop', 36, 52], ['Roadside Gas', 34, 50]] },
+  { key: 'getting-around', categoryId: 'transport', total: 88, count: 9, accounts: ['card-everyday', 'card-travel'], merchants: [['City Transit', 3, 10], ['Metro Parking', 5, 16], ['Hopp Rides', 11, 27]] },
+  { key: 'shopping', categoryId: 'shopping', total: 335, count: 8, current: { total: 205, count: 5, lastDay: 14 }, accounts: ['card-everyday', 'card-travel'], merchants: [['Everyday Goods Co.', 14, 60], ['Oak & Loom', 28, 90], ['Parcel & Post Online', 12, 75], ['Threadwell Clothing', 25, 95], ['Page Turner Books', 11, 32]] },
+  { key: 'entertainment', categoryId: 'entertainment', total: 92, count: 4, accounts: ['card-travel', 'card-everyday'], merchants: [['Lantern Cinema', 14, 34], ['Pixel Arcade', 12, 30], ['City Museum', 15, 32]], current: { total: 27, count: 2, lastDay: 12 } },
+  { key: 'pharmacy', categoryId: 'health', total: 96, count: 3, accounts: ['card-everyday', 'checking'], merchants: [['Wellspring Pharmacy', 9, 34], ['Riverside Clinic', 25, 45]] },
+  { key: 'personal', categoryId: 'personal', total: 58, count: 3, accounts: ['card-everyday'], merchants: [['Clip & Comb', 28, 42], ['Fern Apothecary', 9, 26]] },
+  { key: 'home', categoryId: 'housing', total: 88, count: 3, accounts: ['card-everyday'], merchants: [['Hearth Hardware', 10, 42], ['Home & Nest', 14, 40]] },
+  { key: 'pets', categoryId: 'pets', total: 46, count: 2, accounts: ['card-everyday'], merchants: [['Happy Tails Pet Supply', 18, 34]] },
+  { key: 'gifts', categoryId: 'gifts', total: 36, count: 1, accounts: ['card-travel'], merchants: [['Paper Crane Gifts', 20, 45], ['Community Food Bank', 25, 50]] },
+]
+
+interface OneOff {
+  /** Months relative to the current month. */
+  month: number
+  day: number
+  payee: string
+  categoryId: string
+  dollars: number
+  accountId?: string
+  tags?: string[]
+  notes?: string
+}
+const ONE_OFFS: readonly OneOff[] = [
+  // These push dining and shopping over budget and entertainment close to it.
+  { month: 0, day: 4, payee: 'Riverside Amphitheater', categoryId: 'entertainment', dollars: 112, tags: ['concert'], notes: 'Two tickets, Sam owes me for one' },
+  { month: 0, day: 6, payee: 'Ergo Office Furniture', categoryId: 'shopping', dollars: 249, tags: ['home-office'], notes: 'Desk chair, 5-year warranty' },
+  { month: 0, day: 8, payee: 'The Copper Pot', categoryId: 'dining', dollars: 238.4, tags: ['birthday'], notes: 'Birthday dinner for Mom, table for six' },
+  { month: -1, day: 5, payee: 'Threadwell Clothing', categoryId: 'shopping', dollars: 89, notes: 'Jacket, wrong size' },
+  { month: -1, day: 12, payee: 'Threadwell Clothing', categoryId: 'shopping', dollars: -89, tags: ['refund'], notes: 'Jacket returned' },
+  { month: -3, day: 11, payee: 'Fairway Auto Care', categoryId: 'transport', dollars: 214.6, tags: ['car'], notes: 'Two tires and alignment' },
+  { month: -5, day: 3, payee: 'Skyward Air', categoryId: 'travel', dollars: 412.2, tags: ['vacation'], notes: 'Long weekend at the coast' },
+  { month: -5, day: 14, payee: 'Seaglass Inn', categoryId: 'travel', dollars: 486, tags: ['vacation'] },
+  { month: -5, day: 16, payee: 'Harborview Grill', categoryId: 'dining', dollars: 84.35, tags: ['vacation'] },
+  { month: -6, day: 9, payee: 'Brightpath Courses', categoryId: 'education', dollars: 149, tags: ['work'], notes: 'Data visualization course' },
+  { month: -8, day: 17, payee: 'Maple Dental', categoryId: 'health', dollars: 238, accountId: 'checking', notes: 'Filling, after insurance' },
+  { month: -9, day: 6, payee: 'Parcel & Post Online', categoryId: 'shopping', dollars: 64.99 },
+  { month: -9, day: 15, payee: 'Parcel & Post Online', categoryId: 'shopping', dollars: -64.99, tags: ['refund'], notes: 'Arrived damaged' },
+  { month: -10, day: 10, payee: 'Fairway Auto Care', categoryId: 'transport', dollars: 328.75, tags: ['car'], notes: '40k service' },
+  { month: -11, day: 19, payee: 'Pinewood Lodge', categoryId: 'travel', dollars: 356, tags: ['vacation'], notes: 'Ski weekend' },
+  { month: -2, day: 10, payee: 'Coastline Rail', categoryId: 'travel', dollars: 138.5, tags: ['family'] },
+  { month: -2, day: 11, payee: 'Garden Gate B&B', categoryId: 'travel', dollars: 264, tags: ['family'], notes: 'Cousin’s wedding' },
+  { month: -13, day: 13, payee: 'Brightpath Courses', categoryId: 'education', dollars: 99, tags: ['work'] },
+  { month: -15, day: 8, payee: 'Oak & Loom', categoryId: 'shopping', dollars: 139 },
+  { month: -15, day: 21, payee: 'Oak & Loom', categoryId: 'shopping', dollars: -42, tags: ['refund'], notes: 'Price adjustment' },
+  { month: -16, day: 4, payee: 'Skyward Air', categoryId: 'travel', dollars: 386.4, tags: ['vacation'] },
+  { month: -16, day: 15, payee: 'Lakeside Cabins', categoryId: 'travel', dollars: 540, tags: ['vacation'], notes: 'Four nights with the family' },
+  { month: -20, day: 18, payee: 'Fairway Auto Care', categoryId: 'transport', dollars: 186.3, tags: ['car'] },
+  { month: -21, day: 9, payee: 'Seaglass Inn', categoryId: 'travel', dollars: 312, tags: ['vacation'] },
+]
+
+/** Price path in dollars from the first to the last month; seeded wobble pinned at both ends. */
+const FUNDS = [
+  { id: 'h-ustm', accountId: 'brokerage', symbol: 'USTM', name: 'US Total Market ETF', assetClass: 'us-stock', color: '#3b74d8', from: 212, to: 262, wobble: 0.028, dividend: 0.013, start: 0.52, buy: 0.6 },
+  { id: 'h-intx', accountId: 'brokerage', symbol: 'INTX', name: 'International Stock ETF', assetClass: 'intl-stock', color: '#109c6c', from: 58, to: 66.4, wobble: 0.03, dividend: 0.028, start: 0.22, buy: 0.25 },
+  { id: 'h-agbd', accountId: 'brokerage', symbol: 'AGBD', name: 'Aggregate Bond ETF', assetClass: 'bond', color: '#b98d14', from: 72.5, to: 74.8, wobble: 0.008, dividend: 0.036, start: 0.16, buy: 0.15 },
+  { id: 'h-nvtc', accountId: 'brokerage', symbol: 'NVTC', name: 'Novatech Systems', assetClass: 'us-stock', color: '#8a5fd3', from: 84, to: 121, wobble: 0.07, dividend: 0, start: 0.1, buy: 0 },
+  { id: 'h-tr55', accountId: 'roth', symbol: 'TR55', name: 'Target Retirement 2055 Fund', assetClass: 'us-stock', color: '#d67b2a', from: 46, to: 55.2, wobble: 0.024, dividend: 0.019, start: 0.82, buy: 0.85 },
+  { id: 'h-reix', accountId: 'roth', symbol: 'REIX', name: 'Real Estate Index Fund', assetClass: 'real-estate', color: '#1b95a8', from: 88, to: 93.5, wobble: 0.03, dividend: 0.037, start: 0.18, buy: 0.15 },
+] as const
+
+const cents = (dollars: number): Cents => Math.round(dollars * 100)
+const inMonth = (m: ISOMonth, day: number): ISODate => `${m}-${String(Math.min(day, daysInMonth(m))).padStart(2, '0')}`
+const nextBusinessDay = (d: ISODate): ISODate => addDays(d, ({ 0: 1, 6: 2 } as Record<number, number>)[weekday(d)] ?? 0)
+/** Days 29 to 31 do not exist in every month, so recurring anchors stay clear of them. */
+const upToDay28 = (d: ISODate): ISODate => (parts(d).d > 28 ? `${monthOf(d)}-28` : d)
+
+/** Deterministic demo household, about two years ending on `today`. */
+export const createSampleData = (today: ISODate): LedgerData => {
+  const thisMonth = monthOf(today)
+  const firstMonth = addMonthsToMonth(thisMonth, -MONTHS_BACK)
+  const months = monthRange(firstMonth, thisMonth)
+  const start = monthStart(firstMonth)
+  const openingDate = addDays(start, -1)
+  const at = (offset: number, day = 1) => inMonth(addMonthsToMonth(thisMonth, offset), day)
+
+  const txs: NewTx[] = []
+  const add = (t: NewTx) => { if (t.date <= today) txs.push(t) }
+  const spend = (date: ISODate, payee: string, categoryId: string, amount: Cents, accountId: string, extra: Partial<NewTx> = {}) =>
+    add({ date, type: 'expense', amount, accountId, payee, categoryId, ...extra })
+  const earn = (date: ISODate, payee: string, categoryId: string, amount: Cents, accountId: string, extra: Partial<NewTx> = {}) =>
+    add({ date, type: 'income', amount, accountId, payee, categoryId, ...extra })
+  const move = (date: ISODate, payee: string, amount: Cents, accountId: string, toAccountId: string, extra: Partial<NewTx> = {}) =>
+    add({ date, type: 'transfer', amount, accountId, toAccountId, payee, ...extra })
+
+  const accountBase = { openingDate, archived: false }
+  const accounts: Account[] = [
+    { ...accountBase, id: 'checking', name: 'Everyday Checking', kind: 'checking', institution: 'Northfield Bank', color: '#3b74d8', openingBalance: cents(5240.18), order: 0 },
+    { ...accountBase, id: 'savings', name: 'High-Yield Savings', kind: 'savings', institution: 'Northfield Bank', color: '#109c6c', openingBalance: cents(9600), apr: 3.9, order: 1 },
+    { ...accountBase, id: 'wallet', name: 'Wallet', kind: 'cash', institution: '', color: '#6b9440', openingBalance: cents(85), order: 2 },
+    { ...accountBase, id: 'card-everyday', name: 'Harbor Cash Back Card', kind: 'credit', institution: 'Harbor Credit Union', color: '#d67b2a', openingBalance: cents(-1284.52), apr: 21.9, minPayment: cents(40), creditLimit: cents(12000), dueDay: 18, order: 3 },
+    { ...accountBase, id: 'card-travel', name: 'Summit Travel Card', kind: 'credit', institution: 'Summit Financial', color: '#8a5fd3', openingBalance: cents(-486.9), apr: 23.4, minPayment: cents(35), creditLimit: cents(8000), dueDay: 22, order: 4 },
+    { ...accountBase, id: 'brokerage', name: 'Brokerage', kind: 'investment', institution: 'Meridian Invest', color: '#2f8fd0', openingBalance: cents(21000), order: 5 },
+    { ...accountBase, id: 'roth', name: 'Roth IRA', kind: 'investment', institution: 'Meridian Invest', color: '#6673d6', openingBalance: cents(20000), order: 6 },
+    { ...accountBase, id: 'car-loan', name: 'Car Loan', kind: 'loan', institution: 'Harbor Credit Union', color: '#d4557d', openingBalance: cents(-17600), apr: 5.9, minPayment: cents(362), dueDay: 12, order: 7 },
+    { ...accountBase, id: 'student-loan', name: 'Student Loan', kind: 'loan', institution: 'EdFirst Servicing', color: '#b98d14', openingBalance: cents(-17900), apr: 4.8, minPayment: cents(248), dueDay: 15, order: 8 },
+    {
+      ...accountBase, id: 'vehicle', name: 'Compact SUV', kind: 'asset', institution: '', color: '#7d8590', openingBalance: cents(25800), order: 9,
+      valuations: months.filter((_, i) => i % 3 === 0).map((m, i) => ({ date: i ? monthStart(m) : openingDate, value: cents(25800 - i * 650) })).filter((v) => v.date <= today),
+      notes: 'Estimated private sale value, updated each quarter',
+    },
+  ]
+  const opening = Object.fromEntries(accounts.map((a) => [a.id, a.openingBalance]))
+  const balance = (accountId: string, through: ISODate) =>
+    txs.reduce((sum, t) => {
+      if (t.date > through) return sum
+      if (t.accountId === accountId) sum += t.type === 'income' ? t.amount : -t.amount
+      if (t.toAccountId === accountId) sum += t.amount
+      return sum
+    }, opening[accountId])
+
+  // --- Recurring series and what they have already posted ---
+  const recurring: Recurring[] = []
+  const series = (
+    r: Pick<Recurring, 'id' | 'name' | 'type' | 'amount' | 'accountId' | 'startDate' | 'frequency'> & Partial<Recurring>,
+    amountOn: (date: ISODate) => Cents = () => r.amount,
+    postedThrough: ISODate = today,
+  ) => {
+    const { d: day } = parts(r.startDate)
+    const occurrence = (i: number): ISODate => {
+      switch (r.frequency) {
+        case 'weekly': return addDays(r.startDate, i * 7)
+        case 'biweekly': return addDays(r.startDate, i * 14)
+        case 'semimonthly': return inMonth(addMonthsToMonth(monthOf(r.startDate), Math.floor(i / 2)), i % 2 ? r.secondDay! : day)
+        case 'monthly': return addMonths(r.startDate, i, day)
+        case 'quarterly': return addMonths(r.startDate, i * 3, day)
+        case 'yearly': return addMonths(r.startDate, i * 12, day)
+      }
+    }
+    let i = 0
+    for (; occurrence(i) <= postedThrough; i++) {
+      add({
+        date: occurrence(i), type: r.type, amount: amountOn(occurrence(i)), accountId: r.accountId, payee: r.name, recurringId: r.id,
+        ...(r.toAccountId ? { toAccountId: r.toAccountId } : {}), ...(r.categoryId ? { categoryId: r.categoryId } : {}),
+      })
+    }
+    recurring.push({ autopay: true, isSubscription: false, paused: false, ...r, nextDate: occurrence(i) })
+  }
+  const monthly = (day: number) => ({ frequency: 'monthly' as const, startDate: inMonth(firstMonth, day) })
+  /** Heating or cooling load by calendar month, 0 to 1. */
+  const seasonal = (d: ISODate, peak: number) => (1 + Math.cos(((parts(d).m - peak) / 6) * Math.PI)) / 2
+  const bill = (id: string, lo: number, hi: number, peak: number) => (d: ISODate) =>
+    cents((lo + (hi - lo) * seasonal(d, peak)) * random(`${id}${monthOf(d)}`).between(0.95, 1.05))
+
+  series({ id: 'r-salary', name: 'Brightwater Design Payroll', type: 'income', amount: cents(3960), accountId: 'checking', categoryId: 'salary', frequency: 'semimonthly', startDate: inMonth(firstMonth, 5), secondDay: 20 },
+    (d) => (d < at(-12) ? cents(3820) : cents(3960)))
+  series({ id: 'r-rent', name: 'Maple Court Apartments', type: 'expense', amount: cents(1900), accountId: 'checking', categoryId: 'housing', ...monthly(1), autopay: false, notes: 'Pay through the resident portal' },
+    (d) => (d < at(-12) ? cents(1825) : cents(1900)))
+  series({ id: 'r-electric', name: 'Valley Electric', type: 'expense', amount: cents(92), accountId: 'checking', categoryId: 'utilities', ...monthly(9), autopay: false }, bill('electric', 64, 122, 7))
+  series({ id: 'r-gas', name: 'Hearthline Gas', type: 'expense', amount: cents(46), accountId: 'checking', categoryId: 'utilities', ...monthly(13) }, bill('gas', 22, 76, 1))
+  series({ id: 'r-internet', name: 'Fiberline Internet', type: 'expense', amount: cents(70), accountId: 'card-travel', categoryId: 'utilities', ...monthly(17) })
+  series({ id: 'r-mobile', name: 'Skylark Mobile', type: 'expense', amount: cents(62), accountId: 'card-travel', categoryId: 'utilities', ...monthly(19) })
+  series({ id: 'r-car-insurance', name: 'Beacon Mutual Auto', type: 'expense', amount: cents(118), accountId: 'checking', categoryId: 'insurance', ...monthly(14) })
+  series({ id: 'r-renters', name: 'Beacon Mutual Renters', type: 'expense', amount: cents(16.5), accountId: 'checking', categoryId: 'insurance', ...monthly(23) })
+
+  // The one overdue bill: due a few days ago and deliberately not posted.
+  const overdue = upToDay28(addDays(today, -3))
+  series({ id: 'r-water', name: 'City Water & Sewer', type: 'expense', amount: cents(38.5), accountId: 'checking', categoryId: 'utilities', frequency: 'monthly', startDate: addMonths(overdue, -23), autopay: false },
+    bill('water', 34, 44, 7), addDays(overdue, -1))
+
+  const subscription = (id: string, name: string, dollars: number, day: number, before?: { dollars: number; until: ISODate }) =>
+    series({ id, name, type: 'expense', amount: cents(dollars), accountId: 'card-travel', categoryId: 'subscriptions', isSubscription: true, ...monthly(day) },
+      (d) => cents(before && d < before.until ? before.dollars : dollars))
+  subscription('r-streamly', 'Streamly', 17.99, 3, { dollars: 14.99, until: at(-4) })
+  subscription('r-tunewave', 'Tunewave Music', 11.99, 8)
+  subscription('r-cloudnook', 'Cloudnook Storage', 2.99, 11)
+  subscription('r-gazette', 'The Daily Gazette', 8, 16)
+  subscription('r-gym', 'Ironwood Gym', 36, 24)
+  subscription('r-photokit', 'PhotoKit Studio', 9.99, 27)
+  series({ id: 'r-parcel', name: 'Parcel & Post Plus', type: 'expense', amount: cents(119), accountId: 'card-travel', categoryId: 'subscriptions', isSubscription: true, frequency: 'yearly', startDate: addMonths(upToDay28(addDays(today, 18)), -24) })
+  series({ id: 'r-vet', name: 'Willow Vet Wellness Plan', type: 'expense', amount: cents(54), accountId: 'card-everyday', categoryId: 'pets', frequency: 'quarterly', startDate: addMonths(upToDay28(addDays(today, 9)), -24) })
+  series({ id: 'r-dog-walker', name: 'Jamie’s Dog Walking', type: 'expense', amount: cents(30), accountId: 'checking', categoryId: 'pets', frequency: 'biweekly', startDate: addDays(start, 4) })
+
+  // --- Goals are funded by the monthly savings transfer, so the two always agree ---
+  const goalPlans = [
+    { id: 'g-emergency', name: 'Emergency fund', description: 'Four months of essential expenses', target: 18000, starting: 7000, monthly: 300, from: -24, due: 11, scene: 'lighthouse', isEmergencyFund: true },
+    { id: 'g-japan', name: 'Japan vacation', description: 'Two weeks in Tokyo, Kyoto and Hokkaido', target: 6500, starting: 500, monthly: 350, from: -11, due: 8, scene: 'japan' },
+    { id: 'g-car', name: 'Electric car', description: 'Down payment to replace the SUV', target: 15000, starting: 0, monthly: 250, from: -16, due: 42, scene: 'car' },
+    { id: 'g-laptop', name: 'New laptop', description: 'For freelance work', target: 2200, starting: 300, monthly: 100, from: -10, due: 9, scene: 'laptop' },
+  ] as const
+  const savedOn = (date: ISODate) => goalPlans.filter((g) => date >= at(g.from)).reduce((s, g) => s + cents(g.monthly), 0)
+  series({ id: 'r-savings', name: 'Transfer to savings', type: 'transfer', amount: cents(1000), accountId: 'checking', toAccountId: 'savings', ...monthly(6), notes: 'Covers the monthly amount for all four goals' }, savedOn)
+  const savingDates = txs.filter((t) => t.recurringId === 'r-savings').map((t) => t.date)
+  const goals: Goal[] = goalPlans.map((g, order) => ({
+    id: g.id, name: g.name, description: g.description, target: cents(g.target), startingAmount: cents(g.starting), startDate: at(g.from),
+    monthly: cents(g.monthly), targetDate: at(g.due), scene: g.scene, accountId: 'savings', archived: false, order,
+    ...('isEmergencyFund' in g ? { isEmergencyFund: true } : {}),
+    contributions: savingDates.filter((d) => d >= at(g.from)).map((date) => ({ id: `${g.id}-${monthOf(date)}`, date, amount: cents(g.monthly) })),
+  }))
+
+  series({ id: 'r-roth', name: 'Roth IRA contribution', type: 'transfer', amount: cents(500), accountId: 'checking', toAccountId: 'roth', ...monthly(7) })
+  series({ id: 'r-car-loan', name: 'Car loan payment', type: 'transfer', amount: cents(362), accountId: 'checking', toAccountId: 'car-loan', ...monthly(12) })
+  series({ id: 'r-student-loan', name: 'Student loan payment', type: 'transfer', amount: cents(248), accountId: 'checking', toAccountId: 'student-loan', ...monthly(15) })
+  series({ id: 'r-brokerage', name: 'Brokerage contribution', type: 'transfer', amount: cents(600), accountId: 'checking', toAccountId: 'brokerage', ...monthly(21) })
+
+  for (const [id, day, payee] of [['car-loan', 12, 'Car loan interest'], ['student-loan', 15, 'Student loan interest']] as const) {
+    const apr = accounts.find((a) => a.id === id)!.apr!
+    for (const m of months) {
+      const date = inMonth(m, day)
+      spend(date, payee, 'interest-fees', Math.round((-balance(id, addDays(date, -1)) * apr) / 1200), id)
+    }
+  }
+
+  // --- Everyday spending and irregular income ---
+  for (const m of months) {
+    const days = daysInMonth(m)
+    const calendarMonth = Number(m.slice(5))
+    for (const h of HABITS) {
+      const r = random(`${m}:${h.key}`)
+      const isCurrent = m === thisMonth
+      const plan = (isCurrent && h.current) || h
+      const holiday = calendarMonth === 12 && (h.key === 'gifts' ? 4.5 : h.key === 'shopping' ? 1.25 : 0)
+      const count = Math.max(1, plan.count + (plan.count > 5 ? r.int(-1, 1) : 0) + (holiday && h.key === 'gifts' ? 3 : 0))
+      const target = plan.total * (holiday || 1) * r.between(0.92, 1.08)
+      const picks = Array.from({ length: count }, () => {
+        const [payee, lo, hi] = r.pick(h.merchants)
+        return { payee, weight: r.between(lo, hi) }
+      })
+      const weight = picks.reduce((s, p) => s + p.weight, 0)
+      picks.forEach((p, i) => {
+        const span = isCurrent && h.current ? h.current.lastDay : days
+        const date = inMonth(m, Math.min(span, Math.floor(((i + r.next()) / count) * span) + 1))
+        const amount = cents((target * p.weight) / weight)
+        const extra: Partial<NewTx> = {}
+        if (p.payee === 'Harvest Wholesale' && amount > 6000) {
+          const household = Math.round(amount * r.between(0.12, 0.22))
+          const personal = Math.round(amount * r.between(0.06, 0.12))
+          extra.categoryId = undefined
+          extra.splits = [
+            { id: 's1', categoryId: 'groceries', amount: amount - household - personal },
+            { id: 's2', categoryId: 'housing', amount: household, note: 'Cleaning supplies' },
+            { id: 's3', categoryId: 'personal', amount: personal },
+          ]
+        }
+        if (p.payee === 'Metro Parking' && r.next() < 0.3) extra.tags = ['work']
+        if (p.payee === 'Community Food Bank') extra.tags = ['tax-deductible']
+        spend(date, p.payee, h.categoryId, amount, r.pick(h.accounts), extra)
+      })
+    }
+
+    const r = random(`${m}:income`)
+    const client = r.pick(['Pinecone Studio', 'Juniper & Finch', 'Lighthouse Media'])
+    earn(inMonth(m, r.int(9, 13)), client, 'freelance', r.int(9, 14) * 5000, 'checking', { tags: ['freelance'], notes: `Invoice ${m.replace('-', '')}` })
+    if (r.next() < 0.3) earn(inMonth(m, r.int(22, 27)), 'Pinecone Studio', 'freelance', r.int(4, 7) * 5000, 'checking', { tags: ['freelance'] })
+    if (calendarMonth === 4) earn(inMonth(m, 10), 'Federal Tax Refund', 'other-income', cents(486), 'checking')
+  }
+  for (const o of ONE_OFFS) {
+    spend(at(o.month, o.day), o.payee, o.categoryId, cents(o.dollars), o.accountId ?? 'card-everyday', {
+      ...(o.tags ? { tags: o.tags } : {}), ...(o.notes ? { notes: o.notes } : {}),
+    })
+  }
+
+  // --- Balances that depend on the activity above ---
+  const cashSpending = txs.filter((t) => t.accountId === 'wallet').sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  let cash = opening.wallet
+  for (const t of cashSpending) {
+    if (cash < t.amount + 1000) {
+      move(t.date, 'ATM withdrawal', 8000, 'checking', 'wallet')
+      cash += 8000
+    }
+    cash -= t.amount
+  }
+
+  for (const [id, day, payee, card] of [
+    ['r-card-everyday', 18, 'Harbor card payment', 'card-everyday'],
+    ['r-card-travel', 22, 'Summit card payment', 'card-travel'],
+  ] as const) {
+    // Each payment clears the balance at the end of the previous month.
+    const statement = (date: ISODate) => Math.max(0, -balance(card, addDays(monthStart(monthOf(date)), -1)))
+    for (const m of months) {
+      const date = inMonth(m, day)
+      const amount = statement(date)
+      if (amount) move(date, payee, amount, 'checking', card, { recurringId: id })
+    }
+    const nextDate = parts(today).d >= day ? at(1, day) : at(0, day)
+    const due = monthOf(nextDate) === thisMonth ? statement(nextDate) : Math.max(0, -balance(card, today))
+    recurring.push({
+      id, name: payee, type: 'transfer', amount: due, accountId: 'checking', toAccountId: card, ...monthly(day), nextDate,
+      autopay: true, isSubscription: false, paused: false, notes: 'Pays the statement balance; amount changes each month',
+    })
+  }
+
+  for (const m of months) {
+    const date = monthEnd(m)
+    earn(date, 'Savings interest', 'interest-income', Math.round((balance('savings', date) * 3.9) / 1200), 'savings')
+  }
+
+  for (const m of months) {
+    const date = inMonth(m, 26)
+    if (date > today) break
+    const spare = Math.floor((balance('checking', date) - cents(5600)) / 5000) * 5000
+    if (spare >= 10000) move(date, 'Extra to brokerage', spare, 'checking', 'brokerage', { notes: 'Whatever is left over this month' })
+  }
+
+  // --- Investments ---
+  const holdings: Holding[] = []
+  const priceOn = new Map<string, (d: ISODate) => number>()
+  for (const f of FUNDS) {
+    const r = random(f.id)
+    const last = MONTHS_BACK + 1
+    const path = Array.from({ length: last + 1 }, (_, i) => {
+      const pin = Math.min(1, i / 3, (last - i) / 3)
+      return f.from * 100 * (f.to / f.from) ** (i / last) * (1 + pin * f.wobble * r.between(-1, 1))
+    })
+    const price = (d: ISODate) => {
+      if (d < start) return Math.round(path[0])
+      const i = monthsBetween(firstMonth, monthOf(d))
+      const share = parts(d).d / daysInMonth(monthOf(d))
+      return Math.round(path[i] + (path[i + 1] - path[i]) * share)
+    }
+    priceOn.set(f.id, price)
+    const dates = new Set([openingDate, ...months.map(monthEnd).filter((d) => d < today), today])
+    holdings.push({ id: f.id, accountId: f.accountId, symbol: f.symbol, name: f.name, assetClass: f.assetClass, color: f.color, prices: [...dates].map((date) => ({ date, price: price(date) })) })
+  }
+  const trades: Trade[] = []
+  const cashIn = (accountId: string, through: ISODate) =>
+    trades.reduce((sum, t) => {
+      if (t.date > through || FUNDS.find((f) => f.id === t.holdingId)!.accountId !== accountId) return sum
+      const value = Math.round(t.shares * t.price)
+      return sum + (t.kind === 'buy' ? -value : value) - t.fee
+    }, balance(accountId, through))
+  const sharesOn = (holdingId: string, d: ISODate) =>
+    trades.reduce((s, t) => (t.holdingId === holdingId && t.date <= d ? s + (t.kind === 'buy' ? t.shares : -t.shares) : s), 0)
+  const trade = (holdingId: string, date: ISODate, kind: Trade['kind'], value: Cents) => {
+    const price = priceOn.get(holdingId)!(date)
+    trades.push({ id: `trade-${String(trades.length + 1).padStart(3, '0')}`, holdingId, date, kind, shares: Math.floor((value / price) * 1000) / 1000, price, fee: 0 })
+  }
+  const buyWithCash = (accountId: string, date: ISODate, share: 'start' | 'buy') => {
+    const available = cashIn(accountId, date) - 5000
+    if (available < 5000) return
+    for (const f of FUNDS) if (f.accountId === accountId && f[share]) trade(f.id, date, 'buy', available * f[share])
+  }
+  const firstTradeDate = nextBusinessDay(start)
+  if (firstTradeDate <= today) for (const id of ['brokerage', 'roth']) buyWithCash(id, firstTradeDate, 'start')
+  for (const m of months) {
+    const rothBuy = nextBusinessDay(inMonth(m, 8))
+    if (rothBuy <= today) buyWithCash('roth', rothBuy, 'buy')
+    if (m === addMonthsToMonth(thisMonth, -7)) trade('h-nvtc', nextBusinessDay(inMonth(m, 10)), 'sell', cents(900))
+    const brokerageBuy = nextBusinessDay(inMonth(m, 23))
+    if (brokerageBuy <= today) buyWithCash('brokerage', brokerageBuy, 'buy')
+    if (Number(m.slice(5)) % 3 === 0) {
+      const date = inMonth(m, 26)
+      for (const f of FUNDS) {
+        const amount = Math.round((sharesOn(f.id, date) * priceOn.get(f.id)!(date) * f.dividend) / 4)
+        if (amount) earn(date, `${f.symbol} dividend`, 'dividends', amount, f.accountId)
+      }
+    }
+  }
+
+  // --- Final ordering, ids and statuses ---
+  const reconciledThrough = monthEnd(addMonthsToMonth(thisMonth, -2))
+  const statementAccounts = new Set(['checking', 'savings', 'card-everyday', 'card-travel'])
+  for (const a of accounts) if (statementAccounts.has(a.id)) a.reconciledThrough = reconciledThrough
+  const pendingFrom = addDays(today, -2)
+  const transactions: Transaction[] = txs
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => (a.t.date < b.t.date ? -1 : a.t.date > b.t.date ? 1 : a.i - b.i))
+    .map(({ t }, i) => {
+      const id = `tx-${String(i + 1).padStart(5, '0')}`
+      const { categoryId, splits, tags = [], ...rest } = t
+      return {
+        ...rest, id, tags,
+        ...(splits ? { splits: splits.map((s) => ({ ...s, id: `${id}-${s.id}` })) } : categoryId ? { categoryId } : {}),
+        status: !statementAccounts.has(t.accountId) ? 'cleared'
+          : t.date <= reconciledThrough ? 'reconciled'
+            : t.date >= pendingFrom && t.type === 'expense' ? 'pending' : 'cleared',
+        createdAt: diffDays('1970-01-01', t.date) * 86400000 + i,
+      }
+    })
+
+  const budget = (categoryId: string, dollars: number, extra: Partial<Budget> = {}): Budget =>
+    ({ id: `b-${categoryId}`, categoryId, amount: cents(dollars), period: 'monthly', rollover: false, startMonth: addMonthsToMonth(thisMonth, -11), ...extra })
+
+  return {
+    accounts,
+    categories: defaultCategories(),
+    transactions,
+    recurring,
+    budgets: [
+      budget('housing', 2450), budget('groceries', 800), budget('dining', 500), budget('utilities', 370),
+      budget('transport', 300), budget('shopping', 400), budget('subscriptions', 120), budget('entertainment', 150),
+      budget('health', 150, { rollover: true, startMonth: addMonthsToMonth(thisMonth, -3) }), budget('personal', 125), budget('pets', 175),
+      budget('gifts', 1000, { period: 'yearly', startMonth: `${thisMonth.slice(0, 4)}-01` }),
+    ],
+    goals,
+    holdings,
+    trades,
+    reminders: [
+      { id: 'rem-passport', title: 'Renew passport', date: addDays(today, 12), notes: 'Needed for the Japan trip', done: false },
+      { id: 'rem-insurance', title: 'Compare car insurance quotes', date: addDays(today, 25), done: false },
+      { id: 'rem-statements', title: 'File quarterly statements', date: addDays(today, -10), done: true },
+    ],
+    rules: [
+      { id: 'rule-greenleaf', match: 'greenleaf', categoryId: 'groceries' },
+      { id: 'rule-bluebird', match: 'bluebird', categoryId: 'dining' },
+      { id: 'rule-hopp', match: 'hopp rides', categoryId: 'transport' },
+      { id: 'rule-parcel', match: 'parcel & post', categoryId: 'shopping' },
+      { id: 'rule-payroll', match: 'payroll', categoryId: 'salary' },
+    ],
+    scenarios: [{
+      id: 'scenario-ev', name: 'Electric car next year', createdAt: diffDays('1970-01-01', addDays(today, -9)) * 86400000,
+      items: [
+        { id: 'scenario-ev-car', enabled: true, name: 'Buy an electric car', kind: 'car', price: cents(34000), down: cents(8000), apr: 5.4, termMonths: 60, upkeep: cents(60), date: at(12) },
+        { id: 'scenario-ev-subs', enabled: true, name: 'Cancel two subscriptions', kind: 'cancel-subscriptions', recurringIds: ['r-gazette', 'r-photokit'], date: at(1) },
+        { id: 'scenario-ev-save', enabled: false, name: 'Save more for the car', kind: 'save-more', monthly: cents(200), goalId: 'g-car', date: at(1) },
+      ],
+    }],
+    settings: { ...defaultSettings(), name: 'Alex Morgan', onboarded: true, isSample: true },
+  }
+}
