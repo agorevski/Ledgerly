@@ -201,6 +201,28 @@ export interface Rule {
   id: string
   match: string
   categoryId: string
+  /** All must hold, together with `match` unless that is empty. */
+  when?: RuleConditions
+  classification?: TxClass
+  /** Lower runs first. Rules without a number follow, longest text first. */
+  order?: number
+  /** Made from a correction. Used after the rules the user wrote. */
+  learned?: boolean
+}
+
+export interface TextTest {
+  /** 'merchant' means the same payee, ignoring store numbers and codes. */
+  op: 'contains' | 'equals' | 'starts' | 'merchant'
+  value: string
+}
+export interface RuleConditions {
+  payee?: TextTest
+  /** The source's original wording, with its memo. */
+  description?: TextTest
+  /** Size of the amount, whatever its direction. Both ends included. */
+  amount?: { min?: Cents; max?: Cents }
+  accountIds?: string[]
+  direction?: 'in' | 'out'
 }
 
 export type ScenarioItem = { id: string; enabled: boolean; name: string } & (

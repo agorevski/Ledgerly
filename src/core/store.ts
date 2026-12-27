@@ -139,9 +139,18 @@ const flush = () =>
     const batch = pending
     if (!batch.length) return
     await transact([...new Set(batch.map((c) => c.table))], async () => {
+      const last = new Map<TableName, Map<string, Change>>()
       for (const c of batch) {
-        if (c.row) await tbl(c.table).put(c.row)
-        else await tbl(c.table).delete(c.id)
+        if (!last.has(c.table)) last.set(c.table, new Map())
+        last.get(c.table)!.set(c.id, c)
+      }
+      for (const [table, byId] of last) {
+        const list = [...byId.values()]
+        const gone = list.filter((c) => !c.row).map((c) => c.id)
+        const rows = list.filter((c) => c.row).map((c) => c.row)
+        if (gone.length) await tbl(table).bulkDelete(gone)
+        // In chunks, so that preparing a large import does not freeze the page.
+        for (let i = 0; i < rows.length; i += 2000) await tbl(table).bulkPut(rows.slice(i, i + 2000))
       }
     })
     pending = pending.slice(batch.length)

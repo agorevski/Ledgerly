@@ -73,7 +73,7 @@ export const planOpenings = (data: LedgerData, changes: EntryChange[], today: IS
     if (valued) continue
     const saved = data.balanceSnapshots.find((s) => s.id === knownBalanceId(account.id))
     // Moving the opening date past the remembered balance replaces it.
-    const remembered = saved && addDays(saved.date, 1) > account.openingDate ? addDays(saved.date, 1) : null
+    const remembered = saved && addDays(saved.date, 1) >= account.openingDate ? addDays(saved.date, 1) : null
     const asOf = remembered ?? account.openingDate
     const early = (t: Moved | undefined) => (t && t.date < asOf ? effect(t) : 0)
 

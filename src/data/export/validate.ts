@@ -63,6 +63,11 @@ const assetClass = oneOf('us-stock', 'intl-stock', 'bond', 'crypto', 'cash', 're
 const accountKind = oneOf('checking', 'savings', 'cash', 'credit', 'investment', 'loan', 'asset')
 const contributionLimit = shape({ year: num, amount: cents })
 const txType = oneOf('expense', 'income', 'transfer')
+const txClass = oneOf('income', 'expense', 'transfer', 'investment', 'dividend', 'interest', 'tax', 'fee', 'contribution', 'distribution', 'loan-payment')
+const textTest = shape({ op: oneOf('contains', 'equals', 'starts', 'merchant'), value: str })
+const conditions = shape({
+  payee: optional(textTest), description: optional(textTest), amount: optional(shape({ min: optional(cents), max: optional(cents) })), accountIds: optional(list(id)), direction: optional(oneOf('in', 'out')),
+})
 const SCENARIO: Record<string, Record<string, Check>> = {
   purchase: { price: cents, installments: positive, apr: num },
   car: { price: cents, down: cents, apr: num, termMonths: positive, upkeep: cents },
@@ -93,7 +98,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
     splits: optional(list(shape({ id, categoryId: id, amount: cents, note: optional(str) }))), tags: list(str), notes: optional(str),
     status: oneOf('pending', 'cleared', 'reconciled'), recurringId: optional(id), importId: optional(str), createdAt: num,
     batchId: optional(id), authorizedDate: optional(date), checkNumber: optional(str),
-    classification: optional(oneOf('income', 'expense', 'transfer', 'investment', 'dividend', 'interest', 'tax', 'fee', 'contribution', 'distribution', 'loan-payment')),
+    classification: optional(txClass),
   },
   recurring: {
     id, name: str, type: txType, amount: cents, accountId: id, toAccountId: optional(id), categoryId: optional(id),
@@ -112,7 +117,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
   },
   trades: { id, holdingId: id, date, kind: oneOf('buy', 'sell'), shares: positive, price: positive, fee: cents, alreadyOwned: optional(bool) },
   reminders: { id, title: str, date, notes: optional(str), done: bool },
-  rules: { id, match: str, categoryId: id },
+  rules: { id, match: str, categoryId: id, when: optional(conditions), classification: optional(txClass), order: optional(num), learned: optional(bool) },
   scenarios: { id, name: str, createdAt: num, items: list(scenarioItem) },
   settings: {
     id: oneOf('settings'), name: str, currency: (v) => (typeof v === 'string' && /^[A-Z]{3}$/.test(v) ? null : 'a currency code such as USD'),
@@ -151,7 +156,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
   retirementDetails: {
     id, accountId: id, asOf: date, origin: oneOf('imported', 'user-estimate'), vestedBalance: optional(cents), vestedRatio: optional(decimal),
     vestingSchedule: optional(list(shape({ years: num, ratio: decimal }))), serviceStart: optional(date), matchFormula: optional(str),
-    contributionLimit: optional(contributionLimit), batchId: optional(id),
+    contributionLimit: optional(contributionLimit), employerStockId: optional(id), batchId: optional(id),
   },
   importBatches: {
     id, createdAt: num, connectionId: id, kind: oneOf('file', 'sync'), fileName: optional(str), fileHash: optional(str), format: optional(str), accountIds: list(id),
@@ -295,6 +300,7 @@ export const validateLedger = (data: unknown, cold?: unknown): Validation => {
       need('importBatches', r.batchId, where, warnings)
     })
   }
+  each('retirementDetails', ledger.retirementDetails, (r, where) => need('holdings', r.employerStockId, where))
   each('importBatches', ledger.importBatches, (b, where) => {
     needConnection(b.connectionId, where, warnings)
     for (const a of b.accountIds) need('accounts', a, where, warnings)

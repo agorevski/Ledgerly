@@ -72,6 +72,11 @@ export const planRepair = (source: LedgerData, today: ISODate, cold?: ColdData):
     const { holdingId: _, ...rest } = a
     return rest
   })
+  edit('retirementDetails', 'Kept, but without the employer stock, because that holding is missing', (r) => {
+    if (r.employerStockId === undefined || holdings.has(r.employerStockId)) return r
+    const { employerStockId: _, ...rest } = r
+    return rest
+  })
   const activities = idsOf('activities')
   edit('activities', 'Uses the account’s usual method for cost, because the chosen lots are missing', (a) => {
     if (!a.lots?.some((l) => !activities.has(l.activityId))) return a

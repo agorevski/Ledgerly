@@ -180,6 +180,18 @@ describe('repair', () => {
     }
   })
 
+  test('employer stock without its holding, and import rules with conditions', () => {
+    const rule = { id: 'q', match: '', categoryId: 'food', order: 1, when: { payee: { op: 'starts', value: 'A' }, amount: { max: 5 }, direction: 'out' } }
+    const data = ledger({ rules: [rule], retirementDetails: [{ id: 'r', accountId: 'chk', asOf: '2026-01-02', origin: 'imported', employerStockId: 'gone', vestedRatio: '0.5' }] } as Partial<LedgerData>)
+    const r = parseBackup(createBackup(data, emptyCold(), 0))
+    if (r.ok || !r.repaired) throw new Error('expected a repair')
+    expect(r.errors).toHaveLength(1)
+    expect(r.repaired.data.retirementDetails).toStrictEqual([{ id: 'r', accountId: 'chk', asOf: '2026-01-02', origin: 'imported', vestedRatio: '0.5' }])
+    expect(r.repaired.data.rules).toStrictEqual([rule])
+    const bad = parseBackup(createBackup(ledger({ rules: [{ ...rule, when: { direction: 'up' } }] } as unknown as Partial<LedgerData>), emptyCold(), 0))
+    expect(!bad.ok && bad.errors[0]).toContain('"when"')
+  })
+
   test('offers nothing when a record itself is damaged', () => {
     const file = JSON.parse(createBackup(damaged, emptyCold(), 0))
     file.data.transactions[0].amount = 1.5
