@@ -1,10 +1,16 @@
 import { addDays } from '@/core/dates'
 import { del, put, type Change } from '@/core/store'
-import type { Account, BalanceSnapshot, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
+import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
 import { balanceAt, txEffect } from '@/engine'
 
 /** `before` is missing for a new transaction and `after` for a deleted one. */
 export interface TransactionChange { before?: Transaction; after?: Transaction }
+/** Investment activity moves an account's cash in the same way. */
+export type Moved = Transaction | Activity
+export interface EntryChange { before?: Moved; after?: Moved }
+const isActivity = (e: Moved): e is Activity => 'cash' in e
+/** Signed change an entry makes to an account's cash. */
+export const entryEffect = (e: Moved, accountId: string): Cents => (isActivity(e) ? (e.accountId === accountId ? e.cash : 0) : txEffect(e, accountId))
 
 /** Whether the known balance already counts the entries dated before it. */
 export type OpeningChoice = 'included' | 'added'
@@ -23,8 +29,8 @@ export interface OpeningPlan {
   sameDay: number
   /** 'included' can be applied without asking. Null means the user must choose. */
   automatic: 'included' | null
-  /** Why the user must choose. */
-  doubt?: 'zero' | 'in-use'
+  /** Why the user must choose. 'holdings': imported positions may already be part of the known balance. */
+  doubt?: 'zero' | 'in-use' | 'holdings'
   outcomes: Record<OpeningChoice, Outcome>
 }
 
@@ -34,10 +40,16 @@ export interface OpeningPlan {
  */
 export const knownBalanceId = (accountId: string) => `opening-${accountId}`
 
-const patched = (data: LedgerData, changes: TransactionChange[]): Transaction[] => {
+const patched = (data: LedgerData, changes: EntryChange[]): LedgerData => {
   const gone = new Set(changes.flatMap((c) => [c.before?.id, c.after?.id]))
-  return [...data.transactions.filter((t) => !gone.has(t.id)), ...changes.flatMap((c) => (c.after ? [c.after] : []))]
+  const added = changes.flatMap((c) => (c.after ? [c.after] : []))
+  const activities = added.filter(isActivity)
+  return {
+    ...data, transactions: [...data.transactions.filter((t) => !gone.has(t.id)), ...added.filter((e): e is Transaction => !isActivity(e))],
+    activities: activities.length || data.activities.some((a) => gone.has(a.id)) ? [...data.activities.filter((a) => !gone.has(a.id)), ...activities] : data.activities,
+  }
 }
+const entriesOf = (data: LedgerData): Moved[] => (data.activities.length ? [...data.transactions, ...data.activities] : data.transactions)
 
 /**
  * An opening balance says what an account held at the start of its opening date, so it already reflects anything earlier.
@@ -49,33 +61,33 @@ const patched = (data: LedgerData, changes: TransactionChange[]): Transaction[] 
  * must choose when the opening balance is zero, which may mean it was left blank, or when the account is already in use,
  * where the opening balance may be a historical starting figure. Other changes return nothing. Pure.
  */
-export const planOpenings = (data: LedgerData, changes: TransactionChange[], today: ISODate): OpeningPlan[] => {
-  const touched = new Set(changes.flatMap(({ before, after }) => [before?.accountId, before?.toAccountId, after?.accountId, after?.toAccountId]))
+export const planOpenings = (data: LedgerData, changes: EntryChange[], today: ISODate): OpeningPlan[] => {
+  const touched = new Set(changes.flatMap(({ before, after }) => [before, after].flatMap((e) => (!e ? [] : isActivity(e) ? [e.accountId] : [e.accountId, e.toAccountId]))))
   const changed = new Set(changes.flatMap((c) => [c.before?.id, c.after?.id]))
   const plans: OpeningPlan[] = []
-  let next: Transaction[] | undefined
+  let next: Moved[] | undefined
   for (const account of data.accounts) {
     if (!touched.has(account.id)) continue
-    const effect = (t: Transaction | undefined) => (t ? txEffect(t, account.id) : 0)
+    const effect = (t: Moved | undefined) => (t ? entryEffect(t, account.id) : 0)
     const valued = account.kind === 'asset' && !!account.valuations?.length
     if (valued) continue
     const saved = data.balanceSnapshots.find((s) => s.id === knownBalanceId(account.id))
     // Moving the opening date past the remembered balance replaces it.
     const remembered = saved && addDays(saved.date, 1) > account.openingDate ? addDays(saved.date, 1) : null
     const asOf = remembered ?? account.openingDate
-    const early = (t: Transaction | undefined) => (t && t.date < asOf ? effect(t) : 0)
+    const early = (t: Moved | undefined) => (t && t.date < asOf ? effect(t) : 0)
 
     const added = changes.reduce((s, c) => s + early(c.after) - early(c.before), 0)
     const entering = changes.filter((c) => early(c.after) && (early(c.after) !== early(c.before) || c.after!.date < account.openingDate))
     if (remembered ? !added && !entering.length : !entering.some((c) => early(c.after) !== early(c.before))) continue
 
-    next ??= patched(data, changes)
-    const first = (rows: Transaction[]) => rows.reduce((m, t) => (t.date < m ? t.date : m), account.openingDate)
-    const earlier = (rows: Transaction[]) => rows.reduce((s, t) => s + early(t), 0)
-    const inUse = data.transactions.some((t) => !changed.has(t.id) && effect(t))
+    next ??= entriesOf(patched(data, changes))
+    const first = (rows: Moved[]) => rows.reduce((m, t) => (t.date < m ? t.date : m), account.openingDate)
+    const earlier = (rows: Moved[]) => rows.reduce((s, t) => s + early(t), 0)
+    const inUse = entriesOf(data).some((t) => !changed.has(t.id) && effect(t))
     // With a remembered balance the ledger already agrees with it, so only the change counts. Without one, every earlier
     // entry is part of the known balance, including any that an older version of the app wrongly added on top.
-    const known = account.openingBalance + (remembered ? earlier(data.transactions) : 0)
+    const known = account.openingBalance + (remembered ? earlier(entriesOf(data)) : 0)
     const kept = known - earlier(next)
     const openingDate = first(remembered ? entering.map((c) => c.after!) : next.filter((t) => early(t)))
     const now = balanceAt(data, account.id, today) + changes.reduce((s, c) => s
@@ -99,10 +111,10 @@ export const planOpenings = (data: LedgerData, changes: TransactionChange[], tod
  * Throws when a needed choice is missing, so a balance can never change unnoticed.
  */
 export const openingChanges = (
-  data: LedgerData, transactions: TransactionChange[], plans: OpeningPlan[], choices: Partial<Record<string, OpeningChoice>> = {},
+  data: LedgerData, transactions: EntryChange[], plans: OpeningPlan[], choices: Partial<Record<string, OpeningChoice>> = {},
 ): Change[] => {
   if (!plans.length) return []
-  const next: LedgerData = { ...data, transactions: patched(data, transactions) }
+  const next: LedgerData = patched(data, transactions)
   const chosen = plans.map((plan) => {
     const choice = choices[plan.account.id] ?? plan.automatic
     if (!choice) throw new Error(`Choose what happens to the balance of ${plan.account.name}.`)

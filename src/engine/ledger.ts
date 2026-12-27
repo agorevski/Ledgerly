@@ -1,5 +1,6 @@
 import { addDays, monthEnd, monthOf, monthRange } from '@/core/dates'
-import type { Account, AccountKind, Cents, ISODate, LedgerData, Trade, Transaction } from '@/core/types'
+import type { Account, AccountKind, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
+import { investmentBook, valueSteps, type Book, type Entry } from './accounting'
 
 export type Step = 'day' | 'week' | 'month'
 
@@ -18,38 +19,18 @@ export const txEffect = (tx: Pick<Transaction, 'type' | 'amount' | 'accountId' |
 export const compareTx = (a: Transaction, b: Transaction) =>
   a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
-export interface EffectiveTrade { trade: Trade; date: ISODate; /** Signed. */ shares: number; /** Signed account cash; 0 for shares already owned. */ cash: Cents
-  /** What a buy adds to the cost basis, fee included. 0 for sells. */
-  cost: Cents
-}
+/** Everything in the book that counts, holding by holding, then cash-only activity. */
+export const bookRows = (book: Book): Entry[] => [...[...book.holdings.values()].flatMap((s) => s.rows as Entry[]), ...book.loose]
 
-/** Trades per holding, oldest first (buys before sells on one day). Sells are capped at the shares held. */
-export const effectiveTrades = (data: LedgerData): Map<string, EffectiveTrade[]> => {
-  const out = new Map<string, EffectiveTrade[]>()
-  const held = new Map<string, number>()
-  const rank = (t: Trade) => t.date + (t.kind === 'buy' ? '0' : '1')
-  for (const t of [...data.trades].sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))) {
-    const have = held.get(t.holdingId) ?? 0
-    const n = t.kind === 'buy' ? t.shares : Math.min(t.shares, have)
-    if (n <= 0) continue
-    const left = have + (t.kind === 'buy' ? n : -n)
-    held.set(t.holdingId, left < 1e-9 ? 0 : left)
-    const gross = Math.round(n * t.price)
-    const cost = t.kind === 'buy' ? gross + t.fee : 0
-    const row = { trade: t, date: t.date, shares: t.kind === 'buy' ? n : -n, cash: t.kind === 'sell' ? gross - t.fee : t.alreadyOwned ? 0 : -cost, cost }
-    const list = out.get(t.holdingId)
-    if (list) list.push(row)
-    else out.set(t.holdingId, [row])
-  }
-  return out
-}
+/** Shares that came from outside, so no cash was spent on them here. */
+export const arrivedFromOutside = (e: Entry) =>
+  (e.kind === 'buy' && !e.cash) || e.kind === 'contribution' || (e.kind === 'transfer-in' && !!e.quantity)
 
-/** The first day the matching accounts are worth anything: when they were opened, or when shares already owned were bought. */
+/** The first day the matching accounts are worth anything: when they were opened, or when shares or contributions arrived before that. */
 export const trackedFrom = (data: LedgerData, match: (a: Account) => boolean = () => true): ISODate | undefined => {
   const accounts = data.accounts.filter(match)
   const ids = new Set(accounts.map((a) => a.id))
-  const holdings = new Set(data.holdings.filter((h) => ids.has(h.accountId)).map((h) => h.id))
-  const dates = [...accounts.map((a) => a.openingDate), ...data.trades.filter((t) => t.kind === 'buy' && t.alreadyOwned && holdings.has(t.holdingId)).map((t) => t.date)]
+  const dates = [...accounts.map((a) => a.openingDate), ...bookRows(investmentBook(data)).filter((e) => ids.has(e.accountId) && arrivedFromOutside(e)).map((e) => e.date)]
   return dates.length ? dates.reduce((m, d) => (d < m ? d : m)) : undefined
 }
 
@@ -72,13 +53,11 @@ export const valuesAt = (data: LedgerData, dates: ISODate[]): Cents[][] => {
     add(t.date, t.accountId, t.type === 'income' ? t.amount : -t.amount)
     if (t.type === 'transfer') add(t.date, t.toAccountId, t.amount)
   }
-  const trades = effectiveTrades(data)
-  const holdings = data.holdings.flatMap((h) => {
-    const i = index.get(h.accountId)
-    if (i === undefined) return []
-    const list = trades.get(h.id) ?? []
-    for (const t of list) add(t.date, h.accountId, t.cash)
-    return [{ i, list, prices: byDate(h.prices), t: 0, p: 0, shares: 0, price: 0 }]
+  const book = investmentBook(data)
+  for (const e of bookRows(book)) add(e.date, e.accountId, e.cash)
+  const holdings = [...book.holdings.values()].flatMap((s) => {
+    const i = index.get(s.holding.accountId)
+    return i === undefined ? [] : [{ i, steps: valueSteps(s), n: 0 }]
   })
   const assets = data.accounts.flatMap((a, i) =>
     a.kind === 'asset' && a.valuations?.length ? [{ i, rows: byDate(a.valuations), n: 0 }] : [])
@@ -88,13 +67,8 @@ export const valuesAt = (data: LedgerData, dates: ISODate[]): Cents[][] => {
     for (; e < events.length && events[e].date <= d; e++) cash[events[e].i] += events[e].v
     const out = [...cash]
     for (const h of holdings) {
-      for (; h.t < h.list.length && h.list[h.t].date <= d; h.t++) {
-        h.shares += h.list[h.t].shares
-        if (Math.abs(h.shares) < 1e-9) h.shares = 0
-        if (!h.p) h.price = h.list[h.t].trade.price
-      }
-      for (; h.p < h.prices.length && h.prices[h.p].date <= d; h.p++) h.price = h.prices[h.p].price
-      out[h.i] += Math.round(h.shares * h.price)
+      while (h.n < h.steps.length && h.steps[h.n].date <= d) h.n++
+      if (h.n) out[h.i] += h.steps[h.n - 1].value
     }
     for (const a of assets) {
       while (a.n < a.rows.length && a.rows[a.n].date <= d) a.n++
@@ -129,9 +103,9 @@ export const liquidAt = (data: LedgerData, date: ISODate): Cents => {
 export interface RegisterRow {
   id: string
   date: ISODate
-  /** Exactly one of tx and trade is set. Trades only appear for investment accounts. */
+  /** Exactly one of tx and entry is set. Entries are trades and activities of investment accounts. */
   tx?: Transaction
-  trade?: Trade
+  entry?: Entry
   effect: Cents
   /** Cash balance after this row. */
   balance: Cents
@@ -144,10 +118,9 @@ export const register = (data: LedgerData, accountId: string): RegisterRow[] => 
     .filter((t) => t.accountId === accountId || (t.type === 'transfer' && t.toAccountId === accountId))
     .sort(compareTx)
     .map((tx) => ({ id: tx.id, date: tx.date, tx, effect: txEffect(tx, accountId) }))
-  const mine = new Set(data.holdings.filter((h) => h.accountId === accountId).map((h) => h.id))
-  if (mine.size) {
-    for (const [id, list] of effectiveTrades(data))
-      if (mine.has(id)) rows.push(...list.map((t) => ({ id: t.trade.id, date: t.date, trade: t.trade, effect: t.cash })))
+  const entries = bookRows(investmentBook(data)).filter((e) => e.accountId === accountId)
+  if (entries.length) {
+    rows.push(...entries.map((entry) => ({ id: entry.id, date: entry.date, entry, effect: entry.cash })))
     rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
   }
   let sum = 0

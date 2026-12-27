@@ -513,7 +513,9 @@ export function InvestmentsWidget({ view }: Props) {
       <div className="dash-invest">
         <div>
           <span className="figure figure-lg"><Money value={folio.total} /></span>
-          <span className="hint"><Money value={folio.unrealised} tone="auto" sign="always" precision="whole" />{folio.costBasis > 0 && ` (${pct(folio.unrealised / folio.costBasis, 1)})`} unrealised</span>
+          <span className="hint">
+            {folio.basis === 'unknown' ? 'Gain unknown, no costs entered' : <><Money value={folio.unrealised} tone="auto" sign="always" precision="whole" />{folio.costBasis > 0 && ` (${pct(folio.unrealised / folio.costBasis, 1)})`} unrealised{folio.basis === 'partial' && ', where the cost is known'}</>}
+          </span>
         </div>
         <Sparkline values={trend} label="Portfolio value over 6 months" height={48} hideValues={hidden} />
       </div>

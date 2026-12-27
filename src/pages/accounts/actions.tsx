@@ -38,7 +38,7 @@ export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: 
   const [mode, setMode] = useState<'delete' | 'move'>('delete')
   const [target, setTarget] = useState<string | null>(null)
   const [tried, setTried] = useState(false)
-  const hasHistory = use.transactions + use.holdings + use.recurring > 0
+  const hasHistory = use.transactions + use.holdings + use.recurring + use.activity + use.records > 0
   const moving = mode === 'move'
   const to = data.accounts.find((a) => a.id === target)
 
@@ -55,14 +55,18 @@ export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: 
   const lines: ReactNode[] = moving
     ? [
         use.transactions > 0 && `${plural(use.transactions, 'transaction')} will move. Transfers between the two accounts are removed, because they cancel out.`,
-        use.holdings > 0 && `${plural(use.holdings, 'holding')} will move with ${plural(use.trades, 'trade')}.`,
+        use.holdings > 0 && `${plural(use.holdings, 'holding')} will move.`,
+        use.activity > 0 && `${plural(use.activity, 'investment entry', 'investment entries')} will move.`,
+        (use.records > 0 || data.balanceSnapshots.some((x) => x.accountId === target)) && 'Balances from statements are deleted, because they do not describe the combined account. Retirement details move.',
         use.recurring > 0 && `${plural(use.recurring, 'recurring payment')} will use the new account.`,
         'The two balances are added together.',
       ]
     : [
         own > 0 && `${plural(own, 'transaction')} will be deleted.`,
         use.transfers > 0 && `${plural(use.transfers, 'transfer')} will become uncategorized income or spending in the other account, so that its balance stays right.`,
-        use.holdings > 0 && `${plural(use.holdings, 'holding')} and ${plural(use.trades, 'trade')} will be deleted.`,
+        use.holdings > 0 && `${plural(use.holdings, 'holding')} will be deleted.`,
+        use.activity > 0 && `${plural(use.activity, 'investment entry', 'investment entries')} will be deleted.`,
+        use.records > 0 && `${plural(use.records, 'balance or retirement record')} will be deleted.`,
         use.recurring > 0 && `${plural(use.recurring, 'recurring payment')} will be deleted.`,
         use.goals > 0 && `${plural(use.goals, 'savings goal')} will no longer be linked to an account. The money saved is kept.`,
         use.scenarios > 0 && `${plural(use.scenarios, 'saved scenario')} will lose the extra payment towards this account.`,

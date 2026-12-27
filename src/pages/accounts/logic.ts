@@ -1,6 +1,7 @@
 import { addDays, diffDays } from '@/core/dates'
 import { decimalOf, parseNumber as parse } from '@/core/number'
 import { del, put, useLedger, type Change } from '@/core/store'
+import { knownBalanceId } from '@/data/opening'
 import type { Account, AccountKind, Cents, ISODate, LedgerData, Recurring, ScenarioItem, Transaction } from '@/core/types'
 import { isDebt, register, trackedFrom, type RegisterRow, type Step } from '@/engine'
 
@@ -47,7 +48,10 @@ export interface AccountUse {
   transfers: number
   recurring: number
   holdings: number
-  trades: number
+  /** Trades and other investment activity. */
+  activity: number
+  /** Balances and retirement details from statements. */
+  records: number
   goals: number
   scenarios: number
 }
@@ -57,7 +61,8 @@ export const accountUse = (data: LedgerData, id: string): AccountUse => {
   const txs = data.transactions.filter(uses)
   return {
     transactions: txs.length, transfers: txs.filter(isTransfer).length, recurring: data.recurring.filter(uses).length,
-    holdings: held.size, trades: data.trades.filter((t) => held.has(t.holdingId)).length,
+    holdings: held.size, activity: data.trades.filter((t) => held.has(t.holdingId)).length + data.activities.filter((a) => a.accountId === id).length,
+    records: data.balanceSnapshots.filter((s) => s.accountId === id && s.id !== knownBalanceId(id)).length + data.retirementDetails.filter((r) => r.accountId === id).length,
     goals: data.goals.filter((g) => g.accountId === id).length,
     scenarios: data.scenarios.filter((s) => s.items.some((i) => i.kind === 'extra-debt' && i.accountId === id)).length,
   }
@@ -67,7 +72,7 @@ export const accountUse = (data: LedgerData, id: string): AccountUse => {
 export const moveTargets = (data: LedgerData, id: string): Account[] => {
   const source = data.accounts.find((a) => a.id === id)
   if (!source || source.kind === 'asset') return []
-  const invested = data.holdings.some((h) => h.accountId === id)
+  const invested = data.holdings.some((h) => h.accountId === id) || data.activities.some((a) => a.accountId === id)
   return data.accounts.filter((a) => a.id !== id && !a.archived && a.kind !== 'asset' && (!invested || a.kind === 'investment'))
 }
 
@@ -126,6 +131,19 @@ export const planDelete = (data: LedgerData, id: string, targetId?: string): Cha
     }
   }
 
+  for (const a of data.activities) if (a.accountId === id) changes.push(target ? put('activities', { ...a, accountId: target.id }) : del('activities', a.id))
+  for (const r of data.retirementDetails) if (r.accountId === id) changes.push(target ? put('retirementDetails', { ...r, accountId: target.id }) : del('retirementDetails', r.id))
+  // A stated balance belongs to one account and would not match two accounts added together.
+  for (const s of data.balanceSnapshots) if (s.accountId === id || s.accountId === targetId) changes.push(del('balanceSnapshots', s.id))
+  for (const s of data.sourceAccounts) {
+    if (s.accountId !== id) continue
+    const { accountId: _, ...rest } = s
+    changes.push(put('sourceAccounts', target ? { ...rest, accountId: target.id } : rest))
+  }
+  for (const b of data.importBatches) {
+    if (b.accountIds.includes(id)) changes.push(put('importBatches', { ...b, accountIds: [...new Set(b.accountIds.flatMap((x) => (x !== id ? [x] : target ? [target.id] : [])))] }))
+  }
+
   for (const g of data.goals) {
     if (g.accountId !== id) continue
     const { accountId: _, ...rest } = g
@@ -158,7 +176,7 @@ export const planDelete = (data: LedgerData, id: string, targetId?: string): Cha
 
 export interface ReconcileItem { row: RegisterRow; tx: Transaction; ticked: boolean }
 export interface ReconcileState {
-  /** Opening balance, items reconciled earlier, and trades, which have no status of their own. */
+  /** Opening balance, items reconciled earlier, and investment activity, which has no status of their own. */
   base: Cents
   items: ReconcileItem[]
   cleared: Cents
@@ -186,12 +204,13 @@ export const reconcile = (data: LedgerData, accountId: string, statement: { date
   return { base, items, cleared, difference: statement.ending - cleared }
 }
 
-/** Marks ticked items reconciled and records the statement date. */
-export const finishReconcile = (account: Account, date: ISODate, items: ReconcileItem[], adjustment?: Transaction): Change[] => [
+/** Marks ticked items reconciled and records the statement date. `openings` are the changes that keep a known balance as it was. */
+export const finishReconcile = (account: Account, date: ISODate, items: ReconcileItem[], adjustment?: Transaction, openings: Change[] = []): Change[] => [
   ...items.flatMap(({ tx, ticked }) => {
     const status = ticked ? 'reconciled' : tx.status === 'reconciled' ? 'cleared' : tx.status
     return status === tx.status ? [] : [put('transactions', { ...tx, status })]
   }),
   ...(adjustment ? [put('transactions', adjustment)] : []),
-  put('accounts', { ...account, reconciledThrough: account.reconciledThrough && account.reconciledThrough > date ? account.reconciledThrough : date }),
+  ...openings.filter((c) => c.table !== 'accounts'),
+  put('accounts', { ...account, ...(openings.find((c) => c.table === 'accounts' && c.id === account.id)?.row as Account | undefined), reconciledThrough: account.reconciledThrough && account.reconciledThrough > date ? account.reconciledThrough : date }),
 ]

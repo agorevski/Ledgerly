@@ -5,12 +5,13 @@ import { LineChart } from '@/charts'
 import { fmtDate } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Account, LedgerData } from '@/core/types'
-import { accountSeries, balanceAt, changeRatio, isDebt, portfolio } from '@/engine'
+import { accountSeries, balanceAt, changeRatio, isDebt, isRetirement, portfolio } from '@/engine'
 import { AccountIcon, Badge, Button, Card, IconButton, Menu, Money, ProgressBar, usePrivacy } from '@/ui'
 import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
 import { baseDate, stepFor } from './logic'
 import { Register } from './Register'
+import { RetirementSection, StatedBalances } from './Retirement'
 import { Change, KIND_LABEL } from './shared'
 import { AdjustDialog, ValuationDialog } from './ValueDialogs'
 
@@ -117,6 +118,7 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
             )}
           </div>
         </div>
+        {isRetirement(data, account) ? <RetirementSection account={account} data={data} /> : <StatedBalances account={account} data={data} />}
         {asset && (
           <Card padded={false} title="Value history" aside={<Button size="sm" icon={<Plus size={16} />} onClick={() => setOpen('value')}>Update value</Button>}>
             <div className="table-wrap">

@@ -1,4 +1,4 @@
-export { knownBalanceId, openingChanges, planOpenings, unattendedOpenings, type OpeningChoice, type OpeningPlan, type TransactionChange } from './opening'
+export { knownBalanceId, openingChanges, planOpenings, unattendedOpenings, type OpeningChoice, type OpeningPlan, type EntryChange, type TransactionChange } from './opening'
 export { defaultCategories } from './categories'
 export { createSampleData } from './sample'
 export { createStarterData } from './starter'

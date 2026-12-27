@@ -52,11 +52,11 @@ export function Header() {
 function Notifications() {
   const state = useLedger()
   const today = useToday()
-  const { accounts, categories, transactions, recurring, budgets, goals, holdings, trades, reminders, settings } = state
+  const { accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities, reminders, settings } = state
   const items = useMemo(
     () => getNotifications(snapshot(), today).filter((n) => !settings.dismissed.includes(n.id)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, categories, transactions, recurring, budgets, goals, holdings, trades, reminders, settings, today],
+    [accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities, reminders, settings, today],
   )
   const dismiss = (ids: string[]) => saveSettings({ dismissed: [...settings.dismissed, ...ids].slice(-500) })
   return (

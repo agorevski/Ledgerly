@@ -1,57 +1,93 @@
 import { addDays, diffDays } from '@/core/dates'
-import type { AssetClass, Cents, Holding, ISODate, LedgerData } from '@/core/types'
-import { effectiveTrades, sampleDates, txEffect, valuesAt, type Step } from './ledger'
+import type { AssetClass, Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
+import {
+  allocate, Dec, investmentBook, termOf, toCents, valueAt, valueSteps,
+  type Disposal, type Entry, type HoldingState, type InvestmentIncome, type Issue, type Term,
+} from './accounting'
+import { bookRows, sampleDates, txEffect, valuesAt, type Step } from './ledger'
+
+/** Whether what the shares cost is known for all of them, some of them, or none. */
+export type BasisStatus = 'known' | 'partial' | 'unknown'
+
+export interface OpenLot {
+  key: string
+  activityId: string
+  /** Undefined when the purchase date is not known. */
+  acquired?: ISODate
+  arrived: ISODate
+  quantity: Decimal
+  value: Cents
+  /** These two are null when unknown. */
+  cost: Cents | null
+  gain: Cents | null
+  term: Term
+}
 
 export interface Position {
   holding: Holding
   shares: number
-  /** Cents per share including buy fees; may be fractional. 0 when nothing is held. */
+  /** Exact shares. */
+  quantity: Decimal
+  /** Cents per share including buy fees; may be fractional. 0 when nothing is held or no cost is known. */
   averageCost: number
+  /** Of the shares whose cost is known. Check `basis` before calling it the whole cost. */
   costBasis: Cents
-  /** Latest price on or before the date, else the last trade price. */
+  basis: BasisStatus
+  /** Latest price on or before the date, else the price of the last activity. */
   price: number
   /** Undefined when no price has been entered yet. */
   priceDate?: ISODate
   value: Cents
+  /** Of the shares whose cost is known. */
   unrealised: Cents
-  /** unrealised ÷ cost basis; null when nothing is held. */
+  /** unrealised ÷ cost basis; null when nothing is held or no cost is known. */
   unrealisedRatio: number | null
-  /** Gains from sells so far, after fees, using average cost. */
+  /** Gains from sales so far, after fees, where the cost is known. */
   realised: Cents
+  /** False when some of those sales have an unknown gain. */
+  realisedComplete: boolean
+}
+
+const basisOf = (s: HoldingState): BasisStatus => {
+  const unknown = s.lots.filter((l) => !l.cost).length
+  return !unknown ? 'known' : unknown === s.lots.length ? 'unknown' : 'partial'
+}
+
+const position = (s: HoldingState, date: ISODate): Position => {
+  const at = valueAt(valueSteps(s), date)
+  const held = s.held
+  const known = s.lots.filter((l) => l.cost)
+  const basis = basisOf(s)
+  const price = at?.price?.toNumber() ?? 0
+  const a = s.averages
+  const shares = a ? a.shares : held.toNumber()
+  const cost = a ? a.cost : Dec.sum(0, ...known.map((l) => l.cost!)).toNumber()
+  const costBasis = Math.round(cost)
+  const value = at?.value ?? 0
+  const knownShares = a ? shares : Dec.sum(0, ...known.map((l) => l.quantity)).toNumber()
+  const knownValue = basis === 'known' ? value : at?.price ? toCents(Dec.sum(0, ...known.map((l) => l.quantity)).times(at.price)) : 0
+  const unrealised = at?.price ? knownValue - costBasis : 0
+  return {
+    holding: s.holding, shares, quantity: held.toString(), averageCost: knownShares ? cost / knownShares : 0, costBasis, basis, price, priceDate: at?.priceDate, value,
+    unrealised, unrealisedRatio: costBasis > 0 && at?.price ? unrealised / costBasis : null, realised: s.reported, realisedComplete: s.realisedComplete,
+  }
 }
 
 /** Shares, average cost, value and gains per holding at a date. Includes sold-out holdings. */
-export const positions = (data: LedgerData, date: ISODate, accountId?: string): Position[] => {
-  const trades = effectiveTrades(data)
-  return data.holdings.filter((h) => !accountId || h.accountId === accountId).map((h) => {
-    let shares = 0
-    let cost = 0
-    let realised = 0
-    let price = 0
-    for (const t of trades.get(h.id) ?? []) {
-      if (t.date > date) break
-      if (t.shares > 0) cost += t.cost
-      else {
-        const sold = (cost * -t.shares) / shares
-        realised += t.cash - sold
-        cost -= sold
-      }
-      shares += t.shares
-      if (Math.abs(shares) < 1e-9) shares = cost = 0
-      price = t.trade.price
-    }
-    let priceDate: ISODate | undefined
-    for (const p of h.prices) if (p.date <= date && (!priceDate || p.date >= priceDate)) {
-      priceDate = p.date
-      price = p.price
-    }
-    const costBasis = Math.round(cost)
-    const value = Math.round(shares * price)
-    return {
-      holding: h, shares, averageCost: shares ? cost / shares : 0, costBasis, price, priceDate, value,
-      unrealised: value - costBasis, unrealisedRatio: costBasis > 0 ? (value - costBasis) / costBasis : null, realised: Math.round(realised),
-    }
-  })
+export const positions = (data: LedgerData, date: ISODate, accountId?: string): Position[] =>
+  [...investmentBook(data, date).holdings.values()].filter((s) => !accountId || s.holding.accountId === accountId).map((s) => position(s, date))
+
+/** The shares still held at a date, grouped by when they arrived, oldest first. */
+export const openLots = (data: LedgerData, holdingId: string, date: ISODate): OpenLot[] => {
+  const s = investmentBook(data, date).holdings.get(holdingId)
+  if (!s) return []
+  const price = valueAt(valueSteps(s), date)?.price
+  const values = allocate(s.lots.map((l) => l.quantity.times(price ?? 0)))
+  const costs = allocate(s.lots.map((l) => l.cost ?? new Dec(0)))
+  return s.lots.map((l, i) => ({
+    key: `${l.activityId}-${i}`, activityId: l.activityId, ...(l.acquired ? { acquired: l.acquired } : {}), arrived: l.arrived, quantity: l.quantity.toString(), value: values[i],
+    cost: l.cost ? costs[i] : null, gain: l.cost && price ? values[i] - costs[i] : null, term: termOf(l, date),
+  }))
 }
 
 export interface Slice { key: string; label: string; value: Cents; share: number }
@@ -70,6 +106,9 @@ export interface Portfolio {
   costBasis: Cents
   unrealised: Cents
   realised: Cents
+  /** Whether costBasis and unrealised cover everything held. */
+  basis: BasisStatus
+  realisedComplete: boolean
   allocation: { byClass: Slice[]; byHolding: Slice[]; byAccount: Slice[] }
 }
 
@@ -95,9 +134,11 @@ export const portfolio = (data: LedgerData, date: ISODate, accountId?: string): 
   const total = accounts.reduce((s, x) => s + x.value, 0)
   const holdingsValue = sum((p) => p.value)
   const cash = total - holdingsValue
+  const held = list.filter((p) => p.shares)
   const cashRow = { key: 'cash', label: 'Cash', value: cash }
   return {
     positions: list, holdingsValue, cash, total, costBasis: sum((p) => p.costBasis), unrealised: sum((p) => p.unrealised), realised: sum((p) => p.realised),
+    basis: held.every((p) => p.basis === 'known') ? 'known' : held.every((p) => p.basis === 'unknown') ? 'unknown' : 'partial', realisedComplete: list.every((p) => p.realisedComplete),
     allocation: {
       byClass: slices([...list.map((p) => ({ key: p.holding.assetClass as string, label: CLASS_LABEL[p.holding.assetClass], value: p.value })), cashRow]),
       byHolding: slices([...list.map((p) => ({ key: p.holding.id, label: p.holding.symbol || p.holding.name, value: p.value })), cashRow]),
@@ -106,14 +147,33 @@ export const portfolio = (data: LedgerData, date: ISODate, accountId?: string): 
   }
 }
 
-/** What moved in or out of the chosen investment accounts from outside: opening balances, transfers, and shares already owned at their cost. */
-const externalFlows = (data: LedgerData, ids: string[], trades = effectiveTrades(data)) => [
-  ...data.holdings.filter((h) => ids.includes(h.accountId)).flatMap((h) => trades.get(h.id) ?? [])
-    .filter((t) => t.trade.alreadyOwned && t.cost).map((t) => ({ date: t.date, amount: t.cost })),
-  ...data.accounts.filter((a) => ids.includes(a.id) && a.openingBalance).map((a) => ({ date: a.openingDate, amount: a.openingBalance })),
-  ...data.transactions.filter((t) => t.type === 'transfer')
-    .map((t) => ({ date: t.date, amount: ids.reduce((s, id) => s + txEffect(t, id), 0) })).filter((f) => f.amount),
-]
+/**
+ * What moved in or out of the chosen investment accounts from outside: opening balances, transfers, contributions,
+ * distributions, and shares that arrived or left. Shares count at their cost if they were already owned, and otherwise
+ * at what they were worth that day.
+ */
+const externalFlows = (data: LedgerData, ids: string[]) => {
+  const book = investmentBook(data)
+  const worth = (e: Entry): Cents => {
+    const s = e.holdingId ? book.holdings.get(e.holdingId) : undefined
+    const price = s && valueAt(valueSteps(s), e.date)?.price
+    return !s || !e.quantity ? 0 : price ? toCents(e.quantity.times(price)) : e.cost ?? 0
+  }
+  const flow = (e: Entry): Cents => {
+    switch (e.kind) {
+      case 'buy': return e.cash || !e.quantity ? 0 : e.cost ?? worth(e)
+      case 'contribution': return e.cash + (e.quantity ? e.cost ?? worth(e) : 0)
+      case 'transfer-in': return e.cash + worth(e)
+      case 'transfer-out': case 'distribution': return e.cash - worth(e)
+      default: return 0
+    }
+  }
+  return [
+    ...bookRows(book).filter((e) => ids.includes(e.accountId)).map((e) => ({ date: e.date, amount: flow(e) })),
+    ...data.accounts.filter((a) => ids.includes(a.id)).map((a) => ({ date: a.openingDate, amount: a.openingBalance })),
+    ...data.transactions.filter((t) => t.type === 'transfer').map((t) => ({ date: t.date, amount: ids.reduce((s, id) => s + txEffect(t, id), 0) })),
+  ].filter((f) => f.amount)
+}
 const investmentIds = (data: LedgerData, accountId?: string) =>
   accountId ? [accountId] : data.accounts.filter((a) => a.kind === 'investment').map((a) => a.id)
 
@@ -132,7 +192,7 @@ export interface InvestmentReturn {
 }
 
 /**
- * Day-weighted (Modified Dietz) return. Transfers, opening balances and shares already owned are contributions;
+ * Day-weighted (Modified Dietz) return. Transfers, opening balances, contributions and shares from elsewhere are money put in;
  * income and expenses recorded in the account, such as dividends and fees, are part of the return.
  */
 export const investmentReturn = (data: LedgerData, from: ISODate, to: ISODate, accountId?: string): InvestmentReturn => {
@@ -163,5 +223,86 @@ export const investmentSeries = (
   return valuesAt(data, dates).map((v, k) => {
     for (; i < flows.length && flows[i].date <= dates[k]; i++) contributed += flows[i].amount
     return { date: dates[k], value: v.reduce((s, x, j) => s + (use[j] ? x : 0), 0), contributed }
+  })
+}
+
+/* Gains, income and fees */
+
+const inRange = (from: ISODate, to: ISODate, ids: string[]) => (r: { date: ISODate; accountId: string }) => r.date >= from && r.date <= to && ids.includes(r.accountId)
+
+export interface GainsReport {
+  disposals: Disposal[]
+  /** Gains whose cost is known, by how long the shares were held. */
+  gains: { short: Cents; long: Cents; unknown: Cents; total: Cents }
+  /** Money received for shares whose cost is unknown, so the gain on it is unknown too. */
+  unknownProceeds: Cents
+  complete: boolean
+  income: InvestmentIncome[]
+  dividends: Cents
+  /** The part of the dividends that bought more shares. */
+  reinvested: Cents
+  interest: Cents
+  /** Income entries in these accounts that say neither dividend nor interest. */
+  otherIncome: Cents
+  /** Charges, including those inside purchases and sales, which have already lowered the gains. */
+  fees: Cents
+  tradingFees: Cents
+  issues: Issue[]
+}
+/**
+ * Realised gains, investment income and fees in a period. Income recorded as an ordinary transaction counts when its
+ * classification or category says dividend or interest. An event must be recorded once, as an activity or as a transaction.
+ */
+export const gainsReport = (data: LedgerData, from: ISODate, to: ISODate, accountId?: string): GainsReport => {
+  const ids = investmentIds(data, accountId)
+  const within = inRange(from, to, ids)
+  const book = investmentBook(data, to)
+  const disposals = book.disposals.filter(within)
+  const gains = { short: 0, long: 0, unknown: 0, total: 0 }
+  let unknownProceeds = 0
+  for (const p of disposals.flatMap((d) => d.parts)) {
+    if (p.gain === null) unknownProceeds += p.proceeds ?? 0
+    else { gains[p.term] += p.gain; gains.total += p.gain }
+  }
+  const income = book.income.filter(within)
+  let otherIncome = 0
+  let fees = 0
+  for (const t of data.transactions) {
+    if (!within(t)) continue
+    if (t.type === 'expense' && t.classification === 'fee') fees += t.amount
+    if (t.type !== 'income' || t.classification === 'contribution') continue
+    const kind = t.classification === 'dividend' || t.categoryId === 'dividends' ? 'dividend' : t.classification === 'interest' || t.categoryId === 'interest-income' ? 'interest' : null
+    if (kind) income.push({ id: t.id, date: t.date, accountId: t.accountId, kind, reinvested: false, amount: t.amount })
+    else otherIncome += t.amount
+  }
+  const total = (kind: InvestmentIncome['kind']) => income.reduce((s, i) => (i.kind === kind ? s + i.amount : s), 0)
+  const rows = bookRows(book).filter(within)
+  const tradingFees = rows.reduce((s, e) => (e.kind === 'fee' ? s : s + e.fee), 0)
+  fees += tradingFees + rows.reduce((s, e) => (e.kind === 'fee' ? s + feeAmount(e) : s), 0)
+  return {
+    disposals, gains, unknownProceeds, complete: disposals.every((d) => d.complete), income: income.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    dividends: total('dividend'), reinvested: income.reduce((s, i) => (i.reinvested ? s + i.amount : s), 0), interest: total('interest'), otherIncome, fees, tradingFees,
+    issues: book.issues.filter((i) => ids.includes(i.accountId)),
+  }
+}
+/** What a 'fee' row cost, in cash or in shares given up. */
+export const feeAmount = (e: Entry): Cents => -e.cash || (e.quantity && e.price ? toCents(e.quantity.times(e.price)) : 0)
+
+export interface CashDuplicate { entry: Entry; transactionId: string }
+/**
+ * Activities that also seem to be recorded as an ordinary transaction, which counts the money twice: the same amount
+ * in the same account within three days. Only a suggestion, because two real events can look alike.
+ */
+export const cashDuplicates = (data: LedgerData, accountId?: string): CashDuplicate[] => {
+  const used = new Set<string>()
+  const ids = investmentIds(data, accountId)
+  const candidates = data.transactions.filter((t) => ids.includes(t.accountId) || (t.toAccountId && ids.includes(t.toAccountId)))
+  return bookRows(investmentBook(data)).filter((e) => e.activity && ids.includes(e.accountId)).flatMap((entry) => {
+    const amount = entry.cash || (entry.kind === 'reinvest' ? entry.cost ?? 0 : 0)
+    const match = amount && candidates.filter((t) => !used.has(t.id) && txEffect(t, entry.accountId) === amount && Math.abs(diffDays(t.date, entry.date)) <= 3)
+      .sort((a, b) => Math.abs(diffDays(a.date, entry.date)) - Math.abs(diffDays(b.date, entry.date)))[0]
+    if (!match) return []
+    used.add(match.id)
+    return [{ entry, transactionId: match.id }]
   })
 }

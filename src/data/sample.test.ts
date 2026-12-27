@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { addDays, addMonths, diffDays, monthEnd, monthOf, parts } from '@/core/dates'
-import type { Account, ISODate, LedgerData, Recurring } from '@/core/types'
+import type { ISODate, LedgerData, Recurring } from '@/core/types'
+import { investmentBook, netWorth as worth } from '@/engine'
 import { validateLedger } from './export'
 import { createSampleData } from './sample'
 
@@ -11,19 +12,7 @@ const cash = (d: LedgerData, id: string, day: ISODate) =>
     return t.toAccountId === id ? s + t.amount : s
   }, d.accounts.find((a) => a.id === id)!.openingBalance)
 
-const value = (d: LedgerData, a: Account, day: ISODate) => {
-  if (a.kind === 'asset') return a.valuations!.filter((v) => v.date <= day).at(-1)!.value
-  let total = cash(d, a.id, day)
-  for (const h of d.holdings.filter((x) => x.accountId === a.id)) {
-    const price = h.prices.filter((p) => p.date <= day).at(-1)!.price
-    for (const t of d.trades.filter((x) => x.holdingId === h.id && x.date <= day)) {
-      const sign = t.kind === 'buy' ? 1 : -1
-      total += sign * (t.shares * price - Math.round(t.shares * t.price)) - t.fee
-    }
-  }
-  return total
-}
-const netWorth = (d: LedgerData, day: ISODate) => d.accounts.reduce((s, a) => s + value(d, a, day), 0)
+const netWorth = (d: LedgerData, day: ISODate) => worth(d, day).net
 
 const step = (r: Recurring, from: ISODate): ISODate => {
   const day = parts(r.startDate).d
@@ -48,10 +37,11 @@ describe.each(DAYS)('sample ending %s', (today) => {
 
   test('is a valid ledger with nothing in the future', () => {
     expect(validateLedger(d)).toEqual({ errors: [], warnings: [] })
-    const posted = [...d.transactions, ...d.trades, ...d.holdings.flatMap((h) => h.prices), ...d.goals.flatMap((g) => g.contributions), ...d.accounts.flatMap((a) => a.valuations ?? [])]
+    const posted = [...d.transactions, ...d.trades, ...d.activities, ...d.holdings.flatMap((h) => h.prices), ...d.goals.flatMap((g) => g.contributions), ...d.accounts.flatMap((a) => a.valuations ?? [])]
     expect(posted.filter((x) => x.date > today)).toEqual([])
     expect(d.transactions.length).toBeGreaterThan(2500)
     expect(d.transactions.length).toBeLessThan(3000)
+    expect(investmentBook(d).issues).toEqual([])
     for (const h of d.holdings) expect(h.prices.map((p) => p.date)).toEqual([...new Set(h.prices.map((p) => p.date))].sort())
   })
 
@@ -92,8 +82,8 @@ describe.each(DAYS)('sample ending %s', (today) => {
 
   test('net worth, income and savings rate are in range', () => {
     const now = netWorth(d, today)
-    expect(now).toBeGreaterThan(13500000)
-    expect(now).toBeLessThan(15300000)
+    expect(now).toBeGreaterThan(14600000)
+    expect(now).toBeLessThan(16400000)
     let last = netWorth(d, d.accounts[0].openingDate)
     for (let i = -24; i < 0; i++) {
       const next = netWorth(d, monthEnd(monthOf(addMonths(today, i))))

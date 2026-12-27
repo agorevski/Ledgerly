@@ -1,4 +1,4 @@
-import { ArrowUpDown, BookOpen, CalendarRange, ChartColumn, ChartPie, Flame, Lightbulb, PiggyBank, Repeat, Scale, Store, TrendingUp } from 'lucide-react'
+import { ArrowUpDown, BookOpen, CalendarRange, ChartColumn, ChartPie, Coins, Flame, Lightbulb, PiggyBank, Repeat, Scale, Store, TrendingUp } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { HeaderControls, href, RangePicker, setQuery, useRange, useRoute, useToday } from '@/app'
 import type { Account } from '@/core/types'
@@ -7,6 +7,7 @@ import { AccountIcon, Select } from '@/ui'
 import { AnnualReview, Insights } from './highlights'
 import { comparison, firstActivity, reviewYears } from './logic'
 import { drillTo, useData, usePrintLayout, type ReportContext } from './parts'
+import { Gains } from './gains'
 import { CashFlow, Investments, NetWorthGrowth, SavingsTrend, YearOverYear } from './progress'
 import { ByCategory, ByMerchant, IncomeExpenses, SpendingHeatmap, Subscriptions } from './spending'
 import { SubNav } from './SubNav'
@@ -26,6 +27,7 @@ const GROUPS = [
     { id: 'cash-flow', label: 'Cash flow', icon: ArrowUpDown, Page: CashFlow },
     { id: 'net-worth', label: 'Net worth growth', icon: Scale, Page: NetWorthGrowth },
     { id: 'investments', label: 'Investments', icon: TrendingUp, Page: Investments },
+    { id: 'gains', label: 'Gains and income', icon: Coins, Page: Gains },
   ] },
   { label: 'Highlights', items: [
     { id: 'insights', label: 'Insights', icon: Lightbulb, Page: Insights },
@@ -38,6 +40,7 @@ const ALL = GROUPS.flatMap((g) => g.items)
 const SCOPE: Record<string, { test: (a: Account) => boolean; all: string }> = {
   'cash-flow': { test: (a) => isLiquid(a.kind), all: 'All cash accounts' },
   investments: { test: (a) => a.kind === 'investment', all: 'All investment accounts' },
+  gains: { test: (a) => a.kind === 'investment', all: 'All investment accounts' },
 }
 
 export default function ReportsPage() {
@@ -60,7 +63,7 @@ export default function ReportsPage() {
   const { start, end } = range
   const base = useMemo(() => {
     const span = annual ? { from: `${year}-01-01`, to: `${year}-12-31` < today ? `${year}-12-31` : today } : { from: start, to: end }
-    const valued = current.id === 'net-worth' || current.id === 'investments'
+    const valued = current.id === 'net-worth' || current.id === 'investments' || current.id === 'gains'
     const opened = trackedFrom(data, (a) => (accountId ? a.id === accountId : valued && (current.id === 'net-worth' || a.kind === 'investment')))
     const compare = comparison(span, valued ? opened : firstActivity(data, accountId))
     const accountIds = accountId ? [accountId] : undefined

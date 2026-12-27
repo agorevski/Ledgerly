@@ -85,3 +85,13 @@
   .acc-tick-date-sm { display: inline }
   .acc-ticks .checkbox { padding-left: 16px }
 }
+
+/* Retirement */
+.ret-limit { display: grid; gap: 8px; padding: 0 var(--pad-card) 16px }
+.ret-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 11px var(--pad-card); border-top: 1px solid var(--border); background: var(--surface-2); color: var(--text-2) }
+.ret-ask .grow { min-width: 200px }
+.ret-facts { display: grid; gap: 14px }
+.ret-facts > div { display: grid; gap: 4px }
+.ret-facts dd { margin: 0; overflow-wrap: anywhere }
+.ret-facts dd > .hint { display: block }
+.ret-gap { margin-top: 16px }

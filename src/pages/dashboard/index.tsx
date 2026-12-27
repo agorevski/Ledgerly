@@ -30,12 +30,12 @@ const partOfDay = () => {
 /** Changes only when something the calculations use changes, not on every settings change. */
 const useData = () => {
   const s = useLedger()
-  const { accounts, categories, transactions, recurring, budgets, goals, holdings, trades } = s
+  const { accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities } = s
   const { privacy, weekStart, dismissed, currency, locale } = s.settings
   return useMemo(
     () => snapshot(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, categories, transactions, recurring, budgets, goals, holdings, trades, privacy, weekStart, dismissed, currency, locale],
+    [accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities, privacy, weekStart, dismissed, currency, locale],
   )
 }
 

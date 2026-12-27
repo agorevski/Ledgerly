@@ -381,6 +381,8 @@ export interface RetirementDetail {
   vestingSchedule?: { years: number; ratio: Decimal }[]
   serviceStart?: ISODate
   matchFormula?: string
+  /** Holding that is the employer's own stock. */
+  employerStockId?: string
   /** User-entered limit for a calendar year. */
   contributionLimit?: { year: number; amount: Cents }
   batchId?: string

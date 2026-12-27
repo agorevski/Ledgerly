@@ -15,7 +15,7 @@ export const useData = (): LedgerData => {
   return useMemo(
     () => snapshot(),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [s.accounts, s.categories, s.transactions, s.recurring, s.budgets, s.goals, s.holdings, s.trades, s.reminders, s.rules, s.scenarios, s.settings],
+    [s.accounts, s.categories, s.transactions, s.recurring, s.budgets, s.goals, s.holdings, s.trades, s.activities, s.balanceSnapshots, s.retirementDetails, s.institutions, s.reminders, s.rules, s.scenarios, s.settings],
   )
 }
 
@@ -83,7 +83,7 @@ export const defineTable = <R,>(t: ReportTable<R>): AnyTable => t
 const Cell = <R,>({ column: c, value, row }: { column: TableColumn<R>; value: Value; row?: R }) => {
   if (row !== undefined && c.cell) return <>{c.cell(row)}</>
   if (value === null) return <span className="text-3">–<span className="sr-only">Not available</span></span>
-  if (typeof value === 'string') return <>{c.kind === 'date' ? fmtDate(value) : value}</>
+  if (typeof value === 'string') return <>{c.kind === 'date' && row !== undefined ? fmtDate(value) : value}</>
   if (c.kind === 'money') return <Money value={value} tone={c.tone} sign={c.sign} />
   if (c.kind === 'percent') return <>{c.sign === 'always' && value > 0 ? '+' : ''}{pct(value, 1)}</>
   return <>{value.toLocaleString('en-US', { maximumFractionDigits: 4 })}</>

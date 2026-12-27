@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { href, navigate, openTransaction, usePageTitle, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
+import { openingChanges, planOpenings } from '@/data/opening'
 import type { Account, Cents, LedgerData } from '@/core/types'
 import { isDebt } from '@/engine'
 import { AccountIcon, Button, Card, Checkbox, confirm, DatePicker, EmptyState, MerchantAvatar, Money, MoneyInput, toastUndo, useMoneyText } from '@/ui'
@@ -33,7 +34,7 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
 
   const finish = (withAdjustment = false) => {
     const fix = withAdjustment ? adjustment(account.id, date, difference, { status: 'reconciled', payee: 'Reconciliation adjustment' }) : undefined
-    save('Reconcile account', finishReconcile(account, date, items, fix))
+    save('Reconcile account', finishReconcile(account, date, items, fix, fix ? openingChanges(data, [{ after: fix }], planOpenings(data, [{ after: fix }], today)) : []))
     navigate(back)
     toastUndo(`${account.name} reconciled through ${fmtDate(date)}`)
   }
@@ -46,9 +47,10 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
     toastUndo('Progress saved. Your ticked entries are marked as cleared.')
   }
   const adjust = async () => {
+    const [plan] = planOpenings(data, [{ after: adjustment(account.id, date, difference) }], today)
     const ok = await confirm({
       title: 'Finish with an adjustment?', confirmLabel: 'Add and finish',
-      message: `This adds ${difference > 0 ? 'an income' : 'an expense'} entry of ${text.money(Math.abs(difference))} on ${fmtDate(date)} to cover the difference. It is best to look for a missing or mistyped entry first.`,
+      message: `This adds ${difference > 0 ? 'an income' : 'an expense'} entry of ${text.money(Math.abs(difference))} on ${fmtDate(date)} to cover the difference. It is best to look for a missing or mistyped entry first.${plan ? ` The balance you gave for the start of ${fmtDate(plan.asOf)} stays as it is, so the opening balance changes instead.` : ''}`,
     })
     if (ok) finish(true)
   }

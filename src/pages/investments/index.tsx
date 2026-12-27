@@ -4,12 +4,14 @@ import { HeaderControls, href, navigate, RangePicker, setQuery, useMedia, useRan
 import { Donut, Legend, LineChart } from '@/charts'
 import { fmtDate } from '@/core/dates'
 import { money, money0, pct } from '@/core/money'
-import type { AssetClass, LedgerData, Trade } from '@/core/types'
-import { investmentReturn, investmentSeries, portfolio, type Position } from '@/engine'
+import type { ActivityKind, AssetClass, LedgerData } from '@/core/types'
+import { investmentBook, investmentReturn, investmentSeries, portfolio, type Position } from '@/engine'
 import { Badge, Button, Card, CategoryIcon, EmptyState, IconButton, Menu, MerchantAvatar, Money, ProgressBar, Segmented, Stat, Tooltip, usePrivacy } from '@/ui'
 import { baseDate, stepFor } from '../accounts/logic'
 import { Change, plural, useData } from '../accounts/shared'
-import { BulkPrices, deleteHolding, HoldingDialog, TradeDialog } from './dialogs'
+import { ActivityDialog } from './ActivityDialog'
+import { BulkPrices, deleteHolding, HoldingDialog } from './dialogs'
+import { ActivityPage } from './History'
 import { HoldingDetail } from './Holding'
 import { staleFor } from './logic'
 import { CLASSES, roundCost, shareText, usePriceText } from './parts'
@@ -19,6 +21,7 @@ export default function InvestmentsPage() {
   const { path } = useRoute()
   const data = useData()
   if (!path[0]) return <Overview data={data} />
+  if (path[0] === 'activity') return <ActivityPage data={data} />
   const holding = data.holdings.find((h) => h.id === path[0])
   return holding ? <HoldingDetail key={holding.id} holding={holding} data={data} /> : (
     <div className="page wl-page"><EmptyState icon={<TrendingUp size={20} />} title="This holding does not exist" action={<Button onClick={() => navigate(href('investments'))}>See all investments</Button>}>It may have been deleted.</EmptyState></div>
@@ -27,7 +30,7 @@ export default function InvestmentsPage() {
 
 type Split = 'byClass' | 'byHolding' | 'byAccount'
 type Sort = 'name' | 'value' | 'gain'
-type Open = { kind: 'prices' } | { kind: 'edit'; position: Position } | { kind: 'trade'; holdingId?: string; type?: Trade['kind'] } | null
+type Open = { kind: 'prices' } | { kind: 'edit'; position: Position } | { kind: 'activity'; holdingId?: string; type?: ActivityKind } | null
 
 function Overview({ data }: { data: LedgerData }) {
   const today = useToday()
@@ -88,8 +91,8 @@ function Overview({ data }: { data: LedgerData }) {
                 value={result.ratio === null ? 'Not enough data' : <span className={result.ratio > 0 ? 'text-positive' : result.ratio < 0 ? 'text-negative' : ''}>{result.ratio > 0 ? '+' : ''}{pct(result.ratio, 1)}</span>}
                 sub={result.annualised !== null ? `${pct(result.annualised, 1)} a year, day-weighted (Modified Dietz)` : 'Day-weighted (Modified Dietz)'}
               />
-              <Stat label="Unrealized gain" value={<Money value={now.unrealised} tone="auto" precision="whole" />} sub={now.costBasis ? `${pct(now.unrealised / now.costBasis, 1)} on cost` : 'Nothing held'} />
-              <Stat label="Realized gain" value={<Money value={now.realised} tone="auto" precision="whole" />} sub="From sales so far" />
+              <Stat label="Unrealized gain" value={<Money value={now.unrealised} tone="auto" precision="whole" />} sub={now.basis !== 'known' ? 'Only where the cost is known' : now.costBasis ? `${pct(now.unrealised / now.costBasis, 1)} on cost` : 'Nothing held'} />
+              <Stat label="Realized gain" value={<Money value={now.realised} tone="auto" precision="whole" />} sub={now.realisedComplete ? 'From sales so far' : 'Only where the cost is known'} />
               <Stat label="Cash" value={<Money value={now.cash} tone={now.cash < 0 ? 'negative' : undefined} precision="whole" />} sub={now.total > 0 ? `${pct(now.cash / now.total, 1)} of portfolio` : undefined} />
             </div>
           </Card>
@@ -118,7 +121,7 @@ function Overview({ data }: { data: LedgerData }) {
       {adding && usable && <HoldingDialog accountId={adding} onClose={() => setQuery({ add: null })} />}
       {open?.kind === 'prices' && <BulkPrices onClose={() => setOpen(null)} />}
       {open?.kind === 'edit' && <HoldingDialog holding={open.position.holding} onClose={() => setOpen(null)} />}
-      {open?.kind === 'trade' && <TradeDialog holdingId={open.holdingId} kind={open.type} onClose={() => setOpen(null)} />}
+      {open?.kind === 'activity' && <ActivityDialog holdingId={open.holdingId} kind={open.type} onClose={() => setOpen(null)} />}
     </div>
   )
 }
@@ -132,8 +135,9 @@ function Holdings({ positions, cash, total, data, stale, onAdd, onOpen }: {
   const [sort, setSort] = useState<{ by: Sort; up: boolean }>({ by: 'value', up: false })
   const [sold, setSold] = useState(false)
   const past = positions.filter((p) => !p.shares)
-  // A holding without trades is new rather than sold, so it stays in the main list.
-  const traded = new Set(data.trades.map((t) => t.holdingId))
+  // A holding without activity is new rather than sold, so it stays in the main list.
+  const book = investmentBook(data)
+  const traded = new Set([...book.holdings].flatMap(([id, s]) => (s.rows.length ? [id] : [])))
   const closed = past.filter((p) => traded.has(p.holding.id))
   const label = (p: Position) => p.holding.symbol || p.holding.name
   const rows = positions.filter((p) => sold || !closed.includes(p)).sort((a, b) => {
@@ -145,8 +149,8 @@ function Holdings({ positions, cash, total, data, stale, onAdd, onOpen }: {
     <Menu
       label={`${label(p)} actions`} trigger={<IconButton size="sm" label={`Actions for ${label(p)}`} icon={<Ellipsis size={17} />} />}
       items={[
-        { label: 'Buy', icon: <ShoppingCart size={16} />, onSelect: () => onOpen({ kind: 'trade', holdingId: p.holding.id, type: 'buy' }) },
-        { label: 'Sell', icon: <Tag size={16} />, disabled: !p.shares, onSelect: () => onOpen({ kind: 'trade', holdingId: p.holding.id, type: 'sell' }) },
+        { label: 'Buy', icon: <ShoppingCart size={16} />, onSelect: () => onOpen({ kind: 'activity', holdingId: p.holding.id, type: 'buy' }) },
+        { label: 'Sell', icon: <Tag size={16} />, disabled: !p.shares, onSelect: () => onOpen({ kind: 'activity', holdingId: p.holding.id, type: 'sell' }) },
         { label: 'Edit', icon: <Pencil size={16} />, onSelect: () => onOpen({ kind: 'edit', position: p }) },
         'separator',
         { label: 'Delete', icon: <Trash2 size={16} />, tone: 'danger', onSelect: () => void deleteHolding(p.holding) },
@@ -167,11 +171,12 @@ function Holdings({ positions, cash, total, data, stale, onAdd, onOpen }: {
     <section className="card" aria-label="Holdings">
       <div className="inv-bar">
         <h2 className="card-title">Holdings</h2>
+        <nav className="inv-links" aria-label="More about your investments"><a className="link" href={href('investments', 'activity')}>Activity</a><a className="link" href={href('reports', ['gains'])}>Gains and income</a></nav>
         {stale > 0 && <Badge tone="warning" icon={<Clock />}>{plural(stale, 'price needs', 'prices need')} updating</Badge>}
         <span className="grow" />
         <div className="inv-actions">
           {positions.some((p) => p.shares) && <Button size="sm" icon={<RefreshCw size={15} />} onClick={() => onOpen({ kind: 'prices' })}>Update prices</Button>}
-          {positions.length > 0 && <Button size="sm" onClick={() => onOpen({ kind: 'trade' })}>Record trade</Button>}
+          <Button size="sm" onClick={() => onOpen({ kind: 'activity' })}>Add activity</Button>
           <Button size="sm" icon={<Plus size={16} />} onClick={onAdd}>Add holding</Button>
         </div>
       </div>
@@ -184,7 +189,7 @@ function Holdings({ positions, cash, total, data, stale, onAdd, onOpen }: {
               <a className="list-row" href={href('investments', p.holding.id)}>
                 <MerchantAvatar name={label(p)} color={p.holding.color} />
                 <span className="grow"><span className="strong truncate inv-block">{label(p)}</span><span className="hint">{shareText(p.shares)} at {priceText(p.price)}</span>{staleFor(p, today) !== null && priceNote(p)}</span>
-                <span className="wl-end"><Money value={p.value} className="strong" /><span className="hint"><Money value={p.unrealised} tone="auto" sign="always" precision="whole" />{p.unrealisedRatio !== null && ` (${pct(p.unrealisedRatio, 1)})`}</span></span>
+                <span className="wl-end"><Money value={p.value} className="strong" /><span className="hint">{p.basis === 'unknown' ? 'Gain not known' : <><Money value={p.unrealised} tone="auto" sign="always" precision="whole" />{p.unrealisedRatio !== null && ` (${pct(p.unrealisedRatio, 1)})`}</>}</span></span>
               </a>
               {menu(p)}
             </li>
@@ -200,10 +205,10 @@ function Holdings({ positions, cash, total, data, stale, onAdd, onOpen }: {
                 <tr key={p.holding.id} className="row-click" onClick={() => navigate(href('investments', p.holding.id))}>
                   <td><span className="row"><MerchantAvatar name={label(p)} color={p.holding.color} /><span className="inv-name"><a className="wl-link strong truncate" href={href('investments', p.holding.id)} onClick={(e) => e.stopPropagation()}>{label(p)}</a><span className="hint truncate">{p.holding.name}</span></span></span></td>
                   <td className="t-right">{shareText(p.shares)}</td>
-                  <td className="t-right text-2">{p.shares ? priceText(roundCost(p.averageCost)) : ''}</td>
+                  <td className="t-right text-2">{!p.shares ? '' : p.basis === 'unknown' ? 'Not known' : <>{priceText(roundCost(p.averageCost))}{p.basis === 'partial' && <span className="hint">Where known</span>}</>}</td>
                   <td className="t-right">{p.price ? priceText(p.price) : ''}{priceNote(p)}</td>
                   <td className="t-right strong"><Money value={p.value} /></td>
-                  <td className="t-right">{p.shares ? <><Money value={p.unrealised} tone="auto" sign="always" />{p.unrealisedRatio !== null && <span className="hint">{p.unrealisedRatio > 0 ? '+' : ''}{pct(p.unrealisedRatio, 1)}</span>}</> : traded.has(p.holding.id) ? <><Money value={p.realised} tone="auto" sign="always" /><span className="hint">Realized</span></> : ''}</td>
+                  <td className="t-right">{p.shares && p.basis === 'unknown' ? <span className="text-3">Not known</span> : p.shares ? <><Money value={p.unrealised} tone="auto" sign="always" />{p.unrealisedRatio !== null && <span className="hint">{p.unrealisedRatio > 0 ? '+' : ''}{pct(p.unrealisedRatio, 1)}</span>}</> : traded.has(p.holding.id) ? <><Money value={p.realised} tone="auto" sign="always" /><span className="hint">Realized</span></> : ''}</td>
                   <td><span className="inv-weight"><ProgressBar value={weight(p.value)} size="sm" color={p.holding.color} label={`${label(p)} weight`} /><span className="num text-2">{pct(weight(p.value), 1)}</span></span></td>
                   <td className="t-right" onClick={(e) => e.stopPropagation()}>{menu(p)}</td>
                 </tr>

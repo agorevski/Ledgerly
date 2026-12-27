@@ -1,31 +1,8 @@
 import { diffDays } from '@/core/dates'
 import { del, newId, put, type Change } from '@/core/store'
-import type { Cents, Holding, ISODate, LedgerData, Trade } from '@/core/types'
-import type { Position } from '@/engine'
-
-const EPS = 1e-9
-/** Same order as the engine: by date, and buys before sells on one day. */
-const inOrder = (trades: Trade[]) => {
-  const rank = (t: Trade) => t.date + (t.kind === 'buy' ? '0' : '1')
-  return [...trades].sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))
-}
-
-/** The first sale of more shares than were held, among one holding's trades. */
-export const oversold = (trades: Trade[]): { trade: Trade; held: number } | null => {
-  let held = 0
-  for (const trade of inOrder(trades)) {
-    if (trade.kind === 'sell' && trade.shares > held + EPS) return { trade, held }
-    held += trade.kind === 'buy' ? trade.shares : -trade.shares
-    if (Math.abs(held) < EPS) held = 0
-  }
-  return null
-}
-
-/** Shares held at the end of a date. */
-export const sharesOn = (trades: Trade[], date: ISODate): number => {
-  const n = trades.reduce((s, t) => (t.date <= date ? s + (t.kind === 'buy' ? t.shares : -t.shares) : s), 0)
-  return Math.abs(n) < EPS ? 0 : Number(n.toFixed(8))
-}
+import type { Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
+import { Dec, dec, toCents, type EmployerStock, type Entry, type Position } from '@/engine'
+import { pricedRows, removalChanges } from './activity'
 
 /** One price per date, ascending. */
 export const withPrice = (h: Holding, date: ISODate, price: number): Holding =>
@@ -40,19 +17,29 @@ export const staleFor = (p: Pick<Position, 'shares' | 'priceDate'>, today: ISODa
   return days > STALE_DAYS ? days : null
 }
 
-export interface FirstPurchase { shares: number; price: number; date: ISODate; fee: Cents }
-/** A new holding with an optional first purchase. The purchase takes cash out of the account unless the shares were already owned. */
-export const addHolding = (holding: Holding, first: FirstPurchase | null, alreadyOwned: boolean): Change[] => [
-  put('holdings', holding),
-  ...(first ? [put('trades', { id: newId(), holdingId: holding.id, kind: 'buy', ...first, ...(alreadyOwned ? { alreadyOwned } : {}) })] : []),
-]
+export interface FirstPurchase { quantity: Decimal; /** Currency units per share, or null when what was paid is not known. */ price: Decimal | null; date: ISODate; fee: Cents }
+/**
+ * A new holding with an optional first purchase. The purchase takes cash out of the account unless the shares were already owned.
+ * An unknown price leaves the cost unknown.
+ */
+export const addHolding = (holding: Holding, first: FirstPurchase | null, alreadyOwned: boolean): Change[] => {
+  if (!first) return [put('holdings', holding)]
+  const { quantity, price, date, fee } = first
+  const cost = price === null ? undefined : toCents(new Dec(quantity).times(price).times(100)) + fee
+  const base = { id: newId(), accountId: holding.accountId, holdingId: holding.id, date, quantity, fee, createdAt: Date.now() }
+  return [put('holdings', holding), put('activities', cost === undefined
+    ? { ...base, kind: 'transfer-in', cash: 0 }
+    : { ...base, kind: 'buy', price: price!, cash: alreadyOwned ? 0 : -cost, ...(alreadyOwned ? { costBasis: cost } : {}) })]
+}
 
+/** A date and a price in cents per share, from a trade or an activity. */
+export interface Priced { date: ISODate; price: number }
 const samePrice = (a: number, b: number) => Math.abs(a - b) < 1e-6
 /**
  * Whether the price saved for a trade's date came from that trade. Prices do not record where they came from, so
  * this means it equals the trade's price and no other trade that day accounts for it.
  */
-const isOwnQuote = (h: Holding, trade: Trade, others: Trade[]) =>
+const isOwnQuote = (h: Holding, trade: Priced, others: Priced[]) =>
   h.prices.some((p) => p.date === trade.date && samePrice(p.price, trade.price)) && !others.some((t) => t.date === trade.date && samePrice(t.price, trade.price))
 const withoutPrice = (h: Holding, date: ISODate): Holding => ({ ...h, prices: h.prices.filter((p) => p.date !== date) })
 
@@ -72,8 +59,8 @@ export interface QuotePlan {
   accept: Holding
   decline: Holding
 }
-/** `others` are the holding's other trades, and `before` is the trade as it was when editing. */
-export const quotePlan = (h: Holding, others: Trade[], before: Trade | undefined, next: Pick<Trade, 'date' | 'price'>): QuotePlan => {
+/** `others` are the holding's other activity, and `before` is this one as it was when editing. */
+export const quotePlan = (h: Holding, others: Priced[], before: Priced | undefined, next: Priced): QuotePlan => {
   const own = !!before && isOwnQuote(h, before, others)
   if (own && before.date === next.date && samePrice(before.price, next.price)) return { kind: 'none', suggested: false, accept: h, decline: h }
   const rest = own ? withoutPrice(h, before.date) : h
@@ -90,12 +77,21 @@ export const quotePlan = (h: Holding, others: Trade[], before: Trade | undefined
     : { kind: 'add', suggested: !before, accept, decline: h }
 }
 
-/** Deletes a trade along with the price it saved. */
-export const removeTrade = (data: LedgerData, trade: Trade): Change[] => {
-  const h = data.holdings.find((x) => x.id === trade.holdingId)
-  const others = data.trades.filter((t) => t.holdingId === trade.holdingId && t.id !== trade.id)
-  return [del('trades', trade.id), ...(h && isOwnQuote(h, trade, others) ? [put('holdings', withoutPrice(h, trade.date))] : [])]
+/** Deletes an activity or trade along with the price it saved. */
+export const removeEntry = (data: LedgerData, entry: Pick<Entry, 'id' | 'trade' | 'activity'>): Change[] => {
+  const holdingId = entry.trade?.holdingId ?? entry.activity?.holdingId
+  const h = data.holdings.find((x) => x.id === holdingId)
+  const price = entry.trade ? entry.trade.price : dec(entry.activity?.price)?.times(100).toNumber()
+  const own = price === undefined ? null : { date: (entry.trade ?? entry.activity)!.date, price }
+  return [...removalChanges(data, entry), ...(h && own && isOwnQuote(h, own, pricedRows(data, h.id, entry.id)) ? [put('holdings', withoutPrice(h, own.date))] : [])]
 }
 
-export const removeHolding = (data: LedgerData, id: string): Change[] =>
-  [...data.trades.filter((t) => t.holdingId === id).map((t) => del('trades', t.id)), del('holdings', id)]
+export const removeHolding = (data: LedgerData, id: string): Change[] => [
+  ...data.trades.filter((t) => t.holdingId === id).map((t) => del('trades', t.id)),
+  ...data.activities.filter((a) => a.holdingId === id).map((a) => del('activities', a.id)),
+  ...data.retirementDetails.filter((r: EmployerStock) => r.employerStockId === id).map((r) => {
+    const { employerStockId: _, ...rest } = r as EmployerStock
+    return put('retirementDetails', rest)
+  }),
+  del('holdings', id),
+]

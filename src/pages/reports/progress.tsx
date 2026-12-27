@@ -277,15 +277,15 @@ export function Investments({ ctx }: { ctx: ReportContext }) {
           columns: [
             { key: 'holding', label: 'Holding', value: (p) => (p.holding.symbol ? `${p.holding.symbol} ${p.holding.name}` : p.holding.name), cell: (p) => <>{p.holding.symbol || p.holding.name}{p.holding.symbol && <span className="hint truncate">{p.holding.name}</span>}</> },
             { key: 'shares', label: 'Shares', kind: 'number', value: (p) => p.shares, muted: true },
-            { key: 'cost', label: 'Average cost', kind: 'money', value: (p) => (p.shares ? p.averageCost : null), muted: true },
+            { key: 'cost', label: 'Average cost', kind: 'money', value: (p) => (p.shares && p.basis !== 'unknown' ? p.averageCost : null), muted: true },
             { key: 'price', label: 'Price', kind: 'money', value: (p) => (p.shares ? p.price : null), muted: true },
             { key: 'value', label: 'Value', kind: 'money', value: (p) => p.value },
-            { key: 'gain', label: 'Gain', kind: 'money', tone: 'auto', sign: 'always', value: (p) => p.unrealised },
+            { key: 'gain', label: 'Gain', kind: 'money', tone: 'auto', sign: 'always', value: (p) => (p.shares && p.basis === 'unknown' ? null : p.unrealised) },
             { key: 'ratio', label: 'Gain %', kind: 'percent', sign: 'always', value: (p) => p.unrealisedRatio, muted: true },
             { key: 'realised', label: 'Realised', kind: 'money', tone: 'auto', value: (p) => p.realised || null },
           ],
           total: ['Total', null, null, null, at.holdingsValue, at.unrealised, at.costBasis > 0 ? at.unrealised / at.costBasis : null, at.realised || null],
-          note: at.cash ? <>Plus <Money value={at.cash} /> in uninvested cash.</> : undefined,
+          note: at.cash || at.basis !== 'known' ? <>{at.cash ? <>Plus <Money value={at.cash} /> in uninvested cash. </> : ''}{at.basis !== 'known' && 'Gains leave out shares whose cost is not known.'}</> : undefined,
         }),
         defineTable<(typeof r.months)[number]>({
           id: 'months', title: 'By month', rows: [...r.months].reverse(), rowKey: (m) => m.key, link: (m) => ctx.drill({ from: m.from, to: m.to, type: 'transfer' }),

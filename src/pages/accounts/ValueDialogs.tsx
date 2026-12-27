@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useToday } from '@/app'
-import { newId, put } from '@/core/store'
+import { openingChanges, planOpenings } from '@/data/opening'
+import { newId, put, snapshot } from '@/core/store'
 import type { Account, Cents, ISODate, Transaction } from '@/core/types'
 import { balanceAt, isDebt, portfolio } from '@/engine'
 import { Button, CategoryIcon, confirm, DatePicker, Dialog, Money, MoneyInput, Segmented, Select, toastUndo } from '@/ui'
+import '../transactions/transactions.css'
+import { undecided, type OpeningChoices } from '../transactions/opening'
+import { OpeningNote } from '../transactions/OpeningNote'
 import { save } from './actions'
 import { signed } from './logic'
 import { useData } from './shared'
@@ -30,11 +34,16 @@ export function AdjustDialog({ account, onClose }: { account: Account; onClose: 
   const categories = data.categories.filter((c) => c.kind === kind && !c.archived)
   const category = categories.some((c) => c.id === categoryId) ? categoryId : ''
 
+  const [openings, setOpenings] = useState<OpeningChoices>({})
+  const plans = useMemo(() => (mode === 'entry' && change ? planOpenings(data, [{ after: adjustment(account.id, date, change) }], today) : []), [data, account.id, date, change, mode, today])
+
   const submit = () => {
     setTried(true)
-    if (!change) return
+    if (!change || undecided(plans, openings)) return
+    const latest = snapshot()
+    const after = adjustment(account.id, date, change, category ? { categoryId: category } : {})
     save('Adjust balance', mode === 'entry'
-      ? [put('transactions', adjustment(account.id, date, change, category ? { categoryId: category } : {}))]
+      ? [put('transactions', after), ...openingChanges(latest, [{ after }], planOpenings(latest, [{ after }], today), openings)]
       : [put('accounts', { ...account, openingBalance: account.openingBalance + change })])
     onClose()
     toastUndo(`${account.name} balance adjusted`)
@@ -63,6 +72,7 @@ export function AdjustDialog({ account, onClose }: { account: Account; onClose: 
             options={[{ value: '', label: 'Uncategorized' }, ...categories.map((c) => ({ value: c.id, label: c.name, icon: <CategoryIcon category={c} size="sm" /> }))]}
           />
         )}
+        <div className="span"><OpeningNote plans={plans} choices={openings} onChange={setOpenings} tried={tried} /></div>
       </div>
     </Dialog>
   )

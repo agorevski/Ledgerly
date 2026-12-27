@@ -4,15 +4,18 @@ import { HeaderControls, href, navigate, RangePicker, usePageTitle, useRange, us
 import { LineChart } from '@/charts'
 import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
-import type { Holding, LedgerData, Trade } from '@/core/types'
-import { effectiveTrades, positions } from '@/engine'
+import type { ActivityKind, Holding, LedgerData } from '@/core/types'
+import { investmentBook, openLots, positions, splitFactor, type EntryRow } from '@/engine'
 import { Badge, Button, Card, EmptyState, IconButton, Menu, MerchantAvatar, Money, Stat, usePrivacy } from '@/ui'
 import { Change, plural } from '../accounts/shared'
-import { deleteHolding, HoldingDialog, PriceDialog, TradeDialog } from './dialogs'
+import { ActivityDialog } from './ActivityDialog'
+import { deleteHolding, HoldingDialog, PriceDialog } from './dialogs'
+import { ActivityRows, Issues } from './History'
 import { staleFor } from './logic'
-import { CLASSES, roundCost, shareText, usePriceText } from './parts'
+import { CLASSES, NOT_TAX_ADVICE, roundCost, shareText, TERMS, usePriceText } from './parts'
+import { StatedShares } from './StatedShares'
 
-type Open = { kind: 'edit' } | { kind: 'buy' | 'sell' } | { kind: 'trade'; trade: Trade } | { kind: 'price'; price?: { date: string; price: number } } | null
+type Open = { kind: 'edit' } | { kind: 'add'; type: ActivityKind } | { kind: 'entry'; entry: EntryRow } | { kind: 'price'; price?: { date: string; price: number } } | null
 
 export function HoldingDetail({ holding: h, data }: { holding: Holding; data: LedgerData }) {
   const today = useToday()
@@ -21,20 +24,22 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
   const [range, setRange] = useRange('investments', 'last-12-months')
   const [open, setOpen] = useState<Open>(null)
   const [morePrices, setMorePrices] = useState(false)
+  const [moreLots, setMoreLots] = useState(false)
   const name = h.symbol || h.name
   usePageTitle(name)
   const p = useMemo(() => positions(data, today).find((x) => x.holding.id === h.id)!, [data, today, h.id])
-  const trades = useMemo(() => {
-    let held = 0
-    return (effectiveTrades(data).get(h.id) ?? []).map((t) => ({ ...t, held: (held += t.shares) })).reverse()
-  }, [data, h.id])
+  const book = useMemo(() => investmentBook(data), [data])
+  const rows = useMemo(() => [...(book.holdings.get(h.id)?.rows ?? [])].reverse(), [book, h.id])
+  const adjust = useMemo(() => { const s = book.holdings.get(h.id); return (x: { date: string; price: number }) => (s ? x.price / splitFactor(s, x.date) : x.price) }, [book, h.id])
+  const split = rows.some((e) => e.kind === 'split')
+  const lots = useMemo(() => openLots(data, h.id, today), [data, h.id, today])
   const prices = useMemo(() => [...h.prices].sort((a, b) => (a.date < b.date ? 1 : -1)), [h.prices])
   const points = useMemo(() => {
     // Carry in the last price before the range, so that the line starts at its left edge.
     const before = prices.find((x) => x.date < range.start)
-    const list = [...prices].reverse().filter((x) => x.date >= range.start && x.date <= range.end).map((x) => ({ date: x.date, value: x.price }))
-    return before && list.length && list[0].date > range.start ? [{ date: range.start, value: before.price }, ...list] : list
-  }, [prices, range.start, range.end])
+    const list = [...prices].reverse().filter((x) => x.date >= range.start && x.date <= range.end).map((x) => ({ date: x.date, value: adjust(x) }))
+    return before && list.length && list[0].date > range.start ? [{ date: range.start, value: adjust(before) }, ...list] : list
+  }, [prices, range.start, range.end, adjust])
   const account = data.accounts.find((a) => a.id === h.accountId)
   const days = staleFor(p, today)
 
@@ -49,8 +54,8 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
           <p className="text-3">{[h.symbol !== h.name && h.symbol, CLASSES[h.assetClass].label].filter(Boolean).join(' · ')}{account && <> · <a className="link" href={href('accounts', account.id)}>{account.name}</a></>}</p>
         </div>
         <div className="inv-actions">
-          <Button onClick={() => setOpen({ kind: 'buy' })}>Buy</Button>
-          <Button disabled={!data.trades.some((t) => t.holdingId === h.id)} onClick={() => setOpen({ kind: 'sell' })}>Sell</Button>
+          <Button onClick={() => setOpen({ kind: 'add', type: 'buy' })}>Buy</Button>
+          <Button disabled={!rows.some((e) => e.held.gt(0))} onClick={() => setOpen({ kind: 'add', type: 'sell' })}>Sell</Button>
           <Button onClick={() => setOpen({ kind: 'price' })}>Update price</Button>
           <Menu
             label="Holding actions" trigger={<IconButton variant="outline" label="More actions" icon={<Ellipsis size={18} />} />}
@@ -67,40 +72,50 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
             <div>
               <div className="stat-label">{p.shares ? 'Value' : 'Sold'}</div>
               <div className="figure figure-xl"><Money value={p.value} /></div>
-              {p.shares > 0 && <Change value={p.unrealised} ratio={p.unrealisedRatio} precision="cents">unrealized gain on cost</Change>}
+              {p.shares > 0 && (p.basis === 'unknown' ? <span className="text-3">Gain not known, because the cost is not known</span>
+                : <Change value={p.unrealised} ratio={p.unrealisedRatio} precision="cents">{p.basis === 'partial' ? 'unrealized gain on the shares whose cost is known' : 'unrealized gain on cost'}</Change>)}
             </div>
             {days !== null && <Badge tone="warning">{days === Infinity ? 'No price entered' : `Price is ${days} days old`}</Badge>}
           </div>
           <LineChart
             label={`${name} price`} height={230} hideValues={privacy} formatValue={priceText} emptyText={h.prices.length ? 'No prices in this period.' : 'Add a price to start the chart.'}
-            series={[{ key: 'price', name: 'Price', points, color: 'var(--info)', area: true, endDot: true }]} reference={p.shares && points.length ? { value: p.averageCost, label: 'Average cost', color: 'var(--text-3)' } : undefined}
+            series={[{ key: 'price', name: 'Price', points, color: 'var(--info)', area: true, endDot: true }]} reference={p.averageCost && points.length ? { value: p.averageCost, label: 'Average cost', color: 'var(--text-3)' } : undefined}
           />
+          {split && points.length > 0 && <p className="hint">Prices before a split are shown per share as it is now.</p>}
           <div className="wl-strip">
             <Stat label="Shares" value={shareText(p.shares)} />
-            <Stat label="Average cost" value={p.shares ? priceText(roundCost(p.averageCost)) : 'None'} sub={p.shares ? <><Money value={p.costBasis} /> in total</> : undefined} />
-            <Stat label="Price" value={p.price ? priceText(p.price) : 'None'} sub={p.priceDate ? fmtDate(p.priceDate) : p.price ? 'From your last trade' : undefined} />
-            <Stat label="Realized gain" value={<Money value={p.realised} tone="auto" />} sub="From sales so far" />
+            <Stat label="Average cost" value={!p.shares ? 'None' : p.basis === 'unknown' ? 'Not known' : priceText(roundCost(p.averageCost))} sub={p.shares && p.basis !== 'unknown' ? <><Money value={p.costBasis} /> {p.basis === 'partial' ? 'where known' : 'in total'}</> : undefined} />
+            <Stat label="Price" value={p.price ? priceText(p.price) : 'None'} sub={p.priceDate ? fmtDate(p.priceDate) : p.price ? 'From your last activity' : undefined} />
+            <Stat label="Realized gain" value={<Money value={p.realised} tone="auto" />} sub={p.realisedComplete ? 'From sales so far' : 'Where the cost is known'} />
           </div>
         </Card>
+        <Issues issues={book.issues.filter((i) => i.holdingId === h.id)} data={data} onOpen={(entry) => setOpen({ kind: 'entry', entry: entry as EntryRow })} />
+        {lots.length > 0 && (
+          <Card padded={false} title="Lots" aside={<a className="link text-sm" href={href('reports', ['gains'], h.accountId ? { account: h.accountId } : {})}>Gains and income</a>}>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Bought</th><th>Held</th><th className="t-right">Shares</th><th className="t-right">Cost per share</th><th className="t-right">Cost</th><th className="t-right">Value</th><th className="t-right">Gain</th></tr></thead>
+                <tbody>
+                  {lots.slice(0, moreLots ? undefined : 12).map((l) => (
+                    <tr key={l.key}>
+                      <td className="inv-nowrap num">{l.acquired ? fmtDate(l.acquired) : <>Not known<span className="hint">Arrived {fmtDate(l.arrived)}</span></>}</td>
+                      <td className="text-2 inv-nowrap">{TERMS[l.term]}</td><td className="t-right">{shareText(l.quantity)}</td>
+                      {l.cost === null ? <><td className="t-right text-3">Not known</td><td className="t-right text-3">Not known</td></> : <><td className="t-right text-2">{priceText(roundCost(l.cost / Number(l.quantity)))}</td><td className="t-right"><Money value={l.cost} /></td></>}
+                      <td className="t-right"><Money value={l.value} /></td><td className="t-right">{l.gain === null ? <span className="text-3">Not known</span> : <Money value={l.gain} tone="auto" sign="always" />}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {lots.length > 12 && <div className="wl-more"><Button size="sm" variant="ghost" onClick={() => setMoreLots(!moreLots)}>{moreLots ? 'Show fewer' : `Show all ${plural(lots.length, 'lot')}`}</Button></div>}
+            <p className="inv-foot hint">Long term is more than a year. {NOT_TAX_ADVICE}</p>
+          </Card>
+        )}
+        <StatedShares holding={h} data={data} />
         <div className="grid grid-main">
-          <Card padded={false} className="inv-prices" title="Trades" aside={<Button size="sm" icon={<Plus size={16} />} onClick={() => setOpen({ kind: 'buy' })}>Record trade</Button>}>
-            {trades.length ? (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead><tr><th>Date</th><th>Type</th><th className="t-right">Shares</th><th className="t-right">Price</th><th className="t-right">Fee</th><th className="t-right">Cash</th><th className="t-right">Held after</th><th aria-label="Edit" /></tr></thead>
-                  <tbody>
-                    {trades.map(({ trade: t, cash, held }) => (
-                      <tr key={t.id}>
-                        <td className="inv-nowrap num">{fmtDate(t.date)}</td><td><Badge tone={t.kind === 'buy' ? 'info' : 'neutral'}>{t.kind === 'buy' ? 'Buy' : 'Sell'}</Badge></td>
-                        <td className="t-right">{shareText(t.shares)}</td><td className="t-right">{priceText(t.price)}</td><td className="t-right text-3">{t.fee ? <Money value={t.fee} /> : ''}</td>
-                        <td className="t-right">{t.kind === 'buy' && t.alreadyOwned ? <span className="text-3 inv-nowrap">Already owned</span> : <Money value={cash} tone="income" sign="always" />}</td><td className="t-right text-2">{shareText(Number(held.toFixed(8)))}</td>
-                        <td className="t-right"><IconButton size="sm" label={`Edit trade on ${fmtDate(t.date)}`} icon={<Pencil size={15} />} onClick={() => setOpen({ kind: 'trade', trade: t })} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : <EmptyState compact title="No trades yet" action={<Button onClick={() => setOpen({ kind: 'buy' })}>Record a purchase</Button>}>Record what you bought to see its value and gain.</EmptyState>}
+          <Card padded={false} className="inv-prices" title="Activity" aside={<Button size="sm" icon={<Plus size={16} />} onClick={() => setOpen({ kind: 'add', type: 'buy' })}>Add activity</Button>}>
+            {rows.length ? <ActivityRows rows={rows} data={data} onOpen={(entry) => setOpen({ kind: 'entry', entry: entry as EntryRow })} single />
+              : <EmptyState compact title="No activity yet" action={<Button onClick={() => setOpen({ kind: 'add', type: 'buy' })}>Record a purchase</Button>}>Record what you bought to see its value and gain.</EmptyState>}
           </Card>
           <Card padded={false} title="Price history" aside={<Button size="sm" icon={<Plus size={16} />} onClick={() => setOpen({ kind: 'price' })}>Add</Button>} className="inv-prices">
             {prices.length ? (
@@ -109,11 +124,12 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
                   <thead><tr><th>Date</th><th className="t-right">Price</th><th className="t-right">Change</th><th aria-label="Edit" /></tr></thead>
                   <tbody>
                     {prices.slice(0, morePrices ? undefined : 8).map((x, i) => {
-                      const before = prices[i + 1]?.price
+                      const before = prices[i + 1] && adjust(prices[i + 1])
+                      const now = adjust(x)
                       return (
                         <tr key={x.date}>
                           <td className="inv-nowrap num">{fmtDate(x.date)}</td><td className="t-right">{priceText(x.price)}</td>
-                          <td className={`t-right ${!before || x.price === before ? 'text-3' : x.price > before ? 'text-positive' : 'text-negative'}`}>{before ? pct(x.price / before - 1, 1) : ''}</td>
+                          <td className={`t-right ${!before || now === before ? 'text-3' : now > before ? 'text-positive' : 'text-negative'}`}>{before ? pct(now / before - 1, 1) : ''}</td>
                           <td className="t-right"><IconButton size="sm" label={`Edit price on ${fmtDate(x.date)}`} icon={<Pencil size={15} />} onClick={() => setOpen({ kind: 'price', price: x })} /></td>
                         </tr>
                       )
@@ -122,13 +138,13 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
                 </table>
                 {prices.length > 8 && <div className="wl-more"><Button size="sm" variant="ghost" onClick={() => setMorePrices(!morePrices)}>{morePrices ? 'Show fewer' : `Show all ${plural(prices.length, 'price')}`}</Button></div>}
               </>
-            ) : <EmptyState compact title="No prices yet">Until you add one, the price of your last trade is used.</EmptyState>}
+            ) : <EmptyState compact title="No prices yet">Until you add one, the price of your last activity is used.</EmptyState>}
           </Card>
         </div>
       </div>
       {open?.kind === 'edit' && <HoldingDialog holding={h} onClose={() => setOpen(null)} />}
-      {(open?.kind === 'buy' || open?.kind === 'sell') && <TradeDialog holdingId={h.id} kind={open.kind} onClose={() => setOpen(null)} />}
-      {open?.kind === 'trade' && <TradeDialog trade={open.trade} onClose={() => setOpen(null)} />}
+      {open?.kind === 'add' && <ActivityDialog holdingId={h.id} kind={open.type} onClose={() => setOpen(null)} />}
+      {open?.kind === 'entry' && <ActivityDialog original={open.entry.trade ?? open.entry.activity} onClose={() => setOpen(null)} />}
       {open?.kind === 'price' && <PriceDialog holding={h} original={open.price} onClose={() => setOpen(null)} />}
     </div>
   )

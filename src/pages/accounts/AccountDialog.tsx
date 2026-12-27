@@ -35,6 +35,7 @@ export function AccountDialog({ account, kind: initialKind = 'checking', onClose
   const [minimum, setMinimum] = useState<Cents | null>(account?.minPayment ?? null)
   const [limit, setLimit] = useState<Cents | null>(account?.creditLimit ?? null)
   const [dueDay, setDueDay] = useState(text(account?.dueDay))
+  const [tax, setTax] = useState<NonNullable<Account['taxTreatment']> | ''>(account?.taxTreatment ?? '')
   const [notes, setNotes] = useState(account?.notes ?? '')
   const [tried, setTried] = useState(false)
 
@@ -63,7 +64,7 @@ export function AccountDialog({ account, kind: initialKind = 'checking', onClose
       ...(kind === 'credit' && limit ? { creditLimit: limit } : {}),
       ...(account?.valuations ? { valuations: account.valuations } : {}),
       ...(account?.reconciledThrough ? { reconciledThrough: account.reconciledThrough } : {}),
-      ...(kind === 'investment' && account?.taxTreatment ? { taxTreatment: account.taxTreatment } : {}),
+      ...(kind === 'investment' && tax ? { taxTreatment: tax } : {}),
       ...(account?.institutionId ? { institutionId: account.institutionId } : {}),
       ...(account?.currency ? { currency: account.currency } : {}),
       ...(account?.primarySource ? { primarySource: account.primarySource } : {}),
@@ -106,6 +107,15 @@ export function AccountDialog({ account, kind: initialKind = 'checking', onClose
         )}
         {debt && <MoneyInput label={kind === 'loan' ? 'Monthly payment' : 'Minimum payment'} value={minimum} onChange={setMinimum} placeholder="Optional" />}
         {debt && <TextField label="Payment due day" value={dueDay} onChange={setDueDay} error={show.dueDay} inputMode="numeric" placeholder="1 to 31, optional" />}
+        {kind === 'investment' && (
+          <Select
+            className="span" label="Tax treatment" value={tax} onChange={setTax} searchable={false} hint={tax === 'tax-deferred' || tax === 'tax-free' ? 'The account page also tracks contributions, vesting and plan fees.' : undefined}
+            options={[
+              { value: '', label: 'Not set' }, { value: 'taxable', label: 'Taxable', description: 'An ordinary brokerage account' },
+              { value: 'tax-deferred', label: 'Tax-deferred', description: 'Taxed later, such as a traditional 401(k) or IRA' }, { value: 'tax-free', label: 'Tax-free', description: 'Taxed before, such as a Roth account' },
+            ]}
+          />
+        )}
         <ColorField value={color ?? COLOR[kind]} onChange={setColor} />
         <TextArea className="span" label="Notes" value={notes} onChange={setNotes} rows={2} placeholder="Optional" />
       </div>

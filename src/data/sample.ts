@@ -1,6 +1,8 @@
 import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
 import { defaultSettings, emptyData } from '@/core/store'
-import type { Account, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Trade, Transaction } from '@/core/types'
+import type { Account, Activity, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Trade, Transaction } from '@/core/types'
+import Decimal from 'decimal.js'
+import type { EmployerStock } from '@/engine'
 import { defaultCategories } from './categories'
 
 const MONTHS_BACK = 24
@@ -108,6 +110,12 @@ const FUNDS = [
   { id: 'h-reix', accountId: 'roth', symbol: 'REIX', name: 'Real Estate Index Fund', assetClass: 'real-estate', color: '#1b95a8', from: 88, to: 93.5, wobble: 0.03, dividend: 0.037, start: 0.18, buy: 0.15 },
 ] as const
 
+/** A workplace plan that buys shares straight from pay, so it is recorded as investment activity. Prices are for shares after the split. */
+const PLAN = [
+  { id: 'h-ix50', symbol: 'IX50', name: 'Large Company Index Fund', color: '#3b74d8', from: 41, to: 52.3, wobble: 0.026, dividend: 0.014, monthly: 250, source: 'employee-traditional' },
+  { id: 'h-bwds', symbol: 'BWDS', name: 'Brightwater Design', color: '#c653b5', from: 27, to: 34.6, wobble: 0.06, dividend: 0, monthly: 125, source: 'employer-match' },
+] as const
+
 type Weights = Record<string, number>
 const profile = (weights: Partial<Record<ExposureDimension, Weights>>, companies?: Weights, expenseRatio?: number): ExposureProfile => {
   const rows = (w: Weights) => Object.entries(w).map(([key, weight]) => ({ key, weight }))
@@ -204,6 +212,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
       valuations: months.filter((_, i) => i % 3 === 0).map((m, i) => ({ date: i ? monthStart(m) : openingDate, value: cents(25800 - i * 650) })).filter((v) => v.date <= today),
       notes: 'Estimated private sale value, updated each quarter',
     },
+    { ...accountBase, id: 'plan', name: 'Workplace 401(k)', kind: 'investment', institution: 'Meridian Invest', color: '#1b95a8', openingBalance: 0, taxTreatment: 'tax-deferred', order: 10 },
   ]
   const opening = Object.fromEntries(accounts.map((a) => [a.id, a.openingBalance]))
   const balance = (accountId: string, through: ISODate) =>
@@ -417,6 +426,47 @@ export const createSampleData = (today: ISODate): LedgerData => {
     const dates = new Set([openingDate, ...months.map(monthEnd).filter((d) => d < today), today])
     holdings.push({ id: f.id, accountId: f.accountId, symbol: f.symbol, name: f.name, assetClass: f.assetClass, color: f.color, exposure: PROFILES[f.id], prices: [...dates].map((date) => ({ date, price: price(date) })) })
   }
+  const activities: Activity[] = []
+  const splitDate = nextBusinessDay(at(-8, 14))
+  for (const f of PLAN) {
+    const r = random(f.id)
+    const last = MONTHS_BACK + 1
+    const path = Array.from({ length: last + 1 }, (_, i) => f.from * (f.to / f.from) ** (i / last) * (1 + Math.min(1, i / 3, (last - i) / 3) * f.wobble * r.between(-1, 1)))
+    const splits = f.id === 'h-bwds'
+    const price = (d: ISODate) => {
+      const i = Math.max(0, monthsBetween(firstMonth, monthOf(d)))
+      const share = d < start ? 0 : parts(d).d / daysInMonth(monthOf(d))
+      return Math.round((path[i] + (path[i + 1] - path[i]) * share) * 100) * (splits && d < splitDate ? 2 : 1)
+    }
+    const dates = new Set([openingDate, ...months.map(monthEnd).filter((d) => d < today), today, ...(splits ? [splitDate] : [])])
+    holdings.push({
+      id: f.id, accountId: 'plan', symbol: f.symbol, name: f.name, assetClass: 'us-stock', color: f.color, prices: [...dates].sort().map((date) => ({ date, price: price(date) })),
+      exposure: splits ? { ...PROFILES['h-nvtc'], weights: { ...PROFILES['h-nvtc'].weights, marketCap: [{ key: 'small', weight: 1 }], sector: [{ key: 'communication-services', weight: 1 }], industry: [{ key: 'interactive-media', weight: 1 }] }, companies: [{ key: f.name, weight: 1 }] }
+        : { source: 'sample', weights: PROFILES['h-ustm'].weights, expenseRatio: 0.0004 },
+    })
+    let held = new Decimal(0)
+    const record = (date: ISODate, kind: Activity['kind'], value: Cents, extra: Partial<Activity> = {}) => {
+      const each = new Decimal(price(date)).div(100)
+      const quantity = new Decimal(value).div(100).div(each).toDecimalPlaces(4)
+      held = kind === 'fee' ? held.minus(quantity) : held.plus(quantity)
+      activities.push({ id: '', accountId: 'plan', holdingId: f.id, date, kind, quantity: quantity.toString(), price: each.toString(), fee: 0, cash: 0, createdAt: 0, ...extra })
+    }
+    for (const m of months) {
+      if (splits && monthOf(splitDate) === m && splitDate <= today) {
+        held = held.times(2)
+        activities.push({ id: '', accountId: 'plan', holdingId: f.id, date: splitDate, kind: 'split', ratio: '2', fee: 0, cash: 0, createdAt: 0 })
+      }
+      const payday = nextBusinessDay(inMonth(m, 20))
+      if (payday <= today) record(payday, 'contribution', cents(f.monthly), { contribution: f.source })
+      const quarter = inMonth(m, 27)
+      if (Number(m.slice(5)) % 3 !== 0 || quarter > today || !f.dividend) continue
+      const amount = held.times(price(quarter)).times(f.dividend).div(4).round().toNumber()
+      if (amount) record(quarter, 'reinvest', amount)
+      record(quarter, 'fee', cents(4.5), { description: 'Quarterly recordkeeping fee' })
+    }
+  }
+  activities.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).forEach((a, i) => { a.id = `act-${String(i + 1).padStart(3, '0')}`; a.createdAt = diffDays('1970-01-01', a.date) * 86400000 + i })
+
   const trades: Trade[] = []
   const cashIn = (accountId: string, through: ISODate) =>
     trades.reduce((sum, t) => {
@@ -491,6 +541,13 @@ export const createSampleData = (today: ISODate): LedgerData => {
     goals,
     holdings,
     trades,
+    activities,
+    retirementDetails: [
+      { id: 'plan-stock', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', employerStockId: 'h-bwds' } as EmployerStock,
+      { id: 'plan-stated', accountId: 'plan', asOf: monthEnd(addMonthsToMonth(thisMonth, -1)), origin: 'imported', vestedRatio: '0.4' },
+      { id: 'plan-estimate', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', serviceStart: addMonths(openingDate, -5), vestingSchedule: [1, 2, 3, 4, 5].map((years) => ({ years, ratio: String(years / 5) })), matchFormula: '50% of what you put in' },
+      { id: 'plan-limit', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', contributionLimit: { year: Number(thisMonth.slice(0, 4)), amount: cents(6000) } },
+    ],
     reminders: [
       { id: 'rem-passport', title: 'Renew passport', date: addDays(today, 12), notes: 'Needed for the Japan trip', done: false },
       { id: 'rem-insurance', title: 'Compare car insurance quotes', date: addDays(today, 25), done: false },

@@ -6,6 +6,7 @@ import { put } from '@/core/store'
 import type { Account, LedgerData, Transaction } from '@/core/types'
 import { register, type RegisterRow } from '@/engine'
 import { Button, CategoryIcon, EmptyState, IconButton, MerchantAvatar, Money, TextField } from '@/ui'
+import { detailOf, kindLabel, shareText } from '../investments/parts'
 import { save } from './actions'
 import { plural } from './shared'
 
@@ -21,12 +22,13 @@ export function useDescribe(data: LedgerData, account: Account) {
     const categories = new Map(data.categories.map((c) => [c.id, c]))
     const holdings = new Map(data.holdings.map((h) => [h.id, h]))
     return (r: RegisterRow) => {
-      if (r.trade) {
-        const h = holdings.get(r.trade.holdingId)
-        const owned = r.trade.kind === 'buy' && r.trade.alreadyOwned
+      if (r.entry) {
+        const e = r.entry
+        const h = e.holdingId ? holdings.get(e.holdingId) : undefined
+        const what = e.kind === 'buy' ? (e.cash ? 'Bought' : 'Already owned') : e.kind === 'sell' ? 'Sold' : kindLabel(e)
         return {
-          payee: `${owned ? 'Already owned' : r.trade.kind === 'buy' ? 'Bought' : 'Sold'} ${h?.symbol || h?.name || 'holding'}`,
-          detail: `${r.trade.shares.toLocaleString('en-US', { maximumFractionDigits: 6 })} shares${owned ? ', no cash used' : ''}`, category: undefined,
+          payee: [what, h && (h.symbol || h.name)].filter(Boolean).join(' '),
+          detail: [e.quantity && `${shareText(e.quantity.toString())} shares`, detailOf(e), !e.cash && 'no cash used'].filter(Boolean).join(', ') || 'Investment activity', category: undefined,
         }
       }
       const t = r.tx!
@@ -71,7 +73,7 @@ export function Register({ account, data, range }: { account: Account; data: Led
   const shown = useMemo(() => (oldest ? rows.slice(0, limit) : rows.slice(-limit).reverse()), [rows, limit, oldest])
   const totals = useMemo(() => rows.reduce((s, r) => ({ in: s.in + Math.max(0, r.effect), out: s.out + Math.max(0, -r.effect) }), { in: 0, out: 0 }), [rows])
 
-  const open = (r: RegisterRow) => (r.trade ? navigate(href('investments', r.trade.holdingId)) : openTransaction({ id: r.tx!.id }))
+  const open = (r: RegisterRow) => (r.entry ? navigate(r.entry.holdingId ? href('investments', r.entry.holdingId) : href('investments', 'activity', { account: account.id })) : openTransaction({ id: r.tx!.id }))
   const [outLabel, inLabel, balanceLabel] = HEADINGS[account.kind] ?? ['Payment', 'Deposit', 'Balance']
   // A valued asset does not follow its transactions, so a running balance would mislead.
   const valued = !!account.valuations?.length
@@ -134,7 +136,7 @@ export function Register({ account, data, range }: { account: Account; data: Led
                       <span className="row"><MerchantAvatar name={d.payee} /><button type="button" className="wl-link truncate" onClick={(e) => { e.stopPropagation(); open(r) }}>{d.payee}</button>
                         {r.tx?.recurringId && <Repeat size={14} className="text-3" aria-label="Repeats" />}</span>
                     </td>
-                    <td className="text-2"><span className="row acc-category">{d.category ? <CategoryIcon category={d.category} size="sm" /> : !r.trade && <CategoryIcon size="sm" />}<span className="truncate">{d.detail}</span></span></td>
+                    <td className="text-2"><span className="row acc-category">{d.category ? <CategoryIcon category={d.category} size="sm" /> : !r.entry && <CategoryIcon size="sm" />}<span className="truncate">{d.detail}</span></span></td>
                     <td className="t-center">{r.tx && <StatusButton tx={r.tx} />}</td>
                     <td className="t-right">{r.effect < 0 && <Money value={-r.effect} />}</td>
                     <td className="t-right">{r.effect >= 0 && <Money value={r.effect} tone="income" />}</td>

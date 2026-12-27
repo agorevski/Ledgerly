@@ -33,6 +33,15 @@ const data = ledger({
     tx({ id: 'shop', date: '2026-02-04', amount: 900, recurringId: 'r-shop' }),
   ],
   goals: [goal({ id: 'g', accountId: 'sav' })],
+  activities: [
+    { id: 'd', accountId: 'inv', holdingId: 'h', date: '2026-02-05', kind: 'dividend', cash: 400, fee: 0, createdAt: 1 },
+    { id: 's', accountId: 'inv', holdingId: 'h', date: '2026-02-06', kind: 'reinvest', quantity: '1', price: '4', cash: 0, fee: 0, createdAt: 2 },
+    { id: 'c', accountId: 'inv', date: '2026-02-07', kind: 'contribution', cash: 900, fee: 0, createdAt: 3 },
+  ],
+  balanceSnapshots: [{ id: 'b1', accountId: 'inv', date: D, balance: 5, source: 'statement' }, { id: 'b2', accountId: 'sav', date: D, balance: 5, source: 'statement' }],
+  retirementDetails: [{ id: 'r1', accountId: 'inv', asOf: D, origin: 'imported', vestedBalance: 5 }],
+  sourceAccounts: [{ id: 'src', connectionId: 'manual', externalId: 'x', accountId: 'inv', name: 'Broker', lastSeenAt: 0 }],
+  importBatches: [{ id: 'batch', createdAt: 0, connectionId: 'manual', kind: 'file', accountIds: ['inv'], counts: { processed: 0, created: 0, updated: 0, duplicates: 0, review: 0, rejected: 0, removed: 0 }, status: 'applied', warnings: [] }],
   scenarios: [{ id: 's', name: 'Plan', createdAt: 0, items: [
     { id: '1', enabled: true, name: 'x', kind: 'extra-debt', accountId: 'loan', monthly: 1, lumpSum: 0, date: D },
     { id: '2', enabled: true, name: 'y', kind: 'cancel-subscriptions', recurringIds: ['r-sav', 'r-shop'], date: D },
@@ -48,6 +57,12 @@ describe('planDelete', () => {
       expect(balances(next, D)).toEqual(others)
     })
   }
+  it('clears or moves what statements and imports recorded', () => {
+    const gone = apply(data, planDelete(data, 'inv'))
+    expect([gone.activities, gone.retirementDetails, gone.balanceSnapshots.map((s) => s.id), gone.sourceAccounts[0].accountId]).toEqual([[], [], ['b2'], undefined])
+    const merged = apply(data, planDelete(data, 'inv', 'inv2'))
+    expect([merged.activities.every((a) => a.accountId === 'inv2'), merged.retirementDetails[0].accountId, merged.sourceAccounts[0].accountId]).toEqual([true, 'inv2', 'inv2'])
+  })
   it('moving history combines the two balances', () => {
     for (const [from, to] of [['sav', 'chk'], ['chk', 'sav'], ['inv', 'inv2'], ['loan', 'chk']]) {
       const next = apply(data, planDelete(data, from, to))
