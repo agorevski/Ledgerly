@@ -57,7 +57,8 @@ export interface SourceSecurity extends Omit<Security, 'id' | 'kind'> { external
 export interface SourceHolding extends SourceItem {
   security: SourceSecurity
   date: ISODate
-  quantity: Decimal
+  /** Undefined when the source lists only a value. Never derive it from value and price. */
+  quantity?: Decimal
   price?: Decimal
   value?: Cents
   costBasis?: Cents
@@ -77,6 +78,11 @@ export interface SourceActivity extends SourceItem {
   ratio?: Decimal
   costBasis?: Cents
   contribution?: ContributionSource
+  currency?: string
+  /** Shares per option contract. The quantity counts contracts. */
+  multiplier?: Decimal
+  /** Set on dividends that are capital gain distributions. */
+  capitalGain?: 'short' | 'long' | 'unspecified'
   description: string
 }
 
@@ -92,7 +98,13 @@ export interface SourceRetirement extends SourceItem {
   asOf: ISODate
   vestedBalance?: Cents
   vestedRatio?: Decimal
+  vestingSchedule?: { years: number; ratio: Decimal }[]
+  matchFormula?: string
+  /** Balance held per contribution source, when the plan reports it. */
+  sources?: { source: ContributionSource; balance: Cents }[]
 }
+
+export interface SourcePrice extends Omit<SourceItem, 'account' | 'externalId'> { security: SourceSecurity; date: ISODate; price: Decimal }
 
 export interface SourceError { message: string; original?: unknown; location?: SourceLocation }
 
@@ -105,12 +117,16 @@ export interface SourceBatch {
   activities: SourceActivity[]
   balances: SourceBalance[]
   retirement: SourceRetirement[]
+  securities?: SourceSecurity[]
+  prices?: SourcePrice[]
   errors: SourceError[]
   warnings: string[]
   /** Saved on the connection together with this data. */
   checkpoint?: string
   /** The source is still preparing older data, so sync again soon even if nothing seems missing. */
   moreExpected?: boolean
+  /** Reader-specific detail for the review screen, such as PDF page positions and unread lines. Not stored. */
+  review?: unknown
 }
 
 export const emptyBatch = (): SourceBatch => ({
