@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, test } from 'vitest'
+import { stringify } from 'yaml'
 import { assertShareable, createExposureHandler, finder, readFunds, type Child, type Options } from './exposure-server.ts'
 
 const SCRATCH = fileURLToPath(new URL('../dev-dist', import.meta.url))
@@ -22,6 +23,7 @@ let options: Options
 const fund = (symbol: string, extra = {}) => ({
   symbol, name: `Fund ${symbol}`, asOf: '2026-01-31', sourceUrl: 'https://example.com/fund.pdf', fetchedOn: '2026-02-01', weights: {}, ...extra,
 })
+const local = (symbol: string, extra = {}) => stringify(fund(symbol, { updated_date: '2026-02-01T12:00:00Z', data_source: ['https://example.com/fund.pdf'], ...extra }))
 const put = (path: string, content: unknown) => writeFileSync(join(root, 'data/exposure', path), typeof content === 'string' ? content : JSON.stringify(content))
 const requests = () => readdirSync(join(root, 'data')).filter((n) => n.startsWith('exposure-request')).sort()
 const promptFor = (file: string) => `Read .github/skills/fund-data/SKILL.md and follow it for the funds listed in data/${file}.`
@@ -75,19 +77,19 @@ const VTI = { cli: 'copilot', symbols: [{ symbol: 'VTI', name: 'Total Market' }]
 
 test('local files win, a bad one hides its shared namesake, and the others stay', async () => {
   put('VTI.json', fund('VTI')); put('BND.json', fund('BND')); put('AGG.json', '{ nope'); put('VEA.json', fund('VWO')); put('odd name.json', fund('X'))
-  put('local/VTI.json', fund('VTI', { name: 'Mine' })); put('local/BND.json', fund('BND', { weights: { sector: { nonsense: 1 } } }))
+  put('local/VTI.yaml', local('VTI', { name: 'Mine' })); put('local/BND.yaml', local('BND', { weights: { sector: { nonsense: 1 } } }))
   const { status, headers, json } = await call('GET', '/api/exposure')
   expect(status).toBe(200)
   expect(headers['cache-control']).toBe('no-store')
   expect(json.files.map((f: { name: string }) => f.name)).toEqual(['Mine'])
-  expect(json.problems.map((p: { file: string }) => p.file)).toEqual(['AGG.json', 'VEA.json', 'odd name.json', 'local/BND.json'])
+  expect(json.problems.map((p: { file: string }) => p.file)).toEqual(['AGG.json', 'VEA.json', 'odd name.json', 'local/BND.yaml'])
   put('VT.json', fund('VT'))
   expect((await call('GET', '/api/exposure')).json.files).toHaveLength(2)
 })
 
 test('a fund that is not listed is refused in the shared folder and stops the build', () => {
   const now = new Date(2026, 5, 1)
-  put('VTI.json', fund('VTI')); put('local/PLAN-2040.json', fund('PLAN-2040')); put('local/BND.json', '{')
+  put('VTI.json', fund('VTI')); put('local/PLAN-2040.yaml', local('PLAN-2040')); put('local/BND.yaml', '{')
   expect(() => assertShareable(root, now)).not.toThrow()
   put('PLAN-2050.json', fund('PLAN-2050'))
   const { files, problems } = readFunds(root, '2026-06-01')
@@ -97,6 +99,11 @@ test('a fund that is not listed is refused in the shared folder and stops the bu
   rmSync(join(root, 'data/exposure/PLAN-2050.json'))
   put('AGG.json', '{')
   expect(() => assertShareable(root, now)).toThrow('AGG.json: is not valid JSON')
+})
+
+test('a local file that is still JSON is named, and hides its shared namesake', () => {
+  put('VTI.json', fund('VTI')); put('local/VTI.json', fund('VTI'))
+  expect(readFunds(root, '2026-06-01')).toEqual({ files: [], problems: [{ file: 'local/VTI.json', problems: [expect.stringContaining('VTI.yaml')] }] })
 })
 
 posix('links never lead outside the data folder', () => {

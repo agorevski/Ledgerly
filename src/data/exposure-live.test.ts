@@ -41,9 +41,9 @@ test('a damaged file is named and its last good copy stays, while a removed file
   const a = await visit()
   vi.stubGlobal('fetch', reply({ files: [fund('AAAQ'), fund('BBBQ'), fund('CCCQ')], problems: [] }))
   await a.refreshReferences(DAY)
-  vi.stubGlobal('fetch', reply({ files: [fund('AAAQ', { weights: { region: { us: 2 } } })], problems: [{ file: 'local/BBBQ.json', problems: ['needs a name'] }] }))
+  vi.stubGlobal('fetch', reply({ files: [fund('AAAQ', { weights: { region: { us: 2 } } })], problems: [{ file: 'local/BBBQ.yaml', problems: ['needs a name'] }] }))
   const answer = await a.refreshReferences(DAY)
-  expect(answer.ok && answer.value.map((p) => p.file)).toEqual(['local/BBBQ.json', 'AAAQ.json'])
+  expect(answer.ok && answer.value.map((p) => p.file)).toEqual(['local/BBBQ.yaml', 'AAAQ.json'])
   expect(a.findReference('AAAQ')?.weights.region).toEqual([{ key: 'us', weight: 1 }])
   expect(a.findReference('BBBQ')).toBeDefined()
   expect(a.findReference('CCCQ')).toBeUndefined()
@@ -93,7 +93,7 @@ test('erasing leaves no fund symbols behind', async () => {
 })
 
 test('a damaged private file never lets a built-in fund of the same code take its place', async () => {
-  const problems = [{ file: 'local/VTI.json', problems: ['is not valid JSON'] }, { file: 'BND.json', problems: ['is not valid JSON'] }]
+  const problems = [{ file: 'local/VTI.yaml', problems: ['is not valid JSON'] }, { file: 'BND.json', problems: ['is not valid JSON'] }]
   const a = await visit()
   // The shared VTI file was in use before, which says nothing about the private one.
   vi.stubGlobal('fetch', reply({ files: [a.builtInFiles().VTI], problems: [] }))
@@ -144,4 +144,12 @@ test('splits a list the server would refuse, without losing a fund', async () =>
   expect(groups.map((g) => g.length)).toEqual([200, 200, 50])
   expect(groups.flat().map((s) => s.symbol)).toEqual(list(450).map((s) => s.symbol).sort())
   for (const g of launchGroups(list(200, '\u57fa\u91d1'.repeat(200)))) expect(new TextEncoder().encode(JSON.stringify({ cli: 'opencode', symbols: g })).length).toBeLessThan(64 * 1024)
+})
+
+test('a local fund from the server is read with its update time and sources', async () => {
+  const { checkFiles } = await visit()
+  const tracked = fund('PLAN.2050', { updated_date: '2026-12-20T10:00:00Z', data_source: ['https://example.com/f'] })
+  const read = (f: unknown) => checkFiles({ files: [f], problems: [] }, '2026-12-27')
+  expect(Object.keys(read(tracked).files)).toEqual(['PLAN.2050'])
+  expect(read({ ...tracked, data_source: [] }).problems).toEqual([{ file: 'PLAN.2050.yaml', problems: [expect.stringContaining('data_source')] }])
 })

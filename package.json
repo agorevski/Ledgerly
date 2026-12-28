@@ -34,7 +34,8 @@
     "typescript": "^7.1.2",
     "vite": "8.4.5",
     "vite-plugin-pwa": "^2.0.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "2.9.0"
   },
   "//": [
     "Pinned to versions that install on the maintainer's MacBook. Used before:",

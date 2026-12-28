@@ -6,6 +6,7 @@ import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { isListed, problemsIn, SYMBOL, type FundFile } from '../src/data/exposure-format.ts'
+import { isFundFile, parseFundText, stemOf, wrongKind } from './fund-file.ts'
 
 /**
  * Lets the app read the fund files in data/exposure as they are now, and open a coding CLI that collects missing ones.
@@ -99,7 +100,7 @@ export const readFunds = (root: string, today: string) => {
     let names: string[]
     try {
       if (!isOwnDir(root, ...path)) continue
-      names = readdirSync(join(root, ...path)).filter((n) => /\.json$/i.test(n) && !n.startsWith('.')).sort()
+      names = readdirSync(join(root, ...path)).filter(isFundFile).sort()
     } catch {
       problems.push({ file: prefix || path.join('/'), problems: ['is not a folder that can be read'] })
       continue
@@ -107,18 +108,20 @@ export const readFunds = (root: string, today: string) => {
     for (const name of names) {
       const report = (...found: string[]) => {
         problems.push({ file: prefix + name, problems: found })
-        if (prefix) files.delete(name.slice(0, -5).toUpperCase())
+        if (prefix) files.delete(stemOf(name).toUpperCase())
       }
-      if (!name.endsWith('.json') || !SYMBOL.test(name.slice(0, -5))) { report('must be named after its symbol in capitals, such as VTI.json'); continue }
+      const kind = wrongKind(name, prefix !== '')
+      if (kind) { report(kind); continue }
+      if (!SYMBOL.test(stemOf(name))) { report(`must be named after its symbol in capitals, such as ${prefix ? 'PLAN-2050.yaml' : 'VTI.json'}`); continue }
       const file = join(root, ...path, name)
       try {
         if (!lstatSync(file).isFile()) { report('is not a normal file'); continue }
         const text = readSmallFile(file)
         if (text === undefined) { report('is too large'); continue }
         let value: unknown
-        try { value = JSON.parse(text) } catch { report('is not valid JSON'); continue }
+        try { value = parseFundText(name, text) } catch { report(`is not valid ${prefix ? 'YAML' : 'JSON'}`); continue }
         const found = problemsIn(value, name, today)
-        if (!prefix && !isListed(name.slice(0, -5))) found.unshift('is not a listed ticker, so it must not be shared. Move it to data/exposure/local')
+        if (!prefix && !isListed(stemOf(name))) found.unshift('is not a listed ticker, so it must not be shared. Move it to data/exposure/local')
         if (found.length) report(...found)
         else files.set((value as FundFile).symbol, value as FundFile)
       } catch { report('cannot be read') }

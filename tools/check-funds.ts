@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isListed, problemsIn } from '../src/data/exposure-format.ts'
+import { isFundFile, LOCAL_EXTENSION, parseFundText, stemOf, wrongKind } from './fund-file.ts'
 
 /** Checks data/exposure and data/exposure/local. Run by plain Node: npm run check:funds [-- SYMBOL ...] */
 
@@ -12,11 +13,11 @@ export interface FileReport {
   warnings: string[]
 }
 
-const stem = (fileName: string) => fileName.replace(/\.json$/i, '').toUpperCase()
+const stem = (fileName: string) => stemOf(fileName).toUpperCase()
 
-const jsonFiles = (dir: string): string[] => {
+const fundFiles = (dir: string): string[] => {
   try {
-    return readdirSync(dir).filter((f) => /\.json$/i.test(f)).sort()
+    return readdirSync(dir).filter(isFundFile).sort()
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw e
@@ -32,8 +33,8 @@ const monthsBefore = (day: string, months: number) => {
 /** `symbols` limits the check. A symbol without a file is an error, so that a typing mistake does not pass. */
 export const checkFunds = (dir: string, today: string, symbols: string[] = []): FileReport[] => {
   const wanted = new Set(symbols.map((s) => s.toUpperCase()))
-  const shared = jsonFiles(dir)
-  const local = jsonFiles(join(dir, 'local'))
+  const shared = fundFiles(dir)
+  const local = fundFiles(join(dir, 'local'))
   const localSymbols = new Set(local.map(stem))
   const oldest = monthsBefore(today, 6)
 
@@ -42,10 +43,12 @@ export const checkFunds = (dir: string, today: string, symbols: string[] = []): 
     const errors: string[] = []
     const warnings: string[] = []
     if (isShared && !isListed(stem(name))) errors.push('is not a listed ticker, so it belongs in data/exposure/local')
-    if (isShared && localSymbols.has(stem(name))) warnings.push(`is also in local/${stem(name)}.json`)
+    if (isShared && localSymbols.has(stem(name))) warnings.push(`is also in local/${stem(name)}${LOCAL_EXTENSION}`)
+    const kind = wrongKind(name, !isShared)
+    if (kind) return { file, errors: [...errors, kind], warnings }
     let value: unknown
     try {
-      value = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+      value = parseFundText(name, readFileSync(join(dir, file), 'utf8'))
     } catch (e) {
       errors.push(`cannot be read: ${(e as Error).message}`)
       return { file, errors, warnings }
