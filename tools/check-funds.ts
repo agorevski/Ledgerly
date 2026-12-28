@@ -1,28 +1,22 @@
-import { readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isListed, problemsIn } from '../src/data/exposure-format.ts'
-import { isFundFile, parseFundText, stemOf, wrongKind } from '../src/data/fund-file.ts'
+import { readTables, TABLES } from '../src/data/fund-table.ts'
 
-/** Checks data/exposure and data/exposure/local. Run by plain Node: npm run check:funds [-- SYMBOL ...] */
+/** Checks data/exposure/stocks.csv and funds.csv. Run by plain Node: npm run check:funds [-- SYMBOL ...] */
 
 export interface FileReport {
-  /** Relative to data/exposure. */
+  /** A row, such as "funds.csv: VTI", or a whole file. */
   file: string
   errors: string[]
   warnings: string[]
 }
 
-const stem = (fileName: string) => stemOf(fileName).toUpperCase()
-
-const fundFiles = (dir: string): string[] => {
-  try {
-    return readdirSync(dir).filter(isFundFile).sort()
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
-    throw e
-  }
-}
+/** Funds used to have a file each. Nothing reads those any more, so one that is left would be missed in silence. */
+const leftovers = (dir: string): string[] => ['', 'local/'].flatMap((folder) => {
+  const path = join(dir, folder)
+  return existsSync(path) ? readdirSync(path).filter((n) => /\.(json|ya?ml)$/i.test(n)).sort().map((n) => folder + n) : []
+})
 
 const monthsBefore = (day: string, months: number) => {
   const [y, m, d] = day.split('-').map(Number)
@@ -30,41 +24,22 @@ const monthsBefore = (day: string, months: number) => {
   return new Date(Date.UTC(y, m - 1 - months, Math.min(d, lastDay))).toISOString().slice(0, 10)
 }
 
-/** `symbols` limits the check. A symbol without a file is an error, so that a typing mistake does not pass. */
+/** `symbols` limits the check. A symbol without a row is an error, so that a typing mistake does not pass. */
 export const checkFunds = (dir: string, today: string, symbols: string[] = []): FileReport[] => {
   const wanted = new Set(symbols.map((s) => s.toUpperCase()))
-  const shared = fundFiles(dir)
-  const local = fundFiles(join(dir, 'local'))
-  const localSymbols = new Set(local.map(stem))
+  const present = TABLES.filter((t) => existsSync(join(dir, t)))
+  const entries = readTables(Object.fromEntries(present.map((t) => [t, readFileSync(join(dir, t), 'utf8')])), today)
   const oldest = monthsBefore(today, 6)
-
-  const check = (name: string, isShared: boolean): FileReport => {
-    const file = isShared ? name : `local/${name}`
-    const errors: string[] = []
-    const warnings: string[] = []
-    if (isShared && !isListed(stem(name))) errors.push('is not a listed ticker, so it belongs in data/exposure/local')
-    if (isShared && localSymbols.has(stem(name))) warnings.push(`is also in local/${stem(name)}.yaml`)
-    const kind = wrongKind(name)
-    if (kind) return { file, errors: [...errors, kind], warnings }
-    let value: unknown
-    try {
-      value = parseFundText(readFileSync(join(dir, file), 'utf8'))
-    } catch (e) {
-      errors.push(`cannot be read: ${(e as Error).message}`)
-      return { file, errors, warnings }
-    }
-    const problems = problemsIn(value, name, today)
-    errors.push(...problems)
-    const asOf = (value as { asOf?: unknown } | null)?.asOf
-    if (!problems.length && typeof asOf === 'string' && asOf < oldest) warnings.push(`has figures from ${asOf}, more than 6 months old`)
-    return { file, errors, warnings }
-  }
-
-  const chosen = (name: string) => !wanted.size || wanted.has(stem(name))
-  const reports = [...shared.filter(chosen).map((f) => check(f, true)), ...local.filter(chosen).map((f) => check(f, false))]
-  const found = new Set([...shared, ...local].map(stem))
-  for (const s of wanted) if (!found.has(s)) reports.push({ file: `${s}.yaml`, errors: ['does not exist'], warnings: [] })
-  return reports
+  const error = (file: string, message: string): FileReport => ({ file, errors: [message], warnings: [] })
+  const found = new Set(entries.map((e) => e.symbol))
+  return [
+    ...TABLES.filter((t) => !present.includes(t)).map((t) => error(t, 'does not exist')),
+    ...entries.filter((e) => !wanted.size || !e.symbol || wanted.has(e.symbol)).map(({ file, fund, problems }) => ({
+      file, errors: problems, warnings: fund && fund.asOf < oldest ? [`has figures from ${fund.asOf}, more than 6 months old`] : [],
+    })),
+    ...[...wanted].filter((s) => !found.has(s)).map((s) => error(s, 'has no row')),
+    ...(wanted.size ? [] : leftovers(dir).map((f) => error(f, 'is no longer read. Save its figures with the fund-data skill, then delete it'))),
+  ]
 }
 
 const main = () => {
@@ -77,7 +52,7 @@ const main = () => {
     for (const w of warnings) console.log(`        warning: ${w}`)
   }
   const count = (of: 'errors' | 'warnings') => reports.filter((r) => r[of].length).length
-  console.log(`\nFiles checked: ${reports.length}. With errors: ${count('errors')}. With warnings: ${count('warnings')}.`)
+  console.log(`\nRows checked: ${reports.length}. With errors: ${count('errors')}. With warnings: ${count('warnings')}.`)
   if (count('errors')) process.exitCode = 1
 }
 

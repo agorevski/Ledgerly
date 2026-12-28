@@ -2,7 +2,7 @@ import type { ExposureDimension, ExposureProfile } from '@/core/types'
 import { EXPOSURE_KEYS } from './exposure-keys.ts'
 
 /**
- * The format of data/exposure/<SYMBOL>.yaml and data/exposure/local/<SYMBOL>.yaml. Also run by plain Node (the checker and the local server), so this file and
+ * What one row of data/exposure/stocks.csv or funds.csv says, see fund-table.ts. Also run by plain Node (the checker and the local server), so this file and
  * exposure-keys.ts import nothing but types and each other.
  */
 export interface FundFile {
@@ -12,7 +12,7 @@ export interface FundFile {
   sourceUrl: string
   /** The day the document was read. */
   fetchedOn: string
-  /** When the file was last changed: a time with its zone, such as 2026-12-27T22:45:00Z. */
+  /** When the row was last changed: a time with its zone, such as 2026-12-27T22:45:00Z. */
   updated_date?: string
   /** Every page or document the figures came from, including sourceUrl. */
   data_source?: string[]
@@ -26,7 +26,7 @@ export interface FundFile {
 }
 
 export const SYMBOL = /^[A-Z0-9][A-Z0-9.-]{0,39}$/
-/** Listed tickers go in data/exposure and into the app. Anything else, such as a workplace plan's own code, goes in data/exposure/local. */
+/** Listed tickers are built into the app. Anything else, such as a workplace plan's own code, is marked as local and is not. */
 export const isListed = (symbol: string) => /^[A-Z]{1,5}([.-][A-Z])?$/.test(symbol)
 /** Published figures are rounded, so a list may add up to a hair over 1. */
 export const SLACK = 0.001
@@ -45,13 +45,12 @@ const shiftDay = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:
 const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max && !/[\u0000-\u001f]/.test(v)
 const isHttps = (v: unknown) => { try { return typeof v === 'string' && new URL(v).protocol === 'https:' } catch { return false } }
 
-/** Everything wrong with a file, in words. Empty when it can be used. `fileName` is the name without its folder. */
-export const problemsIn = (value: unknown, fileName: string, today: string): string[] => {
+/** Everything wrong with a fund, in words. Empty when it can be used. */
+export const problemsIn = (value: unknown, today: string): string[] => {
   if (!isObject(value)) return ['is not a list of fields']
   const out: string[] = []
   for (const k of Object.keys(value)) if (!FIELDS.includes(k)) out.push(`has an unknown field "${k}"`)
   if (typeof value.symbol !== 'string' || !SYMBOL.test(value.symbol)) out.push('needs a symbol in capitals')
-  else if (fileName !== `${value.symbol}.yaml`) out.push(`must be named ${value.symbol}.yaml`)
   if (!isText(value.name, 160)) out.push('needs a name')
   for (const k of ['asOf', 'fetchedOn'] as const) {
     if (!isDay(value[k])) out.push(`needs ${k} as YYYY-MM-DD`)
@@ -105,7 +104,7 @@ export const problemsIn = (value: unknown, fileName: string, today: string): str
   return out
 }
 
-/** Only for a file without problems. */
+/** Only for a fund without problems. */
 export const profileOf = (f: FundFile): ExposureProfile => {
   const rows = (r: Record<string, number>) => Object.entries(r).map(([key, weight]) => ({ key, weight })).sort((a, b) => b.weight - a.weight)
   const weights: ExposureProfile['weights'] = {}

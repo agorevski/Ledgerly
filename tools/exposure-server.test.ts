@@ -6,8 +6,8 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { stringify } from 'yaml'
-import { assertShareable, createExposureHandler, finder, readFunds, type Child, type Options } from './exposure-server.ts'
+import { assertShareable, builtInFunds, createExposureHandler, finder, readFunds, type Child, type Options } from './exposure-server.ts'
+import { cells, writeTables, type Cells } from './fund-csv.ts'
 
 const SCRATCH = fileURLToPath(new URL('../dev-dist', import.meta.url))
 const posix = test.skipIf(process.platform === 'win32')
@@ -20,11 +20,7 @@ let spawned: { file: string; args: string[]; options: SpawnOptions }[]
 let outcome: (file: string) => number | 'error' | 'running'
 let options: Options
 
-const fund = (symbol: string, extra = {}) => ({
-  symbol, name: `Fund ${symbol}`, asOf: '2026-01-31', sourceUrl: 'https://example.com/fund.pdf', fetchedOn: '2026-02-01', weights: {}, ...extra,
-})
-const fundFile = (symbol: string, extra = {}) => stringify(fund(symbol, { updated_date: '2026-02-01T12:00:00Z', data_source: ['https://example.com/fund.pdf'], ...extra }))
-const put = (path: string, content: unknown) => writeFileSync(join(root, 'data/exposure', path), typeof content === 'string' ? content : JSON.stringify(content))
+const put = (stocks: Cells[], funds: Cells[]) => writeTables(join(root, 'data/exposure'), stocks, funds)
 const requests = () => readdirSync(join(root, 'data')).filter((n) => n.startsWith('exposure-request')).sort()
 const promptFor = (file: string) => `Read .github/skills/fund-data/SKILL.md and follow it for the funds listed in data/${file}.`
 
@@ -32,7 +28,7 @@ beforeEach(async () => {
   mkdirSync(SCRATCH, { recursive: true })
   base = mkdtempSync(join(SCRATCH, 'exposure-test-'))
   root = join(base, `it's a "repo" $(x)`.replaceAll('"', process.platform === 'win32' ? '' : '"'))
-  mkdirSync(join(root, 'data/exposure/local'), { recursive: true })
+  mkdirSync(join(root, 'data'), { recursive: true })
   spawned = []
   outcome = () => 'running'
   options = {
@@ -75,50 +71,46 @@ const launch = (body: unknown, headers: Record<string, string> = {}) =>
   call('POST', '/api/exposure/launch', { origin: `http://localhost:${port}`, 'content-type': 'application/json', ...headers }, typeof body === 'string' ? body : JSON.stringify(body))
 const VTI = { cli: 'copilot', symbols: [{ symbol: 'VTI', name: 'Total Market' }] }
 
-test('local files win, a bad one hides its shared namesake, and the others stay', async () => {
-  put('VTI.yaml', fundFile('VTI')); put('BND.yaml', fundFile('BND')); put('AGG.yaml', '{ nope'); put('VEA.yaml', fundFile('VWO')); put('odd name.yaml', fundFile('X')); put('OLD.json', fund('OLD'))
-  put('local/VTI.yaml', fundFile('VTI', { name: 'Mine' })); put('local/BND.yaml', fundFile('BND', { weights: { sector: { nonsense: 1 } } }))
+test('every row is read as it is now, local or not, and a bad one is named', async () => {
+  put([cells('MSFT')], [cells('VTI'), cells('PLAN-1', { local: 'yes' }), cells('BND', { companies: 'A=2' })])
   const { status, headers, json } = await call('GET', '/api/exposure')
   expect(status).toBe(200)
   expect(headers['cache-control']).toBe('no-store')
-  expect(json.files.map((f: { name: string }) => f.name)).toEqual(['Mine'])
-  expect(json.problems.map((p: { file: string }) => p.file)).toEqual(['AGG.yaml', 'OLD.json', 'VEA.yaml', 'odd name.yaml', 'local/BND.yaml'])
-  put('VT.yaml', fundFile('VT'))
-  expect((await call('GET', '/api/exposure')).json.files).toHaveLength(2)
+  expect(json.files.map((f: { symbol: string }) => f.symbol)).toEqual(['MSFT', 'VTI', 'PLAN-1'])
+  expect(json.problems).toEqual([{ file: 'funds.csv: BND', symbol: 'BND', problems: [expect.any(String)] }])
+  const version = async () => (await call('GET', '/api/exposure/version')).json.version
+  const before = await version()
+  expect(await version()).toBe(before)
+  put([cells('MSFT')], [cells('VTI'), cells('PLAN-1', { local: 'yes', name: 'New name' })])
+  expect(await version()).not.toBe(before)
+  expect((await call('GET', '/api/exposure')).json.files[2].name).toBe('New name')
 })
 
-test('a fund that is not listed is refused in the shared folder and stops the build', () => {
+test('local rows are never built in, and other bad rows stop the build', () => {
   const now = new Date(2026, 5, 1)
-  put('VTI.yaml', fundFile('VTI')); put('local/PLAN-2040.yaml', fundFile('PLAN-2040')); put('local/BND.yaml', '{')
+  put([], [cells('VTI'), cells('PLAN-1', { local: 'yes' }), cells('PLAN-2', { local: 'yes', name: '' })])
   expect(() => assertShareable(root, now)).not.toThrow()
-  put('PLAN-2050.yaml', fundFile('PLAN-2050'))
-  const { files, problems } = readFunds(root, '2026-06-01')
-  expect(files.map((f) => f.symbol)).toEqual(['PLAN-2040', 'VTI'])
-  expect(problems[0]).toEqual({ file: 'PLAN-2050.yaml', problems: [expect.stringContaining('Move it to data/exposure/local')] })
-  expect(() => assertShareable(root, now)).toThrow(/PLAN-2050\.yaml.*data\/exposure\/local/)
-  rmSync(join(root, 'data/exposure/PLAN-2050.yaml'))
-  put('AGG.yaml', '{')
-  expect(() => assertShareable(root, now)).toThrow('AGG.yaml: is not valid YAML')
-})
-
-test('a shared JSON file is named, and a local one hides its shared namesake', () => {
-  put('VTI.yaml', fundFile('VTI')); put('local/VTI.json', fund('VTI'))
-  expect(readFunds(root, '2026-06-01')).toEqual({ files: [], problems: [{ file: 'local/VTI.json', problems: [expect.stringContaining('must be a YAML file')] }] })
+  expect(builtInFunds(root, now).map((f) => f.symbol)).toEqual(['VTI'])
+  put([], [cells('PLAN-1')])
+  expect(() => assertShareable(root, now)).toThrow(/PLAN-1.*column local/)
+  expect(builtInFunds(root, now)).toEqual([])
+  rmSync(join(root, 'data/exposure/funds.csv'))
+  expect(() => assertShareable(root, now)).toThrow('funds.csv: does not exist')
 })
 
 posix('links never lead outside the data folder', () => {
   const outside = join(base, 'outside')
-  mkdirSync(outside)
-  writeFileSync(join(outside, 'VTI.yaml'), fundFile('VTI'))
-  symlinkSync(join(outside, 'VTI.yaml'), join(root, 'data/exposure/VTI.yaml'))
-  rmSync(join(root, 'data/exposure/local'), { recursive: true })
-  symlinkSync(outside, join(root, 'data/exposure/local'))
-  const { files, problems } = readFunds(root, '2026-06-01')
-  expect(files).toEqual([])
-  expect(problems.map((p) => p.file)).toEqual(['VTI.yaml', 'local/'])
+  writeTables(outside, [cells('MSFT')], [cells('VTI')])
+  put([], [])
+  rmSync(join(root, 'data/exposure/funds.csv'))
+  symlinkSync(join(outside, 'funds.csv'), join(root, 'data/exposure/funds.csv'))
+  expect(readFunds(root, '2026-06-01')).toEqual({ files: [], problems: [{ file: 'funds.csv', problems: ['is not a normal file'] }] })
+  rmSync(join(root, 'data/exposure'), { recursive: true })
+  symlinkSync(outside, join(root, 'data/exposure'))
+  expect(readFunds(root, '2026-06-01')).toEqual({ files: [], problems: [{ file: 'data/exposure', problems: [expect.any(String)] }] })
 })
 
-test('missing folders mean no files', () => {
+test('missing folders mean no funds', () => {
   rmSync(join(root, 'data'), { recursive: true })
   expect(readFunds(root, '2026-06-01')).toEqual({ files: [], problems: [] })
 })

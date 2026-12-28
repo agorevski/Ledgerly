@@ -1,4 +1,4 @@
-"""Writes the note of a fund file, so that it never credits a figure to the wrong source."""
+"""Writes the note of a row, so that it never credits a figure to the wrong source."""
 from __future__ import annotations
 
 from collections.abc import Iterable

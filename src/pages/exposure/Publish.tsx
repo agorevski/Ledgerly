@@ -52,7 +52,7 @@ export function FileProblems({ list }: { list: FileProblem[] }) {
     <div className="wl-note tone-warning">
       <TriangleAlert size={17} aria-hidden />
       <div className="exp-problems">
-        <b>{list.length === 1 ? 'One file could not be used' : `${list.length} files could not be used`}</b>
+        <b>{list.length === 1 ? 'One entry could not be used' : `${list.length} entries could not be used`}</b>
         <ul>{list.map((p) => <li key={p.file}><b>{p.file}</b> {andList(p.problems.slice(0, 4), 'could not be read')}{p.problems.length > 4 && `, with ${plural(p.problems.length - 4, 'more problem')}`}.</li>)}</ul>
         <span>Any earlier good version stays in use.</span>
       </div>
@@ -60,7 +60,7 @@ export function FileProblems({ list }: { list: FileProblem[] }) {
   )
 }
 
-/* Asking an AI tool for new files */
+/* Asking an AI tool for new figures */
 
 /** A reason from the server as a sentence of its own. */
 const full = (reason?: string) => (reason ? ` ${reason.trim().replace(/[.\s]*$/, '')}.` : '')
@@ -114,7 +114,7 @@ export function PublishDialog({ holdings, onClose }: { holdings: Holding[]; onCl
     >
       <div className="stack-sm">
         {!done && <>
-          <p className="text-2">An AI tool on this computer looks up what {symbols.length === 1 ? 'this fund holds' : 'these funds hold'} in the issuer’s own documents, and saves the figures as files for Ledgerly.</p>
+          <p className="text-2">An AI tool on this computer looks up what {symbols.length === 1 ? 'this fund holds' : 'these funds hold'} in the issuer’s own documents, and saves the figures for Ledgerly.</p>
           {!launcher && <p className="hint" role="status">Checking which tools are installed</p>}
           {ready && (
             <fieldset className="acc-choice">

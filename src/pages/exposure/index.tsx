@@ -1,7 +1,7 @@
 import { ChartPie, Combine, LayoutGrid, Plus, ReceiptText, Scale } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { HeaderControls, href, navigate, saveSettings, setQuery, useRoute, useToday } from '@/app'
-import { refreshReferences, restoreReferences } from '@/data/exposure-live'
+import { restoreReferences, watchReferences } from '@/data/exposure-live'
 import { exposure, isDebt, type ExposureOptions } from '@/engine'
 import { AccountIcon, Button, EmptyState, Segmented, Select } from '@/ui'
 import { inOrder, useData } from '../accounts/shared'
@@ -27,7 +27,7 @@ export default function ExposurePage() {
   const today = useToday()
   // Before the first render, so that a dialog opened by the address already knows what is published.
   useState(() => restoreReferences(today))
-  useEffect(() => { void refreshReferences(today) }, [today])
+  useEffect(() => watchReferences(today), [today])
   const limits = readLimits(data.settings.exposureLimits)
   const scope: ExposureOptions['scope'] = query.get('scope') === 'net-worth' ? 'net-worth' : 'investments'
   const view = VIEWS.find((v) => v.id === path[0])

@@ -5,11 +5,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
-import { isListed, problemsIn, SYMBOL, type FundFile } from '../src/data/exposure-format.ts'
-import { isFundFile, parseFundText, stemOf, wrongKind } from '../src/data/fund-file.ts'
+import { SYMBOL } from '../src/data/exposure-format.ts'
+import { readTables, TABLES, type Entry, type TableName } from '../src/data/fund-table.ts'
 
 /**
- * Lets the app read the fund files in data/exposure as they are now, and open a coding CLI that collects missing ones.
+ * Lets the app read data/exposure/stocks.csv and funds.csv as they are now, and open a coding CLI that collects missing ones.
  * A web page can start a program through this, so: only the app's own page on this computer may call it, and nothing the
  * page sends ever becomes part of a command. Fund symbols and names travel in a request file, whose name the server makes up.
  */
@@ -24,7 +24,7 @@ type Cli = (typeof CLIS)[number]
 
 const API = '/api/exposure'
 const MAX_BODY = 256 * 1024
-const MAX_FILE = 1024 * 1024
+const MAX_FILE = 16 * 1024 * 1024
 const MAX_FUNDS = 200
 const REQUEST_FILE = /^exposure-request(-[\d-]+)?\.json$/
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -91,50 +91,47 @@ const readSmallFile = (path: string) => {
   } finally { closeSync(fd) }
 }
 
-export const readFunds = (root: string, today: string) => {
-  const files = new Map<string, FundFile>()
-  const problems: { file: string; problems: string[] }[] = []
-  // Local files come last and replace shared ones. A damaged one still hides the shared file, which may be about another
-  // fund with the same code.
-  for (const [prefix, path] of [['', ['data', 'exposure']], ['local/', ['data', 'exposure', 'local']]] as const) {
-    let names: string[]
+/** Every row of both tables, or what keeps a table from being read. */
+const readEntries = (root: string, today: string): Entry[] => {
+  const problems: Entry[] = []
+  const texts: Partial<Record<TableName, string>> = {}
+  try { if (!isOwnDir(root, 'data', 'exposure')) return [] } catch { return [{ file: 'data/exposure', problems: ['is not a folder that can be read'] }] }
+  for (const table of TABLES) {
+    const file = join(root, 'data', 'exposure', table)
+    const stat = lstatSync(file, { throwIfNoEntry: false })
+    if (!stat?.isFile()) { problems.push({ file: table, problems: [stat ? 'is not a normal file' : 'does not exist'] }); continue }
     try {
-      if (!isOwnDir(root, ...path)) continue
-      names = readdirSync(join(root, ...path)).filter(isFundFile).sort()
-    } catch {
-      problems.push({ file: prefix || path.join('/'), problems: ['is not a folder that can be read'] })
-      continue
-    }
-    for (const name of names) {
-      const report = (...found: string[]) => {
-        problems.push({ file: prefix + name, problems: found })
-        if (prefix) files.delete(stemOf(name).toUpperCase())
-      }
-      const kind = wrongKind(name)
-      if (kind) { report(kind); continue }
-      if (!SYMBOL.test(stemOf(name))) { report('must be named after its symbol in capitals, such as VTI.yaml'); continue }
-      const file = join(root, ...path, name)
-      try {
-        if (!lstatSync(file).isFile()) { report('is not a normal file'); continue }
-        const text = readSmallFile(file)
-        if (text === undefined) { report('is too large'); continue }
-        let value: unknown
-        try { value = parseFundText(text) } catch { report('is not valid YAML'); continue }
-        const found = problemsIn(value, name, today)
-        if (!prefix && !isListed(stemOf(name))) found.unshift('is not a listed ticker, so it must not be shared. Move it to data/exposure/local')
-        if (found.length) report(...found)
-        else files.set((value as FundFile).symbol, value as FundFile)
-      } catch { report('cannot be read') }
-    }
+      const text = readSmallFile(file)
+      if (text === undefined) problems.push({ file: table, problems: ['is too large'] })
+      else texts[table] = text
+    } catch { problems.push({ file: table, problems: ['cannot be read'] }) }
   }
-  return { files: [...files.values()].sort((a, b) => (a.symbol < b.symbol ? -1 : 1)), problems }
+  return [...problems, ...readTables(texts, today)]
 }
 
-/** Stops a build that would put a private or damaged file into the app. Local files are never bundled, so they do not matter. */
+/** Both tables as they are now, with the local rows. */
+export const readFunds = (root: string, today: string) => {
+  const entries = readEntries(root, today)
+  return { files: entries.flatMap((e) => (e.fund ? [e.fund] : [])), problems: entries.filter((e) => !e.fund) }
+}
+
+/** Changes whenever a table does, so that the app can ask often without reading them. */
+const versionOf = (root: string) => TABLES.map((table) => {
+  const stat = lstatSync(join(root, 'data', 'exposure', table), { throwIfNoEntry: false })
+  return stat ? `${stat.ino}-${stat.size}-${stat.mtimeMs}` : 'none'
+}).join(' ')
+
+/** A day of slack, because a row may come from a time zone that is ahead. */
+const buildDay = (now: Date) => localDay(new Date(now.getTime() + DAY_MS))
+
+const FUND_DATA = 'virtual:fund-data'
+/** The rows that go into the app. Local ones are left out here, so they never get near the bundle. */
+export const builtInFunds = (root: string, now: Date) => readEntries(root, buildDay(now)).flatMap((e) => (e.fund && !e.local ? [e.fund] : []))
+
+/** Stops a build that would leave damaged data out of the app, or put an unlisted fund in. Local rows are never built in, so they do not matter. */
 export const assertShareable = (root: string, now: Date) => {
-  // A day of slack, because the file may come from a time zone that is ahead.
-  const wrong = readFunds(root, localDay(new Date(now.getTime() + DAY_MS))).problems.filter((p) => !p.file.startsWith('local/'))
-  if (wrong.length) throw new Error(`These files in data/exposure cannot be built into the app:\n${wrong.map((p) => `  ${p.file}: ${p.problems.join('; ')}`).join('\n')}`)
+  const wrong = readFunds(root, buildDay(now)).problems.filter((p) => !p.local)
+  if (wrong.length) throw new Error(`These parts of data/exposure cannot be built into the app:\n${wrong.map((p) => `  ${p.file}: ${p.problems.join('; ')}`).join('\n')}`)
 }
 
 class HttpError extends Error {
@@ -312,6 +309,7 @@ export const createExposureHandler = (options: Options) => {
 
   const routes: Record<string, { method: 'GET' | 'POST'; run: (req: IncomingMessage) => unknown }> = {
     [API]: { method: 'GET', run: () => readFunds(root, localDay(now())) },
+    [`${API}/version`]: { method: 'GET', run: () => ({ version: versionOf(root) }) },
     [`${API}/launcher`]: { method: 'GET', run: launcher },
     [`${API}/launch`]: { method: 'POST', run: async (req) => launch(await readBody(req)) },
   }
@@ -329,7 +327,7 @@ export const createExposureHandler = (options: Options) => {
       body = await route.run(req)
     } catch (e) {
       status = e instanceof HttpError ? e.status : 500
-      body = { error: e instanceof HttpError ? e.message : 'Ledgerly could not read or write its fund files.' }
+      body = { error: e instanceof HttpError ? e.message : 'Ledgerly could not read or write its fund data.' }
     }
     if (res.destroyed) return
     res.statusCode = status
@@ -352,9 +350,11 @@ export const exposureServer = (): Plugin => {
   return {
     name: 'ledgerly-exposure-server',
     // By default Vite lets pages on every other local port read what it serves, which in development includes data/.
-    // Fund files are read on Refresh. Watching them would reload the app under open dialogs, or break it on a half-written file.
+    // The app asks for changes to the tables itself. If Vite watched them, it would reload the app under open dialogs.
     config: () => ({ server: { cors: false, watch: { ignored: ['**/data/exposure/**', '**/data/exposure-request*.json'] } }, preview: { cors: false } }),
     configResolved(config) { building = config.command === 'build' },
+    resolveId: (id) => (id === FUND_DATA ? `\0${FUND_DATA}` : undefined),
+    load: (id) => (id === `\0${FUND_DATA}` ? `export default ${JSON.stringify(builtInFunds(root, new Date()))}` : undefined),
     // Vite also calls this for the development server and for tests.
     buildStart() { if (building) assertShareable(root, new Date()) },
     configureServer(server) { server.middlewares.use(handler) },

@@ -4,7 +4,15 @@ import { problemsIn, profileOf, type FundFile } from './exposure-format'
 
 /** The client of the local server that reads data/exposure and opens an AI tool. The app works without that server. */
 
-export interface FileProblem { file: string; problems: string[] }
+export interface FileProblem {
+  /** Where it is, such as "funds.csv: VTI". */
+  file: string
+  /** Missing when a whole table cannot be read, or a row does not say what it is about. */
+  symbol?: string
+  /** The row is marked as local. */
+  local?: boolean
+  problems: string[]
+}
 export type CliId = 'copilot' | 'claude' | 'opencode'
 export interface Launcher { clis: { id: CliId; label: string; installed: boolean }[]; canOpen: boolean; reason?: string }
 export interface LaunchSymbol { symbol: string; name: string }
@@ -32,37 +40,35 @@ const call = async <T>(path: string, isRight: (v: unknown) => boolean, body?: un
 
 /* Files */
 
-/** Splits what the server sent into files that can be used and what is wrong with the rest. The server is not taken at its word. */
+/** Splits what the server sent into funds that can be used and what is wrong with the rest. The server is not taken at its word. */
 export const checkFiles = (value: { files: unknown[]; problems: unknown[] }, today: ISODate): { files: Files; problems: FileProblem[] } => {
   const files: Files = {}
-  const problems = value.problems.filter((p): p is FileProblem => isObj(p) && typeof p.file === 'string' && Array.isArray(p.problems) && p.problems.every((x) => typeof x === 'string'))
+  const problems = value.problems.filter((p): p is FileProblem => isObj(p) && typeof p.file === 'string' && (p.symbol === undefined || typeof p.symbol === 'string') && Array.isArray(p.problems) && p.problems.every((x) => typeof x === 'string'))
   for (const f of value.files) {
-    const file = isObj(f) && typeof f.symbol === 'string' && f.symbol ? `${f.symbol}.yaml` : 'A file without a symbol'
-    const wrong = problemsIn(f, file, today)
+    const symbol = isObj(f) && typeof f.symbol === 'string' && f.symbol ? f.symbol : undefined
+    const wrong = problemsIn(f, today)
     if (!wrong.length) files[(f as FundFile).symbol] = f as FundFile
-    else if (!problems.some((p) => symbolIn(p.file) === symbolIn(file))) problems.push({ file, problems: wrong })
+    else if (!symbol || !problems.some((p) => p.symbol === symbol)) problems.push({ file: symbol ?? 'A row without a symbol', ...(symbol ? { symbol } : {}), problems: wrong })
   }
   return { files, problems }
 }
-const symbolIn = (file: string) => file.replace(/^.*[\\/]/, '').replace(/\.(json|ya?ml)$/i, '').toUpperCase()
 
 interface Kept {
   files: Files
-  /** Symbols whose private file is damaged. See setLiveReferences. */
+  /** Symbols whose local row is damaged. See setLiveReferences. */
   hidden: string[]
 }
-const FOLDERS = ['local/', 'data/exposure']
 const sameFigures = (a: FundFile, b: FundFile) => JSON.stringify(profileOf(a)) === JSON.stringify(profileOf(b))
-/** What a good read leaves in place: its own files, plus the last good copy of any that are damaged or in an unreadable folder now. */
+/** What a good read leaves in place: its own funds, plus the last good copy of any whose row or table is damaged now. */
 export const afterRead = (read: Files, problems: FileProblem[], before: Files, builtIn: Files): Kept => {
-  const damaged = new Set(problems.map((p) => symbolIn(p.file)))
-  const hidden = [...new Set(problems.filter((p) => /^local[\\/]./.test(p.file)).map((p) => symbolIn(p.file)))].sort()
-  const all = problems.some((p) => FOLDERS.includes(p.file))
+  const damaged = new Set(problems.map((p) => p.symbol))
+  const hidden = [...new Set(problems.flatMap((p) => (p.local && p.symbol ? [p.symbol] : [])))].sort()
+  const all = damaged.has(undefined)
   const files = { ...read }
   for (const symbol of hidden) delete files[symbol]
   for (const [symbol, f] of Object.entries(before)) {
     if (Object.hasOwn(files, symbol) || !(all || damaged.has(symbol))) continue
-    // The same figures as the built-in file came from that shared file, not from the private one.
+    // The same figures as the built-in fund came from its shared row, not from the local one.
     if (hidden.includes(symbol) && Object.hasOwn(builtIn, symbol) && sameFigures(f, builtIn[symbol])) continue
     files[symbol] = f
   }
@@ -97,7 +103,7 @@ export const restoreReferences = (today: ISODate) => {
 
 let started = 0
 let applied = 0
-/** Reads the files again. Without the server, everything stays as it was. */
+/** Reads the tables again. Without the server, everything stays as it was. */
 export const refreshReferences = async (today: ISODate): Promise<Answer<FileProblem[]>> => {
   restoreReferences(today)
   const turn = ++started
@@ -112,6 +118,38 @@ export const refreshReferences = async (today: ISODate): Promise<Answer<FileProb
     try { localStorage.setItem(CACHE, JSON.stringify({ files: Object.values(kept.files), hidden: kept.hidden })) } catch { /* only needed while the server is stopped */ }
   }
   return { ok: true, value: problems }
+}
+
+const EVERY_MS = 3000
+const OFFLINE_EVERY_MS = 30_000
+/** Reads the tables now, and again whenever they change, while the page is visible. Returns a function that stops it. */
+export const watchReferences = (today: ISODate): (() => void) => {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let seen: string | undefined
+  let looking = false
+  const look = async () => {
+    if (stopped || looking) return
+    clearTimeout(timer)
+    looking = true
+    let wait = EVERY_MS
+    if (!document.hidden) {
+      const answer = await call<{ version: string }>('/api/exposure/version', (v) => isObj(v) && typeof v.version === 'string')
+      // The version is from before the read, so a change in between is seen the next time.
+      if (answer.ok && answer.value.version !== seen && !stopped && (await refreshReferences(today)).ok) seen = answer.value.version
+      if (!answer.ok) wait = OFFLINE_EVERY_MS
+    }
+    looking = false
+    if (!stopped) timer = setTimeout(() => void look(), wait)
+  }
+  const onVisible = () => { if (!document.hidden) void look() }
+  document.addEventListener('visibilitychange', onVisible)
+  void look()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', onVisible)
+  }
 }
 
 /* AI tool */

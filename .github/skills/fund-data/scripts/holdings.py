@@ -131,7 +131,7 @@ def ranked(rows: dict[str, float]) -> dict[str, float]:
 
 def summarise(positions: list[Position], allowed: dict[str, list[str]], names: CompanyNames,
               tables: dict[str, dict[str, float]] | None = None, top: int = 25) -> dict:
-    """`weights` and `companies` as in a fund file, plus what could not be placed. Nothing is scaled up to 100%.
+    """`weights` and `companies` as in a row of funds.csv, plus what could not be placed. Nothing is scaled up to 100%.
     `tables` has rows that come ready from the issuer, as fractions of the whole fund."""
     sums = {d: defaultdict(float) for d in ('region', 'country', 'sector', 'currency', 'creditQuality', 'maturity')}
     issuers: dict[str, list] = {}

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["edgartools==6.8.0", "pypdf==7.4.2", "pyyaml==6.0.3"]
+# dependencies = ["edgartools==6.8.0", "pypdf==7.4.2"]
 # ///
 """Collect what the SEC, iShares and State Street publish about funds and companies, and list what is still open.
 
@@ -23,6 +23,7 @@ from datetime import date
 from pathlib import Path
 
 import repo
+import table
 from holdings import CompanyNames, office_may_mislead, regions_of, summarise
 from notes import CHOSEN, origin, part
 from sec_tickers import Tickers
@@ -122,7 +123,7 @@ def needs_source(symbol: str, name: str, why: str) -> dict:
 
 
 def carry_over(result: dict, old: dict) -> None:
-    """Keeps answers of the existing file that are still true, so that nobody has to look them up again."""
+    """Keeps answers of the existing row that are still true, so that nobody has to look them up again."""
     draft, questions, weights = result['draft'], result['questions'], old['weights']
     if old.get('basis') == 'similar-fund' and draft.get('basis') != 'similar-fund':
         return
@@ -141,7 +142,7 @@ def carry_over(result: dict, old: dict) -> None:
     kept = [d for d in kept if d == 'expenseRatio' or weights.get(d)]
     if not kept:
         return
-    # The filings of the old file are not where these came from.
+    # The filings of the old row are not where these came from.
     sources = [s for s in old.get('data_source', []) if 'sec.gov/' not in s]
     for field in kept:
         if field == 'expenseRatio':
@@ -149,7 +150,7 @@ def carry_over(result: dict, old: dict) -> None:
         else:
             draft['weights'][field] = weights[field]
         questions.pop(field, None)
-        result['given'][field] = origin(sources) if sources else CHOSEN if result['kind'] == 'company' else 'an earlier version of this file'
+        result['given'][field] = origin(sources) if sources else CHOSEN if result['kind'] == 'company' else 'an earlier version of this row'
     draft['data_source'] = list(dict.fromkeys([*draft['data_source'], *sources]))
     result['kept'] = kept
 
@@ -247,7 +248,7 @@ def main() -> int:
     if any('=' not in pair for pair in args.inside):
         parser.error('--inside needs NAME=TICKER')
     args.inside = dict(pair.rsplit('=', 1) for pair in args.inside)
-    tickers, names = Tickers(), CompanyNames(repo.known_companies())
+    tickers, names = Tickers(), CompanyNames(table.known_companies())
     summary: dict = {'complete': [], 'open': [], 'needs-source': [], 'existing-is-newer': [], 'failed': {}}
     asked = []
 
@@ -256,7 +257,7 @@ def main() -> int:
         if not repo.SYMBOL.fullmatch(symbol):
             summary['failed'][symbol[:40]] = 'not a usable symbol'
             continue
-        old = repo.existing_fund(symbol)
+        old = table.existing_fund(symbol)
         try:
             result = gather(symbol, (old or {}).get('name') or name, tickers, names, args)
         except Exception as error:  # noqa: BLE001  One bad filing must not stop the others.

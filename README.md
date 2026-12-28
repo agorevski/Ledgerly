@@ -112,7 +112,7 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 | `src/core` | Data types, dates, money and the local store |
 | `src/engine` | Financial calculations, with no interface code |
 | `src/data` | Sample data, export and backup |
-| `data/exposure` | Published fund data, one file per symbol |
+| `data/exposure` | Published data for stocks and funds, in two CSV tables with one row per symbol |
 | `src/integrations` | File readers, import pipeline, connections and sync |
 | `server` | Optional local service for Plaid |
 | `src/ui`, `src/charts` | Interface components and SVG charts |
@@ -135,15 +135,17 @@ SEC filings and issuer documents and labelled with date and source. For other fu
    running from this folder. The SEC requires a contact email, so set one: `export EDGAR_IDENTITY="Ledgerly fund research <email>"`.
 2. On the Exposure page, choose **Get published data** for a fund, or **Update all**. Your AI tool opens in a terminal and
    runs scripts that calculate the figures from SEC filings and the files of some issuers. It then looks in the issuer's documents for what is missing.
-3. When it has finished, choose **Refresh**.
+3. When it has finished, choose **Refresh** to see which holdings can use the new figures.
 
 You can also open the tool in this folder yourself and ask, for example, "Get the fund data for VOO and BND".
 
 The AI provider sees the tickers and names of the funds, never your balances or transactions. The SEC sees your contact email and which
-filings are read. Figures for listed funds
-are saved in `data/exposure`. Those for other funds, such as workplace plan funds, go to `data/exposure/local`. Git tracks
-both folders, so anything you commit there and push is public. A workplace plan's fund can hint at where you work.
-Fund files are YAML in both folders, and record when they were last updated (`updated_date`) and every source (`data_source`).
+filings are read. Figures for funds
+are saved in `data/exposure/funds.csv`, and those for single companies in `data/exposure/stocks.csv`. Git tracks
+both, so anything you commit there and push is public. A workplace plan's fund can hint at where you work. Such funds are marked in
+the column `local` and are not built into the app. Each row records when it was last updated (`updated_date`) and every source (`data_source`).
+The Exposure page reads both tables while it is open, so new figures arrive by themselves. You can open the tables in a spreadsheet, but do not
+save them from there, because it changes dates and numbers. `.github/skills/fund-data/scripts/table.py` makes changes safely.
 
 Published figures age and are often incomplete, and an AI tool can make mistakes, so compare important ones with the
 linked source. Anything not classified is shown as unknown.

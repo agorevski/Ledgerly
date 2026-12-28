@@ -1,15 +1,11 @@
+import FUNDS from 'virtual:fund-data'
 import type { ExposureProfile } from '@/core/types'
 import { profileOf, type FundFile } from './exposure-format'
-import { parseFundText } from './fund-file'
 
 export * from './exposure-keys'
 
-/** The files in data/exposure when the app was built. data/exposure/local is never bundled. */
-const FILES = Object.fromEntries(
-  Object.values(import.meta.glob<string>('../../data/exposure/*.yaml', { eager: true, query: '?raw', import: 'default' }))
-    .map((text) => parseFundText(text) as FundFile)
-    .map((f) => [f.symbol, f]),
-)
+/** The rows of data/exposure/*.csv when the app was built, without the local ones. See tools/exposure-server.ts. */
+const FILES = Object.fromEntries(FUNDS.map((f) => [f.symbol, f]))
 const BUILT_IN = Object.fromEntries(Object.entries(FILES).map(([symbol, f]) => [symbol, profileOf(f)]))
 export const builtInFiles = (): Record<string, FundFile> => FILES
 export const builtInReferences = (): Record<string, ExposureProfile> => BUILT_IN
@@ -19,7 +15,7 @@ let hidden: string[] = []
 let version = 0
 const listeners = new Set<() => void>()
 /**
- * Files read from the local server, now or earlier. They win over the built-in ones. A hidden symbol has a private file that
+ * Funds read from the local server, now or earlier. They win over the built-in ones. A hidden symbol has a local row that
  * cannot be read, so its built-in namesake may be another fund and is not used.
  */
 export const setLiveReferences = (profiles: Record<string, ExposureProfile>, without: string[] = []) => {

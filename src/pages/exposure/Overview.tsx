@@ -163,7 +163,7 @@ const missingText = (missing: ExposureDimension[]) => {
   return `Missing ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ` : ''}${names.at(-1)}`
 }
 
-/** Brings in newer fund files. */
+/** Brings in newer fund data. */
 function PublishedCard({ ctx: { data, today } }: { ctx: PageContext }) {
   const { busy, refresh } = useRefresh(today)
   const [open, setOpen] = useState<'publish' | { outcome: Answer<FileProblem[]> } | null>(null)
@@ -175,7 +175,7 @@ function PublishedCard({ ctx: { data, today } }: { ctx: PageContext }) {
     <Card className="exp-published">
       <div className="grow">
         <h2 className="card-title">Published fund data</h2>
-        <p className="hint">Update all asks an AI tool on this computer for the latest figures. Refresh reads what it saved.</p>
+        <p className="hint">Update all asks an AI tool on this computer for the latest figures. New figures are read as they are saved. Refresh shows which of your holdings can use them.</p>
         {similar.length > 0 && <p className="hint exp-similar"><TriangleAlert size={15} aria-hidden /><span>{andList(similar)} {similar.length === 1 ? 'uses' : 'use'} figures of a similar fund, not {similar.length === 1 ? 'its' : 'their'} own.</span></p>}
       </div>
       <div className="row-wrap">

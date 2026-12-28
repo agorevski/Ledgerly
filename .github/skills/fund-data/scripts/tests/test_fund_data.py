@@ -1,11 +1,12 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml==6.0.3"]
+# dependencies = []
 # ///
 """Offline tests: uv run .github/skills/fund-data/scripts/tests/test_fund_data.py"""
 import io
 import json
+import multiprocessing
 import os
 import sys
 import tempfile
@@ -21,6 +22,7 @@ import issuer_files
 import notes
 import publish
 import repo
+import table
 from holdings import REGION_OF, REGIONS, CompanyNames, Position, clean_name, issuer_country, maturity_key, office_may_mislead, summarise
 from sec_tickers import COMPANIES, FUNDS, Tickers
 
@@ -247,15 +249,113 @@ class Publishing(unittest.TestCase):
         answer = {'asOf': '2026-09-30', 'data_source': ['https://example.com'], 'weights': {'country': {'US': 0.9}, 'region': {'us': 0.9}}}
         publish.guard(publish.merge(gathered, answer), old, False, publish.still_open(gathered, answer))
 
-    def test_the_written_file_passes_the_app_check_and_reads_back(self):
-        fund = {**self.gathered()['draft'], 'updated_date': '2026-12-01T10:00:00Z'}
-        text = repo.to_yaml(fund)
-        self.assertEqual(repo.problems('VOO', text, False), [])
-        self.assertEqual(repo.parse_fund(text), fund)
 
-    def test_the_app_check_refuses_an_unknown_key(self):
-        fund = {**self.gathered()['draft'], 'updated_date': '2026-12-01T10:00:00Z', 'weights': {'sector': {'technology': 1.0}}}
-        self.assertTrue(repo.problems('VOO', repo.to_yaml(fund), False))
+def add_rows(folder: str, names: list[str]) -> None:
+    """Runs in a process of its own."""
+    repo.EXPOSURE, repo.WORK = Path(folder, 'exposure'), Path(folder, 'work')
+    for name in names:
+        table.save(name, lambda old, _: (Tables.fund(name), table.FUNDS))
+
+
+class Tables(unittest.TestCase):
+    FUND = {'name': 'Fund: "A", B', 'asOf': '2026-09-30', 'fetchedOn': '2026-12-01', 'data_source': ['https://www.sec.gov/a', 'Fact sheet, June'], 'expenseRatio': 0.000945,
+            'weights': {'country': {'US': 0.4, 'NO': 0.3}, 'region': {'us': 0.4, 'europe-developed': 0.3}, 'maturity': {'0-1': 0.0001}}, 'companies': {'No': 0.1, 'Procter & Gamble': 0.05}}
+
+    @classmethod
+    def fund(cls, symbol):
+        return {'symbol': symbol, 'sourceUrl': 'https://www.sec.gov/a', **json.loads(json.dumps(cls.FUND))}
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(repo, 'WORK', self.folder / 'work'))
+        self.enterContext(mock.patch.object(repo, 'EXPOSURE', self.folder / 'exposure'))
+        for name in (table.STOCKS, table.FUNDS):
+            repo.save_text(repo.EXPOSURE / name, table.to_text(name, []))
+
+    def run_upsert(self, changes, *flags):
+        with mock.patch.object(sys, 'argv', ['table.py', 'upsert', '-', *flags]), mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(changes))), \
+                mock.patch.object(sys, 'stdout', io.StringIO()) as out:
+            code = table.main()
+        return code, out.getvalue()
+
+    def lines(self, name=table.FUNDS):
+        return (repo.EXPOSURE / name).read_text(encoding='utf-8').splitlines()
+
+    def test_a_row_reads_back_as_it_was_written(self):
+        for symbol in ('VOO', 'AAA'):
+            table.save(symbol, lambda old, _, s=symbol: (self.fund(s), table.FUNDS))
+        saved = table.existing_fund('VOO')
+        self.assertTrue(saved.pop('updated_date'))
+        self.assertEqual(saved, self.fund('VOO'))
+        self.assertEqual([line.split(',')[0] for line in self.lines()], ['symbol', 'AAA', 'VOO'])
+
+    def test_an_update_changes_only_the_fields_given_and_only_that_row(self):
+        self.assertEqual(self.run_upsert({'VOO': self.FUND, 'BND': self.FUND}, '--table', 'funds')[0], 0)
+        other = self.lines()[1]
+        change = {'asOf': '2026-10-31', 'data_source': [*self.FUND['data_source'], 'https://example.com/s'], 'weights': {'sector': {'energy': 0.2}}}
+        self.assertEqual(self.run_upsert({'voo': change})[0], 0)
+        self.assertEqual((len(self.lines()), self.lines()[1]), (3, other))
+        fund = table.existing_fund('VOO')
+        self.assertEqual(fund['weights'], {**self.FUND['weights'], 'sector': {'energy': 0.2}})
+        self.assertEqual((fund['asOf'], fund['companies']), ('2026-10-31', self.FUND['companies']))
+
+    def test_a_stock_holds_single_values_and_its_sector_follows(self):
+        stock = {'name': 'Microsoft Corp', 'asOf': '2026-06-30', 'data_source': ['https://www.sec.gov/m'], 'companies': {'Microsoft': 1}}
+        self.assertEqual(self.run_upsert({'MSFT': stock}, '--table', 'stocks')[0], 0)
+        self.assertEqual(self.run_upsert({'MSFT': {'weights': {'industry': 'software', 'country': 'US'}}})[0], 0)
+        self.assertEqual(table.existing_fund('MSFT')['weights'], {'region': {'us': 1.0}, 'country': {'US': 1.0}, 'sector': {'information-technology': 1.0}, 'industry': {'software': 1.0}})
+        for wrong, why in (({'expenseRatio': 0.1}, 'no column'), ({'weights': {'country': {'US': 0.5, 'CN': 0.5}}}, 'one value'), ({'weights': {'country': 'Atlantis'}}, '')):
+            code, out = self.run_upsert({'MSFT': wrong})
+            self.assertEqual(code, 1)
+            self.assertIn(why, out)
+
+    def test_both_tables_stay_in_alphabetical_order(self):
+        stock = {'name': 'Company', 'asOf': '2026-06-30', 'data_source': ['https://www.sec.gov/m'], 'companies': {'Company': 1}}
+        for name, row in (('stocks', stock), ('funds', self.FUND)):
+            symbols = [f'{s}{name[0].upper()}' for s in ('M', 'Z', 'A', 'B')]
+            for symbol in symbols:
+                self.assertEqual(self.run_upsert({symbol: row}, '--table', name)[0], 0)
+            self.run_upsert({symbols[1]: {'name': 'Renamed'}})
+            self.assertEqual([r['symbol'] for r in table.read_rows(f'{name}.csv')], sorted(symbols))
+
+    def test_what_is_refused_leaves_the_file_alone(self):
+        self.run_upsert({'VOO': self.FUND}, '--table', 'funds')
+        before = self.lines()
+        source = {'asOf': '2026-10-31', 'data_source': self.FUND['data_source']}
+        for changes, flags in (({'VOO': {'weights': {'sector': {'energy': 0.1}}}}, ()), ({'VOO': {**source, 'weights': {'sector': {'technology': 0.1}}}}, ()),
+                               ({'VOO': {'asOf': '2026-01-31'}}, ()), ({'VOO': {'companies': None}}, ()), ({'VOO': {'data_source': ['https://example.com/s']}}, ()),
+                               ({'VOO': {'price': 5}}, ()), ({'NEW': self.FUND}, ()), ({'VOO': self.FUND}, ('--table', 'stocks'))):
+            self.assertEqual(self.run_upsert(changes, *flags)[0], 1, changes)
+            self.assertEqual((self.lines(), len(self.lines(table.STOCKS))), (before, 1))
+        self.assertEqual(self.run_upsert({'VOO': {'companies': None}}, '--allow-loss')[0], 0)
+        self.assertNotIn('companies', table.existing_fund('VOO'))
+
+    def test_an_unlisted_code_is_local_and_a_local_one_stays_local(self):
+        self.run_upsert({'PLAN-1': self.FUND}, '--table', 'funds')
+        self.run_upsert({'ABCD': self.FUND}, '--table', 'funds', '--local')
+        self.run_upsert({'ABCD': {'name': 'New'}, 'VOO': self.FUND}, '--table', 'funds')
+        self.assertEqual({r['symbol']: r['local'] for r in table.read_rows(table.FUNDS)}, {'ABCD': 'yes', 'PLAN-1': 'yes', 'VOO': ''})
+
+    def test_a_damaged_table_is_never_written_over(self):
+        path = repo.EXPOSURE / table.FUNDS
+        path.write_text(path.read_text() + 'VTI,too short\n')
+        before = path.read_bytes()
+        self.assertEqual(self.run_upsert({'VOO': self.FUND}, '--table', 'funds')[0], 1)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_several_writers_at_once_lose_nothing(self):
+        names = [[f'{a}{b}' for b in 'ABC'] for a in 'WXYZ']
+        workers = [multiprocessing.get_context('spawn').Process(target=add_rows, args=(str(self.folder), part)) for part in names]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        self.assertEqual([r['symbol'] for r in table.read_rows(table.FUNDS)], sorted(sum(names, [])))
+
+    def test_a_draft_goes_to_the_table_it_belongs_in(self):
+        stock = {'weights': {'country': {'US': 1.0}}, 'companies': {'A': 1.0}}
+        self.assertEqual([publish.table_for('unknown', stock), publish.table_for('unknown', {**stock, 'expenseRatio': 0.01}), publish.table_for('company', stock), publish.table_for('fund', self.FUND)],
+                         [table.STOCKS, table.FUNDS, table.STOCKS, table.FUNDS])
 
 
 if __name__ == '__main__':

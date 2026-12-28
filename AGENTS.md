@@ -147,15 +147,15 @@ Warn them that the free Plaid trial allows 10 connections in total and that remo
 
 Follow [.github/skills/fund-data/SKILL.md](.github/skills/fund-data/SKILL.md). In short:
 
-- Listed tickers go in `data/exposure/<SYMBOL>.yaml`, which is public. Anything else, such as a workplace plan's own code, goes in
-  `data/exposure/local/`, which is also public once committed. Such a fund can
-  hint at where the user works, so ask before you commit a new one. Never move those files to the shared folder.
-- Fund files are YAML in both `data/exposure` and `data/exposure/local`. Every file you add or change needs `updated_date` and `data_source`.
+- The data is in two tables with one row for each symbol: `data/exposure/stocks.csv` for single companies and `data/exposure/funds.csv` for everything else.
+- Never edit them by hand. `publish.py` and `table.py` in `.github/skills/fund-data/scripts` insert and update rows, check them and stamp `updated_date`.
+- A code that is not a listed ticker, such as a workplace plan's own, has `yes` in the column `local`, which keeps it out of the built app. It is still
+  public once committed, and can hint at where the user works, so ask before you commit a new one. Never clear that mark.
 - Known good sources are in `.github/skills/fund-data/references/`. Add new ones there.
-- Python scripts in `.github/skills/fund-data/scripts` read the SEC filings and some issuers' files, and write the fund files. They need `uv` and `EDGAR_IDENTITY`, a contact
+- Python scripts in `.github/skills/fund-data/scripts` read the SEC filings and some issuers' files, and write the tables. They need `uv` and `EDGAR_IDENTITY`, a contact
   email for the SEC. Ask the user which one to use. You answer only the questions they leave open.
 - Copy those answers from the issuer's documents. Never estimate.
-- Run `npm run check:funds` afterwards. The user then presses **Refresh** on the Exposure page.
+- Run `npm run check:funds` afterwards. An open Exposure page picks up the change by itself, and **Refresh** there shows which holdings can use it.
 
 ## Change the code
 

@@ -88,8 +88,8 @@ what they hold.
 - **Scope:** investments only, or all net worth including cash, property and other assets.
 - **Concentration:** largest companies across funds and direct shares, overlap between funds, and user-set limits.
 - **Honesty:** each breakdown states how much of the portfolio is classified. Unclassified value is shown as unknown and is never spread over known categories.
-- **Data:** breakdowns come from the user or from dated and sourced files, one per symbol, in `data/exposure`. Fund files are YAML in `data/exposure` and `data/exposure/local`, each with `updated_date` and `data_source`. Files for unlisted funds go in `data/exposure/local` and are not built into the app. The files in `data/exposure` are built into the app, and the local server also reads them live.
-- **Updating the data:** the app never looks up funds itself. On request it opens the user's own AI tool, which gets only tickers and names and follows `.github/skills/fund-data/SKILL.md`. `npm run check:funds` checks the files.
+- **Data:** breakdowns come from the user or from two dated and sourced tables with one row per symbol: `data/exposure/stocks.csv` for single companies and `data/exposure/funds.csv` for everything else. Each row has `updated_date` and `data_source`. Only the scripts of the fund-data skill write them. Rows are built into the app, except those of unlisted funds, which are marked in the column `local`. The local server reads every row live, and an open Exposure page picks up changes by itself.
+- **Updating the data:** the app never looks up funds itself. On request it opens the user's own AI tool, which gets only tickers and names and follows `.github/skills/fund-data/SKILL.md`. `npm run check:funds` checks the tables.
 - **Required views, each checked against sample data before release:**
   1. Single company, looking inside funds
   2. Fund overlap
