@@ -139,7 +139,8 @@ issuer documents and labelled with date and source. For other funds, or newer fi
 You can also open the tool in this folder yourself and ask, for example, "Get the fund data for VOO and BND".
 
 The AI provider sees the tickers and names of the funds, never your balances or transactions. Figures for listed funds
-are saved in `data/exposure`. Those for other funds, such as workplace plan funds, go to `data/exposure/local`, which Git ignores.
+are saved in `data/exposure`. Those for other funds, such as workplace plan funds, go to `data/exposure/local`. Git tracks
+both folders, so anything you commit there and push is public. A workplace plan's fund can hint at where you work.
 
 Published figures age and are often incomplete, and an AI tool can make mistakes, so compare important ones with the
 linked source. Anything not classified is shown as unknown.

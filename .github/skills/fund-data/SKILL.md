@@ -54,7 +54,7 @@ different funds, and share classes differ in cost. Prefer the newest document. D
 | Symbol | Folder |
 | --- | --- |
 | `isListed()` is true, such as `VOO` or `BRK.B` | `data/exposure/` (shared, public) |
-| `isListed()` is false, such as a workplace plan's code | `data/exposure/local/` (private, ignored by Git) |
+| `isListed()` is false, such as a workplace plan's code | `data/exposure/local/` (public once committed, so tell the user) |
 
 If a code looks like a ticker but is really a plan's own code, use the local folder.
 

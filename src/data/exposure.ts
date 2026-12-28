@@ -3,7 +3,7 @@ import { profileOf, type FundFile } from './exposure-format'
 
 export * from './exposure-keys'
 
-/** The files in data/exposure when the app was built. data/exposure/local is private and never bundled. */
+/** The files in data/exposure when the app was built. data/exposure/local is never bundled. */
 const FILES = Object.fromEntries(
   Object.values(import.meta.glob<FundFile>('../../data/exposure/*.json', { eager: true, import: 'default' })).map((f) => [f.symbol, f]),
 )

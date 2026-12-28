@@ -22,7 +22,7 @@ export interface FundFile {
 }
 
 export const SYMBOL = /^[A-Z0-9][A-Z0-9.-]{0,39}$/
-/** Listed tickers may be shared in the public repository. Anything else, such as a workplace plan's own code, stays in data/exposure/local. */
+/** Listed tickers go in data/exposure and into the app. Anything else, such as a workplace plan's own code, goes in data/exposure/local. */
 export const isListed = (symbol: string) => /^[A-Z]{1,5}([.-][A-Z])?$/.test(symbol)
 /** Published figures are rounded, so a list may add up to a hair over 1. */
 export const SLACK = 0.001

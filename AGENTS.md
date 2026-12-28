@@ -148,7 +148,8 @@ Warn them that the free Plaid trial allows 10 connections in total and that remo
 Follow [.github/skills/fund-data/SKILL.md](.github/skills/fund-data/SKILL.md). In short:
 
 - Listed tickers go in `data/exposure/<SYMBOL>.json`, which is public. Anything else, such as a workplace plan's own code, goes in
-  `data/exposure/local/`, which Git ignores. Never move those files to the shared folder or commit them.
+  `data/exposure/local/`, which is also public once committed. Such a fund can
+  hint at where the user works, so ask before you commit a new one. Never move those files to the shared folder.
 - Copy figures from the issuer's documents or SEC filings. Never estimate.
 - Run `npm run check:funds` afterwards. The user then presses **Refresh** on the Exposure page.
 
