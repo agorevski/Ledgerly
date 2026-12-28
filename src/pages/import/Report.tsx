@@ -3,7 +3,7 @@ import { href, navigate } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { ImportReport } from '@/integrations/pipeline'
-import { Button, useMoneyText } from '@/ui'
+import { Button, Masked, useMoneyText } from '@/ui'
 import { Balances } from './Check'
 import { finishJob, nextJob, patchJob, useFlow, type Job } from './flow'
 import { Facts, Notes, Notice, plural } from './parts'
@@ -78,7 +78,7 @@ export function Differences({ report: r }: { report: Pick<ImportReport, 'conflic
       <summary>{plural(r.conflicts.length + r.quantities.length, 'difference')} between the file and your ledger</summary>
       <ul className="im-errors">
         {r.quantities.map((q) => { const h = data.holdings.find((x) => x.id === q.holdingId); return <li key={q.holdingId + q.date}><b>{h?.symbol || h?.name || 'A holding'}</b>: the file states {q.stated} shares for {fmtDate(q.date)}, and the recorded activity gives {q.calculated}. The activity was kept.</li> })}
-        {r.conflicts.slice(0, 100).map((c, i) => <li key={i}><b>{name(c.targetId)}</b>: the {FIELD[c.field] ?? c.field} you have ({show(c.field, c.yours)}) was kept. The file says {show(c.field, c.theirs)}.</li>)}
+        {r.conflicts.slice(0, 100).map((c, i) => <li key={i}><b>{name(c.targetId)}</b>: the {FIELD[c.field] ?? c.field} you have (<Masked>{show(c.field, c.yours)}</Masked>) was kept. The file says <Masked>{show(c.field, c.theirs)}</Masked>.</li>)}
       </ul>
     </details>
   )

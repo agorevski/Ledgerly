@@ -1,12 +1,12 @@
 import { ArrowRight, Check, Wand2 } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
+import { hideNumbers } from '@/core/money'
 import type { ActivityKind } from '@/core/types'
 import { actionKey, ENCODINGS, FIELD_LABELS, fieldsFor, REQUIRED, type ColumnMapping, type DataCategory, type Field } from '@/integrations/formats'
 import { matchTitles } from '@/integrations/formats/fields'
-import { usePrivacy, Button, DatePicker, Select, Switch, TextField } from '@/ui'
+import { Masked, usePrivacy, Button, DatePicker, Select, Switch, TextField } from '@/ui'
 import { KINDS } from '../investments/parts'
 import { confirmMapping, patchJob, remap, removeJob, type Job } from './flow'
-import { hideDigits } from './logic'
 import { Notice, plural } from './parts'
 import { SignChoice } from './SignsStep'
 import { examplesOf, hasSigns } from './signs'
@@ -117,7 +117,7 @@ export function Mapping({ job }: { job: Job }) {
               </tr>
             </thead>
             <tbody>
-              {table.sample.slice(0, 8).map((row, r) => <tr key={r}>{table.headers.map((_, c) => <td key={c} className={Object.values(m.columns).includes(c) ? '' : 'is-off'}>{hidden ? hideDigits(row[c] ?? '') : row[c]}</td>)}</tr>)}
+              {table.sample.slice(0, 8).map((row, r) => <tr key={r}>{table.headers.map((_, c) => <td key={c} className={Object.values(m.columns).includes(c) ? '' : 'is-off'}><Masked>{hidden ? hideNumbers(row[c] ?? '') : row[c]}</Masked></td>)}</tr>)}
             </tbody>
           </table>
         </div>

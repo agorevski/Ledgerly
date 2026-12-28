@@ -1,13 +1,14 @@
 import { ArrowRight, Ban, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Pencil, Plus, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { hideNumbers } from '@/core/money'
 import { fmtDate, todayISO } from '@/core/dates'
 import type { Cents, ISODate } from '@/core/types'
 import type { SourceTransaction } from '@/integrations/core'
 import type { ReviewItem, UnreadLine } from '@/integrations/pdf/types'
-import { Badge, Button, DatePicker, Dialog, IconButton, Money, MoneyInput, Segmented, TextField, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, DatePicker, Dialog, IconButton, Masked, Money, MoneyInput, Segmented, TextField, useMoneyText, usePrivacy } from '@/ui'
 import { toDecimal } from '../investments/activity'
 import { patchJob, planJob, type Job } from './flow'
-import { addsUp, hideDigits, isClear, patchRow, rowsOf, statementKey, type Fixes, type Mark, type RowKind, type SourceRow } from './logic'
+import { addsUp, isClear, patchRow, rowsOf, statementKey, type Fixes, type Mark, type RowKind, type SourceRow } from './logic'
 import { openPdf, type OpenPdf } from './page-image'
 import { Amount, described, Facts, Notes, Notice, plural } from './parts'
 import { Unread } from './Preview'
@@ -85,7 +86,7 @@ export function Statement({ job }: { job: Job }) {
                 ]} />
                 {s.checks.length ? (
                   <ul className="im-checks">
-                    {s.checks.map((c, n) => <li key={n} className={c.agrees ? 'text-positive' : 'text-negative'}>{c.agrees ? <CircleCheck size={15} aria-hidden /> : <CircleAlert size={15} aria-hidden />}<span>{hidden ? hideDigits(c.message) : c.message} {c.agrees ? 'It agrees.' : `Expected ${money(c.expected)}, found ${money(c.actual)}.`}</span></li>)}
+                    {s.checks.map((c, n) => <li key={n} className={c.agrees ? 'text-positive' : 'text-negative'}>{c.agrees ? <CircleCheck size={15} aria-hidden /> : <CircleAlert size={15} aria-hidden />}<span><Masked>{hidden ? hideNumbers(c.message) : c.message} {c.agrees ? 'It agrees.' : `Expected ${money(c.expected)}, found ${money(c.actual)}.`}</Masked></span></li>)}
                   </ul>
                 ) : <p className="hint">The statement prints no totals to check the rows against.</p>}
               </div>
@@ -134,7 +135,7 @@ export function Statement({ job }: { job: Job }) {
                 <summary>{plural(here.unread.length, 'line')} not read on this page</summary>
                 <ul>
                   {here.unread.map((u, n) => (
-                    <li key={n}><div className="grow"><p className="im-source">{hidden ? hideDigits(u.text) : u.text}</p><p className="hint">{u.reason}</p></div><Button size="sm" variant="ghost" icon={<Plus size={15} aria-hidden />} onClick={() => setEditing({ line: u, page })}>Add</Button></li>
+                    <li key={n}><div className="grow"><p className="im-source"><Masked>{hidden ? hideNumbers(u.text) : u.text}</Masked></p><p className="hint">{u.reason}</p></div><Button size="sm" variant="ghost" icon={<Plus size={15} aria-hidden />} onClick={() => setEditing({ line: u, page })}>Add</Button></li>
                   ))}
                 </ul>
               </details>
@@ -200,7 +201,7 @@ function Item({ id, item, row, mark, active, hidden, fixed, onPick, onOk, onSkip
         <span className="im-line-amount"><Amount d={d} /></span>
       </button>
       {!mark && (row.warnings ?? []).map((w) => <p key={w} className="hint text-warning">{w}</p>)}
-      {active && item && <p className="im-source">{hidden ? hideDigits(item.text) : item.text}</p>}
+      {active && item && <p className="im-source"><Masked>{hidden ? hideNumbers(item.text) : item.text}</Masked></p>}
       <div className="im-item-acts">
         {mark === 'ok' ? <Badge tone="positive" icon={<Check size={14} />}>{fixed ? 'Corrected' : 'Confirmed'}</Badge> : mark === 'skip' ? <Badge icon={<Ban size={14} />}>Left out</Badge> : !clear && <Badge tone="warning">Uncertain</Badge>}
         <span className="grow" />

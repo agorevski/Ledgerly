@@ -3,6 +3,7 @@ import {
   type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject, type SyntheticEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Masked } from './masked'
 
 interface Layer {
   el: HTMLElement
@@ -138,7 +139,7 @@ function DialogPanel({
       <header className="dialog-head">
         <div className="grow">
           {header ?? <h2 className="dialog-title">{title}</h2>}
-          {description && <p id={`${id}d`} className="dialog-desc">{description}</p>}
+          {description && <p id={`${id}d`} className="dialog-desc"><Masked>{description}</Masked></p>}
         </div>
         <button type="button" className="icon-btn" aria-label="Close" data-close onClick={onClose}><CloseGlyph /></button>
       </header>
@@ -312,7 +313,7 @@ export function Menu({ trigger, items, label, align = 'end' }: {
                 onClick={() => { setOpen(false); it.onSelect() }}
               >
                 {it.icon && <span className="menu-icon">{it.icon}</span>}
-                <span className="grow">{it.label}</span>
+                <span className="grow"><Masked>{it.label}</Masked></span>
                 {it.hint && <kbd>{it.hint}</kbd>}
                 {it.checked !== undefined && <span className="menu-check" aria-hidden>{it.checked ? '✓' : ''}</span>}
               </button>
@@ -371,7 +372,7 @@ export function Tooltip({ label, side = 'bottom', describe = true, disabled, chi
         onBlur: (e) => { p.onBlur?.(e); hide() },
         ...(describe && at ? { 'aria-describedby': id } : {}),
       })}
-      {at && !disabled && createPortal(<Tip id={id} at={at} side={side}>{label}</Tip>, document.body)}
+      {at && !disabled && createPortal(<Tip id={id} at={at} side={side}><Masked>{label}</Masked></Tip>, document.body)}
     </>
   )
 }

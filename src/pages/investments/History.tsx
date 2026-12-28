@@ -5,7 +5,7 @@ import { fmtDate } from '@/core/dates'
 import { del } from '@/core/store'
 import type { ActivityKind, LedgerData } from '@/core/types'
 import { bookRows, cashDuplicates, investmentBook, type Entry, type EntryRow, type Issue } from '@/engine'
-import { Badge, Button, Card, EmptyState, IconButton, Money, Select, toastUndo } from '@/ui'
+import { Badge, Button, Card, EmptyState, IconButton, Masked, Money, Select, toastUndo } from '@/ui'
 import { save } from '../accounts/actions'
 import { inOrder, plural } from '../accounts/shared'
 import { ActivityDialog } from './ActivityDialog'
@@ -36,7 +36,7 @@ export function ActivityRows({ rows, data, onOpen, single = false }: { rows: Ent
                   <td><Badge tone={KINDS[e.kind].tone}>{kindLabel(e)}</Badge>{detail && <span className="hint truncate inv-block inv-detail" title={detail}>{detail}</span>}</td>
                   {!single && <td>{h ? <a className="wl-link strong" href={href('investments', h.id)}>{nameOf(h)}</a> : <span className="text-3">Cash</span>}<span className="hint truncate inv-block inv-detail">{accounts.get(e.accountId)}</span></td>}
                   <td className="t-right">{row.shares && !row.shares.isZero() ? `${row.shares.gt(0) ? '' : '−'}${shareText(row.shares.abs().toString())}` : ''}</td>
-                  <td className="t-right">{e.price && !['dividend', 'interest', 'split'].includes(e.kind) ? priceText(e.price.toNumber()) : ''}</td><td className="t-right text-3">{e.fee ? <Money value={e.fee} /> : ''}</td>
+                  <td className="t-right">{e.price && !['dividend', 'interest', 'split'].includes(e.kind) ? <Masked>{priceText(e.price.toNumber())}</Masked> : ''}</td><td className="t-right text-3">{e.fee ? <Money value={e.fee} /> : ''}</td>
                   <td className="t-right">{e.cash ? <Money value={e.cash} tone="income" sign="always" /> : <span className="text-3">None</span>}</td>
                   {single && <td className="t-right text-2">{row.held ? shareText(row.held.toString()) : ''}</td>}
                   <td className="t-right"><IconButton size="sm" label={`Edit ${kindLabel(e).toLowerCase()} on ${fmtDate(e.date)}`} icon={<Pencil size={15} />} onClick={() => onOpen(e)} /></td>

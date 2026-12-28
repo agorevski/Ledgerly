@@ -24,7 +24,7 @@
 .wl-more { display: flex; justify-content: center; padding: 12px; border-top: 1px solid var(--border) }
 .wl-link { border-radius: 6px; text-align: left }
 .wl-link:hover { text-decoration: underline; text-underline-offset: 3px }
-.wl-private .input:not(.select) > input:not(:focus) { filter: blur(6px) }
+.wl-private .input:not(.select) > input:not(:focus) { filter: blur(max(6px, .35em)) }
 @media (max-width: 480px) {
   .wl-strip { grid-template-columns: 1fr 1fr }
   .wl-strip > * { padding: 0 16px }

@@ -2,6 +2,7 @@ import { Check, ChevronDown, Search } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Field, type FieldProps } from './controls'
 import { Popover } from './layers'
+import { Masked } from './masked'
 
 export interface SelectOption<T extends string = string> {
   value: T
@@ -46,7 +47,7 @@ export function Select<T extends string>({
             onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true) } }}
           >
             {selected?.icon && <span className="input-affix">{selected.icon}</span>}
-            <span className={`grow truncate ${selected ? '' : 'text-muted'}`}>{selected?.label ?? placeholder}</span>
+            <span className={`grow truncate ${selected ? '' : 'text-muted'}`}><Masked>{selected?.label ?? placeholder}</Masked></span>
             <ChevronDown size={16} className="select-chevron" aria-hidden />
           </button>
           <Popover open={open} onClose={() => setOpen(false)} anchor={anchor} label={name} role="presentation" width="anchor" className="select-pop">
@@ -124,7 +125,7 @@ function Options<T extends string>({ id, name, options, value, searchable, onPic
               onClick={() => { if (!o.disabled) onPick(o.value) }}
             >
               {o.icon}
-              <span className="grow truncate">{o.label}{o.description && <span className="option-desc">{o.description}</span>}</span>
+              <span className="grow truncate"><Masked>{o.label}</Masked>{o.description && <span className="option-desc"><Masked>{o.description}</Masked></span>}</span>
               {o.value === value && <Check size={16} aria-hidden />}
             </div>
           </div>

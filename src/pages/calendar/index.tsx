@@ -5,7 +5,7 @@ import { snapshot, useLedger } from '@/core/store'
 import type { ISODate, LedgerData, Recurring, Reminder } from '@/core/types'
 import { openTransaction, setQuery, useMedia, useRoute, useToday } from '@/app'
 import { summary } from '@/engine'
-import { Button, CategoryIcon, EmptyState, IconButton, Menu, MerchantAvatar, Money, Segmented, useMoneyText } from '@/ui'
+import { Button, CategoryIcon, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, Segmented, useMoneyText } from '@/ui'
 import { completeOccurrence, setReminderDone } from '../recurring/actions'
 import { PayDialog } from '../recurring/PayDialog'
 import { RecurringDialog, type RecurringDialogProps } from '../recurring/RecurringDialog'
@@ -97,7 +97,7 @@ export default function CalendarPage() {
         <footer className="cal-foot">
           <ul>{LEGEND.map(([tone, label]) => <li key={tone} className={`cal-${tone}`}>{label}</li>)}</ul>
           <span title="Scheduled income and bills, including card and loan payments. Saving is not counted.">
-            {view === 'week' ? 'This view' : fmtMonth(month).split(' ')[0]}: {money0(totals.in)} in, {money0(totals.out)} out
+            <Masked>{view === 'week' ? 'This view' : fmtMonth(month).split(' ')[0]}: {money0(totals.in)} in, {money0(totals.out)} out</Masked>
           </span>
         </footer>
       </section>

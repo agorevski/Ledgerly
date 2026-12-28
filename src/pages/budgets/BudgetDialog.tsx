@@ -4,7 +4,7 @@ import { addMonthsToMonth, fmtMonth, monthOf, monthRange, todayISO } from '@/cor
 import { del, newId, put, useLedger } from '@/core/store'
 import type { Budget, Cents, ISOMonth, LedgerData } from '@/core/types'
 import { href } from '@/app'
-import { Button, CategoryIcon, Dialog, EmptyState, MoneyInput, Segmented, Select, Switch, toastUndo, useMoneyText } from '@/ui'
+import { Button, CategoryIcon, Dialog, EmptyState, Masked, MoneyInput, Segmented, Select, Switch, toastUndo, useMoneyText } from '@/ui'
 import { monthlyAverages, toPeriod } from './logic'
 
 const UNIT = { weekly: 'week', monthly: 'month', yearly: 'year' }
@@ -63,7 +63,7 @@ export function BudgetDialog({ item, categoryId: initial, month, data, onClose }
         <div className="stack-sm">
           <MoneyInput label={`Amount each ${UNIT[period]}`} value={amount} onChange={setAmount} error={tried ? errors.amount : null} />
           {suggested > 0 && (
-            <div className="between text-sm"><span className="text-3">You usually spend about {money0(suggested)} a {UNIT[period]}.</span>{amount !== suggested && <Button size="sm" onClick={() => setAmount(suggested)}>Use this</Button>}</div>
+            <div className="between text-sm"><span className="text-3"><Masked>You usually spend about {money0(suggested)} a {UNIT[period]}.</Masked></span>{amount !== suggested && <Button size="sm" onClick={() => setAmount(suggested)}>Use this</Button>}</div>
           )}
         </div>
         <Switch

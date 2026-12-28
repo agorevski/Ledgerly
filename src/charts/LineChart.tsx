@@ -1,7 +1,7 @@
 import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { diffDays, fmtDate } from '../core/dates'
 import type { ISODate } from '../core/types'
-import { Empty, PALETTE, Tooltip, axisLabels, clamp, cx, formatters, useDismiss, useSize, useSvgId, type Formatter, type FrameProps, type ValueProps } from './common'
+import { Empty, PALETTE, SvgText, Tooltip, axisLabels, clamp, cx, formatters, labelWidth, useDismiss, useSize, useSvgId, type Formatter, type FrameProps, type ValueProps } from './common'
 import { linePath, lineRuns, niceScale, placeLabels, textWidth, timeTicks, type Pt } from './scale'
 
 export interface LinePoint { date: ISODate; value: number; /** Not known, only worked out. The line is dotted there and the tooltip says so. */ estimated?: boolean }
@@ -59,7 +59,7 @@ export function LineChart<K extends string = string>({
   const plotH = Math.max(20, H - top - BOTTOM)
   const scale = niceScale(Math.min(lo, reference?.value ?? lo), Math.max(hi, reference?.value ?? hi), clamp(Math.floor(plotH / 52), 2, 5), zero)
   const yLabels = axisLabels(scale.ticks, formatValue, formatAxis, hideValues)
-  const left = Math.ceil(Math.max(...yLabels.map((t) => textWidth(t)))) + 14
+  const left = Math.ceil(Math.max(...yLabels.map((t) => labelWidth(t)))) + 14
   const right = W - 10
   const plotW = Math.max(10, right - left)
   const span = diffDays(dates[0], dates[dates.length - 1])
@@ -78,7 +78,7 @@ export function LineChart<K extends string = string>({
 
   let refLabel: { x: number; y: number; anchor: 'start' | 'end' } | null = null
   if (reference && W) {
-    const w = textWidth(reference.label, 12, 500)
+    const w = labelWidth(reference.label, 12, 500)
     const y = Y(reference.value)
     const spots = ([[right, -7, 'end'], [right, 16, 'end'], [left + 4, -7, 'start'], [left + 4, 16, 'start']] as const).map(([x, dy, anchor]) => {
       const x0 = (anchor === 'end' ? x - w : x) - 4
@@ -163,7 +163,7 @@ export function LineChart<K extends string = string>({
           {scale.ticks.map((t, k) => (
             <g key={t}>
               <line className={t === 0 && scale.min < 0 ? 'lc-zero' : 'lc-grid'} x1={left} x2={right} y1={Math.round(Y(t)) + 0.5} y2={Math.round(Y(t)) + 0.5} />
-              <text className="lc-tick" x={left - 12} y={Y(t) + 4} textAnchor="end">{yLabels[k]}</text>
+              <SvgText className="lc-tick" x={left - 12} y={Y(t) + 4} anchor="end" text={yLabels[k]} />
             </g>
           ))}
           {xTicks.map((t, k) => xPlaced[k] !== null && <text key={t.date} className="lc-tick" x={xPlaced[k]} y={H - 7} textAnchor="middle">{t.label}</text>)}
@@ -184,7 +184,7 @@ export function LineChart<K extends string = string>({
           {reference && refLabel && (
             <g style={{ color: reference.color ?? 'var(--negative)' }}>
               <line className="lc-ref" x1={left} x2={right} y1={Y(reference.value)} y2={Y(reference.value)} />
-              <text className="lc-ref-label" x={refLabel.x} y={refLabel.y} textAnchor={refLabel.anchor}>{reference.label}</text>
+              <SvgText className="lc-ref-label" x={refLabel.x} y={refLabel.y} anchor={refLabel.anchor} weight={500} text={reference.label} />
             </g>
           )}
           {geo.map(({ s, pts, last }) => (s.endDot || pts.length === 1) && <circle key={s.key} className="lc-dot lc-late" cx={last[0]} cy={last[1]} r={5} fill={s.color} />)}

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { href, navigate, openTransaction } from '@/app'
+import { HIDDEN_AMOUNT } from '@/core/money'
 import { fmtDate } from '@/core/dates'
 import type { Account, BalanceSnapshot, Cents, ISODate, LedgerData } from '@/core/types'
 import { isDebt, type HoldingFact } from '@/engine'
 import { heldRows, holdingFacts, type Reconciliation } from '@/integrations/pipeline'
 import type { HeldAmount } from '@/integrations/pipeline/reconcile'
-import { Button, Dialog, HIDDEN_AMOUNT, Money, usePrivacy } from '@/ui'
+import { Button, Dialog, Masked, Money, usePrivacy } from '@/ui'
 
 /** Rows waiting for review and stated share counts, which live on disk and can explain a difference. */
 export function useEvidence(account: Account, data: LedgerData) {
@@ -38,7 +39,7 @@ export function Causes({ causes, data }: { causes: Reconciliation['causes']; dat
         const ids = 'transactionIds' in c ? c.transactionIds : 'transactionId' in c ? [c.transactionId] : []
         return (
           <li key={i}>
-            <span>{shown(c.text)}</span>
+            <span><Masked>{shown(c.text)}</Masked></span>
             {ids.map((id) => data.transactions.find((t) => t.id === id)).map((t) => t && <button key={t.id} type="button" className="link" onClick={() => openTransaction({ id: t.id })}>{t.payee || 'Entry'}, {fmtDate(t.date)}</button>)}
             {c.kind === 'missing-row' && c.held > 0 && <a className="link" href={href('import', ['review'])}>Review them</a>}
             {c.kind === 'holdings' && <a className="link" href={href('investments')}>See holdings</a>}

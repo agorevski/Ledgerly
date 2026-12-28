@@ -57,7 +57,7 @@ export function General() {
       </Card>
       <Card className="st-appearance"><AppearancePanel /></Card>
       <Card title="Privacy">
-        <Switch label="Hide amounts" description="Replaces every amount with dots, for when someone can see your screen. The eye button in the header does the same." checked={privacy} onChange={(v) => saveSettings({ privacy: v })} />
+        <Switch label="Hide amounts" description="Blurs every amount, for when someone can see your screen. The eye button in the header does the same." checked={privacy} onChange={(v) => saveSettings({ privacy: v })} />
       </Card>
     </>
   )

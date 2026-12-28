@@ -6,7 +6,7 @@ import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
 import type { ActivityKind, Holding, LedgerData } from '@/core/types'
 import { investmentBook, isPosition, openLots, positions, splitFactor, type EntryRow } from '@/engine'
-import { Badge, Button, Card, EmptyState, IconButton, Menu, MerchantAvatar, Money, Stat, usePrivacy } from '@/ui'
+import { Badge, Button, Card, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, Stat, usePrivacy } from '@/ui'
 import { Change, plural } from '../accounts/shared'
 import { ActivityDialog } from './ActivityDialog'
 import { deleteHolding, HoldingDialog, PriceDialog } from './dialogs'
@@ -100,7 +100,7 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
                     <tr key={l.key}>
                       <td className="inv-nowrap num">{l.acquired ? fmtDate(l.acquired) : <>Not known<span className="hint">{isPosition(l.activityId) ? 'Tracked from' : 'Arrived'} {fmtDate(l.arrived)}</span></>}</td>
                       <td className="text-2 inv-nowrap">{TERMS[l.term]}</td><td className="t-right">{shareText(l.quantity)}</td>
-                      {l.cost === null ? <><td className="t-right text-3">Not known</td><td className="t-right text-3">Not known</td></> : <><td className="t-right text-2">{priceText(roundCost(l.cost / Number(l.quantity)))}</td><td className="t-right"><Money value={l.cost} /></td></>}
+                      {l.cost === null ? <><td className="t-right text-3">Not known</td><td className="t-right text-3">Not known</td></> : <><td className="t-right text-2"><Masked>{priceText(roundCost(l.cost / Number(l.quantity)))}</Masked></td><td className="t-right"><Money value={l.cost} /></td></>}
                       <td className="t-right"><Money value={l.value} /></td><td className="t-right">{l.gain === null ? <span className="text-3">Not known</span> : <Money value={l.gain} tone="auto" sign="always" />}</td>
                     </tr>
                   ))}
@@ -128,7 +128,7 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
                       const now = adjust(x)
                       return (
                         <tr key={x.date}>
-                          <td className="inv-nowrap num">{fmtDate(x.date)}</td><td className="t-right">{priceText(x.price)}</td>
+                          <td className="inv-nowrap num">{fmtDate(x.date)}</td><td className="t-right"><Masked>{priceText(x.price)}</Masked></td>
                           <td className={`t-right ${!before || now === before ? 'text-3' : now > before ? 'text-positive' : 'text-negative'}`}>{before ? pct(now / before - 1, 1) : ''}</td>
                           <td className="t-right"><IconButton size="sm" label={`Edit price on ${fmtDate(x.date)}`} icon={<Pencil size={15} />} onClick={() => setOpen({ kind: 'price', price: x })} /></td>
                         </tr>

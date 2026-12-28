@@ -6,7 +6,7 @@ import { fmtDate, fmtMonth, monthEnd, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import { put, useLedger } from '@/core/store'
 import { byCategory, byDay, byMerchant, insights, summary, type Insight } from '@/engine'
-import { Card, CategoryIcon, EmptyState, Icon, IconButton, MerchantAvatar, Money, toastUndo, useMoneyText, usePrivacy } from '@/ui'
+import { Card, CategoryIcon, EmptyState, Icon, IconButton, Masked, MerchantAvatar, Money, toastUndo, useMoneyText, usePrivacy } from '@/ui'
 import { annualReview, categoryChanges, elapsedDays, fmtSpan, type CategoryChange } from './logic'
 import { categoryParam, CompareNote, defineTable, Delta, drillTo as drill, NoActivity, RankedBars, Report, type ReportContext } from './parts'
 import { EstimateNote } from '../accounts/shared'
@@ -56,7 +56,7 @@ export function Insights({ ctx }: { ctx: ReportContext }) {
         {list.length ? list.map((i) => (
           <div key={i.id} className="rp-insight">
             <span className={`tile tile-md tone-${TONE[i.tone].tile}`}><Icon name={TONE[i.tone].icon} size={17} /></span>
-            <div className="grow"><h3><a href={i.route}>{i.title}</a></h3><p className="text-2">{i.body}</p></div>
+            <div className="grow"><h3><a href={i.route}><Masked>{i.title}</Masked></a></h3><p className="text-2"><Masked>{i.body}</Masked></p></div>
             <span className="no-print"><IconButton size="sm" label={`Dismiss: ${i.title}`} icon={<X size={16} />} onClick={() => dismiss(i)} /></span>
           </div>
         )) : <EmptyState compact title="Nothing stands out">New observations appear here as your spending changes.</EmptyState>}
@@ -123,10 +123,12 @@ export function AnnualReview({ ctx, year }: { ctx: ReportContext; year: number }
         <div>
           <div className="rp-hero-year">{year}</div>
           <p>
+            <Masked>
             {soFar ? 'So far this year you' : 'You'} earned <b>{text.money0(totals.income)}</b> and spent <b>{text.money0(totals.expenses)}</b>
             {totals.net >= 0 ? <>, keeping <b>{text.money0(totals.net)}</b>.</> : <>, which is <b>{text.money0(-totals.net)}</b> more than came in.</>}
             {spentChange !== null && Math.abs(spentChange) >= 0.005 && <> Spending was {pct(Math.abs(spentChange))} {spentChange > 0 ? 'higher' : 'lower'} than {soFar ? 'at this point last year' : 'the year before'}.</>}
             {' '}Your net worth {worth >= 0 ? 'grew' : 'fell'} by {estimated && 'an estimated '}<b>{text.money0(Math.abs(worth))}</b>{tracked !== 0 && <>, not counting <b>{text.money0(tracked)}</b> that was newly tracked</>}.
+            </Masked>
           </p>
         </div>
         <dl>

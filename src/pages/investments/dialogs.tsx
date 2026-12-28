@@ -5,7 +5,7 @@ import { currencySymbol, pct } from '@/core/money'
 import { coldTable, newId, put, snapshot } from '@/core/store'
 import type { Account, AssetClass, Holding, ISODate } from '@/core/types'
 import { investmentBook, positions, type Entry } from '@/engine'
-import { AccountIcon, Badge, Button, confirm, DatePicker, Dialog, MerchantAvatar, Select, Switch, TextField, toast, toastUndo, usePrivacy } from '@/ui'
+import { AccountIcon, Badge, Button, confirm, DatePicker, Dialog, Masked, MerchantAvatar, Select, Switch, TextField, toast, toastUndo, usePrivacy } from '@/ui'
 import { openingChanges, planOpenings } from '@/data/opening'
 import { statedCounts, withStatedShares } from '@/integrations/pipeline/positions'
 import { save } from '../accounts/actions'
@@ -214,7 +214,7 @@ export function BulkPrices({ onClose }: { onClose: () => void }) {
               <MerchantAvatar name={nameOf(h)} color={h.color} />
               <span className="grow">
                 <span className="strong truncate inv-block">{nameOf(h)}</span>
-                <span className="hint">{priceText(p.price)}{p.priceDate ? ` on ${fmtDate(p.priceDate)}` : ', from your last trade'}</span>
+                <span className="hint"><Masked>{priceText(p.price)}</Masked>{p.priceDate ? ` on ${fmtDate(p.priceDate)}` : ', from your last trade'}</span>
               </span>
               {text && price !== null && p.price > 0
                 ? <span className={`inv-bulk-change num ${price > p.price ? 'text-positive' : price < p.price ? 'text-negative' : 'text-3'}`}>{price > p.price ? '+' : ''}{pct(price / p.price - 1, 1)}</span>

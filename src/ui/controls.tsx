@@ -3,6 +3,7 @@ import { currencySymbol, parseMoney } from '@/core/money'
 import { useLedger } from '@/core/store'
 import type { Cents } from '@/core/types'
 import { Tooltip } from './layers'
+import { Masked } from './masked'
 
 export interface ButtonProps extends ComponentPropsWithRef<'button'> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost'
@@ -15,7 +16,7 @@ export function Button({ variant = 'secondary', size = 'md', icon, block, classN
   return (
     <button type={type} className={`btn btn-${variant} btn-${size} ${block ? 'btn-block' : ''} ${className}`} {...rest}>
       {icon}
-      {children != null && <span className="truncate">{children}</span>}
+      {children != null && <span className="truncate"><Masked>{children}</Masked></span>}
     </button>
   )
 }
@@ -66,7 +67,7 @@ export function Segmented<T extends string>({ value, onChange, options, label, s
           key={o.value} type="button" role="radio" aria-checked={o.value === value} aria-label={o.ariaLabel} disabled={o.disabled}
           tabIndex={o.value === value || (!current && i === 0) ? 0 : -1} onClick={() => onChange(o.value)}
         >
-          {o.icon}{o.label}
+          {o.icon}<Masked>{o.label}</Masked>
         </button>
       ))}
     </div>
@@ -93,7 +94,7 @@ export function Switch({ checked, onChange, label, hideLabel, description, disab
     <div className="switch-row">
       <div>
         <label htmlFor={id}>{label}</label>
-        {description && <div id={`${id}d`} className="hint">{description}</div>}
+        {description && <div id={`${id}d`} className="hint"><Masked>{description}</Masked></div>}
       </div>
       {control}
     </div>
@@ -116,7 +117,7 @@ export function Checkbox({ checked, onChange, label, hideLabel, indeterminate, d
         ref={(el) => { if (el) el.indeterminate = !!indeterminate && !checked }}
         onChange={(e) => onChange(e.target.checked)}
       />
-      <span className={hideLabel ? 'sr-only' : ''}>{label}</span>
+      <span className={hideLabel ? 'sr-only' : ''}><Masked>{label}</Masked></span>
     </label>
   )
 }
@@ -161,14 +162,14 @@ export function Field({ label, hideLabel, hint, error, className = '', children 
     <div className={`field ${className}`}>
       <label htmlFor={id} className={hideLabel ? 'sr-only' : 'field-label'}>{label}</label>
       {children({ id, 'aria-describedby': error || hint ? `${id}h` : undefined, 'aria-invalid': error ? true : undefined })}
-      {(error || hint) && <div id={`${id}h`} className={error ? 'field-error' : 'hint'} role={error ? 'alert' : undefined}>{error || hint}</div>}
+      {(error || hint) && <div id={`${id}h`} className={error ? 'field-error' : 'hint'} role={error ? 'alert' : undefined}><Masked>{error || hint}</Masked></div>}
     </div>
   )
 }
 
 /** Label on the left, control or value on the right, as in the simulator cards. */
 export function FieldRow({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return <div className="field-row"><span>{label}</span>{children}</div>
+  return <div className="field-row"><span><Masked>{label}</Masked></span><Masked>{children}</Masked></div>
 }
 
 type Native = Omit<ComponentPropsWithRef<'input'>, 'value' | 'onChange' | 'prefix' | 'className' | 'size'>

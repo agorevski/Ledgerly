@@ -104,7 +104,6 @@
 .figure-md { font-size: 20px }
 .figure-lg { font-size: 25px }
 .figure-xl { font-size: clamp(30px, 8vw, 40px); letter-spacing: -.03em }
-.figure-xl .is-hidden, .figure-lg .is-hidden { font-size: .75em }
 
 /* Badge, progress, tiles */
 .badge { display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 10px; border-radius: 99px; font-size: 13px; font-weight: 500; white-space: nowrap }

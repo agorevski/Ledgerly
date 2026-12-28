@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
-import { money, money0, moneyK } from '../core/money'
-import { axisMoneyLabels } from './scale'
+import { HIDDEN_AMOUNT, money, money0, moneyK } from '../core/money'
+import { Masked } from '../ui/masked'
+import { axisMoneyLabels, textWidth } from './scale'
 
 export type Formatter = (value: number) => string
 
@@ -19,19 +20,42 @@ export interface FrameProps {
   className?: string
 }
 
-export const MASK = '•••'
 export const PALETTE = ['var(--accent)', 'var(--info)', 'var(--expense)', '#c9568a', '#8a6fd1', '#b8901c', '#3a9aa8', 'var(--text-3)']
 
 export const formatters = (format: Formatter = money, hide = false) => ({
-  show: hide ? () => MASK : format,
+  show: hide ? () => HIDDEN_AMOUNT : format,
   say: hide ? () => 'amount hidden' : format,
 })
 
 export function axisLabels(ticks: number[], formatValue?: Formatter, formatAxis?: Formatter, hide?: boolean) {
-  if (hide) return ticks.map(() => MASK)
+  if (hide) return ticks.map(() => HIDDEN_AMOUNT)
   if (formatAxis) return ticks.map(formatAxis)
   if (formatValue && ![money, money0, moneyK].includes(formatValue)) return ticks.map(formatValue)
   return axisMoneyLabels(ticks)
+}
+
+const BLURRED = '88.8k'
+/** Width of a label, counting a hidden amount as the blurred bar that is drawn for it. */
+export const labelWidth = (text: string, size?: number, weight?: number) => textWidth(text.replaceAll(HIDDEN_AMOUNT, BLURRED), size, weight)
+
+/** SVG text in which hidden amounts are blurred. Browsers disagree on CSS filters inside SVG, so this uses an SVG one. */
+export function SvgText({ text, x, y, anchor = 'start', className, weight }: {
+  text: string; x: number; y: number; anchor?: 'start' | 'end'; className: string; weight?: number
+}) {
+  const id = useSvgId()
+  if (!text.includes(HIDDEN_AMOUNT)) return <text className={className} x={x} y={y} textAnchor={anchor}>{text}</text>
+  const parts = text.split(HIDDEN_AMOUNT).flatMap((t, i) => (i ? [HIDDEN_AMOUNT, t] : [t]))
+  let at = anchor === 'end' ? x - labelWidth(text, 12, weight) : x
+  return (
+    <>
+      <filter id={id} x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="4.6" /></filter>
+      {parts.map((t, i) => {
+        const from = at
+        at += labelWidth(t, 12, weight)
+        return t && <text key={i} className={className} x={from} y={y} style={{ whiteSpace: 'pre' }} filter={t === HIDDEN_AMOUNT ? `url(#${id})` : undefined}>{t === HIDDEN_AMOUNT ? BLURRED : t}</text>
+      })}
+    </>
+  )
 }
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -121,8 +145,8 @@ export function Tooltip({ x, y, width, height, title, rows, gap = 12 }: {
       {rows.map((r, i) => (
         <div key={i} className={cx('lc-tip-row', r.strong && 'lc-strong')}>
           {r.color && <Swatch color={r.color} shape={r.dashed ? 'dashed' : 'dot'} />}
-          <span className="lc-tip-label">{r.label}</span>
-          <span className="lc-tip-value">{r.value}</span>
+          <span className="lc-tip-label"><Masked>{r.label}</Masked></span>
+          <span className="lc-tip-value">{r.value && <Masked>{r.value}</Masked>}</span>
         </div>
       ))}
     </div>

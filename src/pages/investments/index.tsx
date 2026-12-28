@@ -6,7 +6,7 @@ import { fmtDate } from '@/core/dates'
 import { money, money0, pct } from '@/core/money'
 import type { ActivityKind, AssetClass, LedgerData } from '@/core/types'
 import { investmentBook, investmentReturn, investmentSeries, portfolio, type Position } from '@/engine'
-import { Badge, Button, Card, CategoryIcon, EmptyState, IconButton, Menu, MerchantAvatar, Money, ProgressBar, Segmented, Stat, Tooltip, usePrivacy } from '@/ui'
+import { Badge, Button, Card, CategoryIcon, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, ProgressBar, Segmented, Stat, Tooltip, usePrivacy } from '@/ui'
 import { baseDate, stepFor } from '../accounts/logic'
 import { Change, EstimateNote, plural, TrackedNote, useData } from '../accounts/shared'
 import { ActivityDialog } from './ActivityDialog'
@@ -192,7 +192,7 @@ function Holdings({ positions, cash, total, data, stale, onAdd, onOpen }: {
             <li key={p.holding.id}>
               <a className="list-row" href={href('investments', p.holding.id)}>
                 <MerchantAvatar name={label(p)} color={p.holding.color} />
-                <span className="grow"><span className="strong truncate inv-block">{label(p)}</span><span className="hint">{shareText(p.shares)} at {priceText(p.price)}</span>{staleFor(p, today) !== null && priceNote(p)}</span>
+                <span className="grow"><span className="strong truncate inv-block">{label(p)}</span><span className="hint">{shareText(p.shares)} at <Masked>{priceText(p.price)}</Masked></span>{staleFor(p, today) !== null && priceNote(p)}</span>
                 <span className="wl-end"><Money value={p.value} className="strong" /><span className="hint">{p.basis === 'unknown' ? 'Gain not known' : <><Money value={p.unrealised} tone="auto" sign="always" precision="whole" />{p.unrealisedRatio !== null && ` (${pct(p.unrealisedRatio, 1)})`}</>}</span></span>
               </a>
               {menu(p)}
@@ -209,8 +209,8 @@ function Holdings({ positions, cash, total, data, stale, onAdd, onOpen }: {
                 <tr key={p.holding.id} className="row-click" onClick={() => navigate(href('investments', p.holding.id))}>
                   <td><span className="row"><MerchantAvatar name={label(p)} color={p.holding.color} /><span className="inv-name"><a className="wl-link strong truncate" href={href('investments', p.holding.id)} onClick={(e) => e.stopPropagation()}>{label(p)}</a><span className="hint truncate">{p.holding.name}</span></span></span></td>
                   <td className="t-right">{shareText(p.shares)}</td>
-                  <td className="t-right text-2">{!p.shares ? '' : p.basis === 'unknown' ? 'Not known' : <>{priceText(roundCost(p.averageCost))}{p.basis === 'partial' && <span className="hint">Where known</span>}</>}</td>
-                  <td className="t-right">{p.price ? priceText(p.price) : ''}{priceNote(p)}</td>
+                  <td className="t-right text-2">{!p.shares ? '' : p.basis === 'unknown' ? 'Not known' : <><Masked>{priceText(roundCost(p.averageCost))}</Masked>{p.basis === 'partial' && <span className="hint">Where known</span>}</>}</td>
+                  <td className="t-right">{p.price ? <Masked>{priceText(p.price)}</Masked> : ''}{priceNote(p)}</td>
                   <td className="t-right strong"><Money value={p.value} /></td>
                   <td className="t-right">{p.shares && p.basis === 'unknown' ? <span className="text-3">Not known</span> : p.shares ? <><Money value={p.unrealised} tone="auto" sign="always" />{p.unrealisedRatio !== null && <span className="hint">{p.unrealisedRatio > 0 ? '+' : ''}{pct(p.unrealisedRatio, 1)}</span>}</> : traded.has(p.holding.id) ? <><Money value={p.realised} tone="auto" sign="always" /><span className="hint">Realized</span></> : ''}</td>
                   <td><span className="inv-weight"><ProgressBar value={weight(p.value)} size="sm" color={p.holding.color} label={`${label(p)} weight`} /><span className="num text-2">{pct(weight(p.value), 1)}</span></span></td>

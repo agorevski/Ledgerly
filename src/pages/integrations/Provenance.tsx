@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { HIDDEN_AMOUNT } from '@/core/money'
 import { fmtDate, fromDate } from '@/core/dates'
 import { coldTable, useLedger } from '@/core/store'
 import type { SourceAccount, SourceRecord } from '@/core/types'
 import { recordsOf } from '@/integrations/pipeline'
-import { Button, Dialog, HIDDEN_AMOUNT, usePrivacy } from '@/ui'
+import { Button, Dialog, Masked, usePrivacy } from '@/ui'
 import { MANUAL } from './sources'
 import './integrations.css'
 
@@ -32,7 +33,7 @@ function Original({ record }: { record: SourceRecord }) {
     <details className="ig-original">
       <summary>Original values</summary>
       {place && <p className="hint">{place}</p>}
-      <dl>{flatten(record.original).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{privacy ? hideAmounts(v) : v}</dd></div>)}</dl>
+      <dl>{flatten(record.original).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd><Masked>{privacy ? hideAmounts(v) : v}</Masked></dd></div>)}</dl>
     </details>
   )
 }

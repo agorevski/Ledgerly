@@ -1,7 +1,6 @@
 .cf-main { display: grid; gap: 18px; padding: var(--pad-card); }
 .cf-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .cf-figure { gap: 4px 12px; }
-.cf-figure .badge .is-hidden { color: inherit; }
 .cf-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 100%; }
 .cf-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(142px, 1fr)); gap: 1px; background: var(--border); border-top: 1px solid var(--border); }
 .cf-metrics > .stat { padding: 16px var(--pad-card) 18px; background: var(--surface); }

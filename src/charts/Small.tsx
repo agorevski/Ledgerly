@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { addMonths, diffDays, fmtMonthYear, monthOf, monthsBetween } from '../core/dates'
 import type { ISODate } from '../core/types'
+import { Masked } from '../ui/masked'
 import { Swatch, Tooltip, activate, clamp, cx, formatters, useDismiss, useSize, useSvgId, type ValueProps } from './common'
 import { linePath, lineRuns, type Pt } from './scale'
 
@@ -76,7 +77,7 @@ export function Legend<K extends string = string>({ items, layout = 'row', activ
           <>
             <Swatch color={it.color} shape={it.shape} />
             <span className="lc-legend-label">{it.label}</span>
-            {it.value !== undefined && <span className="lc-legend-value">{show(it.value)}</span>}
+            {it.value !== undefined && <span className="lc-legend-value"><Masked>{show(it.value)}</Masked></span>}
           </>
         )
         return (

@@ -1,12 +1,13 @@
 import { CircleAlert, CircleHelp, FileSpreadsheet, FileText, Info, TriangleAlert } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
+import { hideNumbers } from '@/core/money'
 import { fmtDate } from '@/core/dates'
 import type { SourceActivity } from '@/integrations/core'
 import type { ItemKind } from '@/integrations/pipeline'
-import { Money } from '@/ui'
+import { Masked, Money } from '@/ui'
 import { KINDS, SOURCES } from '../investments/parts'
 import { useWindowed } from '../transactions/useWindowed'
-import { describe, hideDigits, originalFields, type Described, type SourceRow } from './logic'
+import { describe, originalFields, type Described, type SourceRow } from './logic'
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
@@ -88,7 +89,7 @@ export function Original({ value, hidden }: { value: unknown; hidden: boolean })
   if (!fields.length) return <p className="hint">The original values were not kept.</p>
   return (
     <dl className="im-fields">
-      {fields.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{hidden ? hideDigits(v) : v}</dd></div>)}
+      {fields.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd><Masked>{hidden ? hideNumbers(v) : v}</Masked></dd></div>)}
     </dl>
   )
 }

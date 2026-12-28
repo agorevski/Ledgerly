@@ -5,7 +5,7 @@ import { addDays, fmtDate } from '@/core/dates'
 import { newId } from '@/core/store'
 import type { Cents, ISODate, LedgerData, ScenarioItem } from '@/core/types'
 import { debtsFrom, monthlyEquivalent } from '@/engine'
-import { Checkbox, DatePicker, FieldRow, Icon, IconButton, Menu, Money, MoneyInput, Select, Slider, Switch, useMoneyText } from '@/ui'
+import { Checkbox, DatePicker, FieldRow, Icon, IconButton, Masked, Menu, Money, MoneyInput, Select, Slider, Switch, useMoneyText } from '@/ui'
 import { activeSubscriptions, effectiveDate, financing, iconFor, KINDS, roomFor, type DecisionOf, type Kind } from './decisions'
 import { addItem, removeItem, updateItem } from './draft'
 
@@ -156,7 +156,7 @@ function Change({ item, set, when, color }: Fields<'income-change' | 'expense-ch
   )
 }
 
-const Note = ({ children }: { children: ReactNode }) => <p className="wi-note">{children}</p>
+const Note = ({ children }: { children: ReactNode }) => <p className="wi-note"><Masked>{children}</Masked></p>
 
 type Fields<K extends Kind> = Omit<Props<DecisionOf<K>>, 'end'> & { set: (patch: Partial<DecisionOf<K>>) => void; color: string; when: (label: string) => ReactNode }
 

@@ -1,7 +1,7 @@
 import { Bell, BellOff, Eye, EyeOff, Menu as MenuIcon, Moon, PanelLeft, Plus, Search, Sun, X } from 'lucide-react'
 import { useMemo } from 'react'
 import { snapshot, useLedger } from '@/core/store'
-import { Button, EmptyState, Icon, IconButton, PopoverTrigger } from '@/ui'
+import { Button, EmptyState, Icon, IconButton, Masked, PopoverTrigger } from '@/ui'
 import { saveSettings, useResolvedTheme } from './appearance'
 import { AppearancePanel } from './AppearancePanel'
 import { useIsMobile, useToday } from './hooks'
@@ -72,7 +72,7 @@ function Notifications() {
               const body = (
                 <>
                   <span className={`tile tile-md tone-${n.tone}`}><Icon name={n.icon} size={17} /></span>
-                  <span className="grow"><b>{n.title}</b>{n.body && <span className="hint">{n.body}</span>}</span>
+                  <span className="grow"><b><Masked>{n.title}</Masked></b>{n.body && <span className="hint"><Masked>{n.body}</Masked></span>}</span>
                 </>
               )
               return (

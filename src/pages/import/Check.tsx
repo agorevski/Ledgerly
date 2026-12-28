@@ -1,10 +1,11 @@
 import { ArrowRight, Check as Tick, Scale } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { hideNumbers } from '@/core/money'
 import { fmtDate, fromDate } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import { dec } from '@/engine'
 import { messageOf, previewImport, type Decision, type ImportPlan, type ImportPreview, type PlanItem, type Reason, type Reconciliation } from '@/integrations/pipeline'
-import { Badge, Button, Checkbox, EmptyState, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, Checkbox, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import { OpeningNote } from '../transactions/OpeningNote'
 import { undecided } from '../transactions/opening'
 import { Compare, useTarget } from './Compare'
@@ -144,11 +145,11 @@ export function Balances({ report, open = [] }: { report: Pick<ImportPreview['re
 function Agreement({ r }: { r: Reconciliation }) {
   const hidden = usePrivacy()
   const { money } = useMoneyText()
-  if (!r.difference) return <p className="im-agree text-positive"><Tick size={15} aria-hidden />Agrees with the balance of {money(r.stated)} stated for {fmtDate(r.date)}</p>
+  if (!r.difference) return <p className="im-agree text-positive"><Tick size={15} aria-hidden />Agrees with the balance of <Masked>{money(r.stated)}</Masked> stated for {fmtDate(r.date)}</p>
   return (
     <div className="im-agree is-off">
-      <p className="text-warning"><Scale size={15} aria-hidden />The file states {money(r.stated)} for {fmtDate(r.date)}, and Ledgerly has {money(r.calculated)}. The difference is {money(Math.abs(r.difference))}.</p>
-      {r.causes.slice(0, 3).map((c) => <p key={c.text} className="hint">{hidden ? c.text.replace(/[^\s]?\d[\d,.]*/g, '•••') : c.text}</p>)}
+      <p className="text-warning"><Scale size={15} aria-hidden /><Masked>The file states {money(r.stated)} for {fmtDate(r.date)}, and Ledgerly has {money(r.calculated)}. The difference is {money(Math.abs(r.difference))}.</Masked></p>
+      {r.causes.slice(0, 3).map((c) => <p key={c.text} className="hint"><Masked>{hidden ? hideNumbers(c.text) : c.text}</Masked></p>)}
     </div>
   )
 }

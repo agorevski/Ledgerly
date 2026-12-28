@@ -7,7 +7,7 @@ import { money, pct } from '@/core/money'
 import { put } from '@/core/store'
 import type { Account, Cents, LedgerData } from '@/core/types'
 import { debtsFrom, type Debt, type Strategy } from '@/engine'
-import { AccountIcon, Button, Card, EmptyState, Money, MoneyInput, PopoverTrigger, ProgressBar, Segmented, Slider, Stat, TextField, toastUndo, useMoneyText, usePrivacy } from '@/ui'
+import { AccountIcon, Button, Card, EmptyState, Masked, Money, MoneyInput, PopoverTrigger, ProgressBar, Segmented, Slider, Stat, TextField, toastUndo, useMoneyText, usePrivacy } from '@/ui'
 import { save } from '../accounts/actions'
 import { numberText, parseNumber } from '../accounts/logic'
 import { inOrder, plural, useData } from '../accounts/shared'
@@ -73,7 +73,7 @@ function Planner({ data, debts, today }: { data: LedgerData; debts: Debt[]; toda
         {short.map(({ debt, interest }) => (
           <div key={debt.id} role="alert" className="wl-note tone-negative">
             <TriangleAlert size={18} aria-hidden />
-            <span><b>{debt.name} is growing.</b> Its payment of {text.money(debt.minPayment)} does not cover about {text.money(interest)} of interest a month. Pay more than that each month to bring it down{plan.paidOff && strategy !== 'minimum' ? '. This plan still clears it, using extra and freed-up payments' : ''}.</span>
+            <span><Masked><b>{debt.name} is growing.</b> Its payment of {text.money(debt.minPayment)} does not cover about {text.money(interest)} of interest a month. Pay more than that each month to bring it down{plan.paidOff && strategy !== 'minimum' ? '. This plan still clears it, using extra and freed-up payments' : ''}.</Masked></span>
           </div>
         ))}
         {!plan.paidOff && strategy !== 'minimum' && <div role="alert" className="wl-note tone-negative"><TriangleAlert size={18} aria-hidden /><span><b>This plan never clears your debts.</b> Add more each month until a payoff date appears.</span></div>}

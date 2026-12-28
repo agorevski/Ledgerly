@@ -1,7 +1,8 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { pct } from '../core/money'
-import { PALETTE, activate, clamp, cx, formatters, rove, useDismiss, useSize, type ValueProps } from './common'
-import { sliceAngles, textWidth } from './scale'
+import { Masked } from '../ui/masked'
+import { PALETTE, activate, clamp, cx, formatters, labelWidth, rove, useDismiss, useSize, type ValueProps } from './common'
+import { sliceAngles } from './scale'
 
 export interface DonutItem { key: string; label: string; value: number; color?: string }
 export interface DonutProps<T extends DonutItem> extends ValueProps {
@@ -73,7 +74,7 @@ export function Donut<T extends DonutItem>({
   const on = slices.find((s) => s.item.key === onKey)?.item ?? null
 
   const big = show(on ? on.value : (total ?? sum))
-  const fit = ((r * 1.62) / Math.max(1, textWidth(big, 10, 600))) * 10
+  const fit = ((r * 1.62) / Math.max(1, labelWidth(big, 10, 600))) * 10
   const roomy = r > 34
   return (
     <div ref={ref} className={cx('lc-donut', className)} style={{ maxWidth: size }} role="group" aria-roledescription="donut chart" aria-label={`${label}. ${centerLabel}: ${say(total ?? sum)}`} data-rove>
@@ -106,7 +107,7 @@ export function Donut<T extends DonutItem>({
           {center ? center(on) : (
             <>
               {roomy && <span className="lc-center-label">{on ? on.label : centerLabel}</span>}
-              {fit >= 10 && <span className="lc-center-value" style={{ fontSize: Math.min(fit, 23) }}>{big}</span>}
+              {fit >= 10 && <span className="lc-center-value" style={{ fontSize: Math.min(fit, 23) }}><Masked>{big}</Masked></span>}
               {on && r > 48 && <span className="lc-center-label">{pct(on.value / sum)}</span>}
             </>
           )}

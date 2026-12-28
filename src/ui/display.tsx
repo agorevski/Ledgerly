@@ -1,9 +1,10 @@
 import type { CSSProperties, ComponentPropsWithRef, ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { money, money0, moneyK, moneySigned } from '@/core/money'
+import { HIDDEN_AMOUNT, money, money0, moneyK, moneySigned } from '@/core/money'
 import { useLedger } from '@/core/store'
 import type { Account, AccountKind, Category, Cents } from '@/core/types'
 import { Icon } from './icons'
+import { BlurredAmount, Masked } from './masked'
 
 export interface CardProps extends Omit<ComponentPropsWithRef<'section'>, 'title'> {
   title?: ReactNode
@@ -19,8 +20,8 @@ export function Card({ title, href, aside, padded = true, className = '', childr
     <section className={`card ${padded ? 'card-pad' : ''} ${className}`} {...rest}>
       {(title || aside) && (
         <header className="card-head">
-          {title && <h2 className="card-title">{href ? <a href={href}>{title}<ChevronRight size={16} aria-hidden /></a> : title}</h2>}
-          {aside && <div className="card-aside">{aside}</div>}
+          {title && <h2 className="card-title">{href ? <a href={href}><Masked>{title}</Masked><ChevronRight size={16} aria-hidden /></a> : <Masked>{title}</Masked>}</h2>}
+          {aside && <div className="card-aside"><Masked>{aside}</Masked></div>}
         </header>
       )}
       {children}
@@ -39,8 +40,8 @@ export function Stat({ label, value, sub, size = 'md', align = 'start' }: {
   return (
     <div className={`stat stat-${align}`}>
       <div className="stat-label">{label}</div>
-      <div className={`figure figure-${size}`}>{value}</div>
-      {sub && <div className="stat-sub">{sub}</div>}
+      <div className={`figure figure-${size}`}><Masked>{value}</Masked></div>
+      {sub && <div className="stat-sub"><Masked>{sub}</Masked></div>}
     </div>
   )
 }
@@ -48,7 +49,7 @@ export function Stat({ label, value, sub, size = 'md', align = 'start' }: {
 export type Tone = 'neutral' | 'positive' | 'negative' | 'warning' | 'info' | 'accent'
 
 export function Badge({ tone = 'neutral', icon, children }: { tone?: Tone; icon?: ReactNode; children: ReactNode }) {
-  return <span className={`badge tone-${tone}`}>{icon}{children}</span>
+  return <span className={`badge tone-${tone}`}>{icon}<Masked>{children}</Masked></span>
 }
 
 export function ProgressBar({ value, label, color, tone, pace, size = 'md', valueText }: {
@@ -86,17 +87,16 @@ export function EmptyState({ icon, title, children, action, compact }: {
   return (
     <div className={`empty ${compact ? 'is-compact' : ''}`}>
       {icon && <div className="empty-icon">{icon}</div>}
-      <h3>{title}</h3>
-      {children && <p>{children}</p>}
+      <h3><Masked>{title}</Masked></h3>
+      {children && <p><Masked>{children}</Masked></p>}
       {action && <div className="empty-action">{action}</div>}
     </div>
   )
 }
 
-export const HIDDEN_AMOUNT = '•••••'
 export const usePrivacy = () => useLedger((s) => s.settings.privacy)
 
-/** Money formatters for sentences, chart axes and aria text. They return dots in privacy mode. */
+/** Money formatters for sentences, chart axes and aria text. In privacy mode they return a marker that Masked blurs. */
 export function useMoneyText() {
   const hidden = usePrivacy()
   useLedger((s) => s.settings.currency + s.settings.locale)
@@ -120,7 +120,7 @@ export function Money({ value, tone, sign = 'auto', precision = 'cents', classNa
     tone === 'auto' ? (value > 0 ? 'positive' : value < 0 ? 'negative' : '')
     : tone === 'income' ? (value > 0 ? 'positive' : '')
     : tone ?? ''
-  if (hidden) return <span className={`money is-hidden ${className}`}><span aria-hidden>{HIDDEN_AMOUNT}</span><span className="sr-only">Amount hidden</span></span>
+  if (hidden) return <BlurredAmount size={precision} className={className} />
   const text = (precision === 'whole' ? money0 : precision === 'compact' ? moneyK : money)(v)
   return <span className={`money ${color ? `text-${color}` : ''} ${className}`}>{sign === 'always' && v > 0 ? '+' : ''}{text}</span>
 }

@@ -4,7 +4,7 @@ import { money } from '@/core/money'
 import { del, newId, put, useLedger } from '@/core/store'
 import type { Rule, TextTest, TxClass } from '@/core/types'
 import { orderRules } from '@/integrations/pipeline'
-import { Button, Card, CategoryIcon, Checkbox, Dialog, EmptyState, IconButton, MoneyInput, Select, TextField, toastUndo, useMoneyText } from '@/ui'
+import { Button, Card, CategoryIcon, Checkbox, Dialog, EmptyState, IconButton, Masked, MoneyInput, Select, TextField, toastUndo, useMoneyText } from '@/ui'
 import '../integrations/integrations.css'
 import { buildRule, moveRule, ruleErrors, ruleForm, ruleMatches, type RuleForm } from './logic'
 
@@ -57,7 +57,7 @@ export function Rules() {
       <li key={r.id} className="list-row st-row">
         <CategoryIcon category={byId.get(r.categoryId)} />
         <span className="grow">
-          <span className="strong">{title(r)}</span>{when && <span className="text-2">, {when}</span>}
+          <span className="strong">{title(r)}</span>{when && <span className="text-2">, <Masked>{when}</Masked></span>}
           <span className="hint">{byId.get(r.categoryId)?.name ?? 'Deleted category'}{r.classification && ` · ${TYPES[r.classification]}`}</span>
         </span>
         {!r.learned && list.length > 1 && (

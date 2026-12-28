@@ -181,4 +181,3 @@ export const originalFields = (value: unknown): [string, string][] => {
   if (typeof value === 'object') return Object.entries(value).filter(([, v]) => text(v) !== '').slice(0, 100).map(([k, v]) => [k, text(v)])
   return [['Text', text(value)]]
 }
-export const hideDigits = (s: string) => s.replace(/\d/g, '•')

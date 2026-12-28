@@ -6,7 +6,7 @@ import { fmtDate, fmtDay, fmtMonth, fmtMonthShort } from '@/core/dates'
 import { money0 } from '@/core/money'
 import type { LedgerData } from '@/core/types'
 import { forecast, type Forecast } from '@/engine'
-import { Badge, Button, Card, EmptyState, MerchantAvatar, Money, Segmented, Stat, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, Card, EmptyState, Masked, MerchantAvatar, Money, Segmented, Stat, useMoneyText, usePrivacy } from '@/ui'
 import { useLedgerData } from '../goals/use-ledger-data'
 import { Callout } from './Callout'
 import './cash-flow.css'
@@ -42,7 +42,7 @@ export default function CashFlowPage() {
       <div className="grid grid-main">
         <Events data={data} f={f} today={today} measure={measure} />
         <div className="stack">
-          <Card title="What this assumes"><ul className="cf-notes">{f.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></Card>
+          <Card title="What this assumes"><ul className="cf-notes">{f.assumptions.map((a) => <li key={a}><Masked>{a}</Masked></li>)}</ul></Card>
           <Card title="Thinking about a change?">
             <p className="text-2">Try a purchase, a raise or a cancelled subscription against this same forecast.</p>
             <Button className="cf-try" icon={<FlaskConical size={17} />} onClick={() => navigate(href('what-if'))}>Open the simulator</Button>
@@ -93,7 +93,7 @@ function Projection({ data, f, today, horizon, setHorizon, measure, setMeasure }
               <span className="figure figure-xl"><Money value={valueOf(end, measure)} precision="whole" /></span>
               {change !== 0 && <Badge tone={change > 0 ? 'positive' : 'negative'}><Money value={change} precision="whole" sign="always" /></Badge>}
             </div>
-            <div className="text-2">Compared with {text.money0(now)} today.</div>
+            <div className="text-2"><Masked>Compared with {text.money0(now)} today.</Masked></div>
           </div>
           <div className="cf-controls">
             <Segmented<Horizon> label="Period" value={horizon} onChange={setHorizon} options={[{ value: '3', label: '3 months' }, { value: '6', label: '6 months' }, { value: '12', label: '1 year' }]} />

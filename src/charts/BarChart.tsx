@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Empty, PALETTE, Tooltip, activate, axisLabels, clamp, cx, formatters, rove, useDismiss, useSize, type Formatter, type FrameProps, type TipRow, type ValueProps } from './common'
+import { Empty, PALETTE, SvgText, Tooltip, activate, axisLabels, clamp, cx, formatters, labelWidth, rove, useDismiss, useSize, type Formatter, type FrameProps, type TipRow, type ValueProps } from './common'
 import { niceScale, placeLabels, textWidth, truncate } from './scale'
 
 export interface BarDatum<K extends string = string> {
@@ -58,7 +58,7 @@ export function BarChart<K extends string, D extends BarDatum<K>>({
   const nice = niceScale(lo, hi, clamp(Math.floor(plotH / 52), 2, 5), true)
   const scale = axis || (!lo && !hi) ? nice : { ...nice, min: lo, max: hi }
   const yLabels = axis ? axisLabels(scale.ticks, formatValue, formatAxis, hideValues) : []
-  const left = axis ? Math.ceil(Math.max(...yLabels.map((t) => textWidth(t)))) + 14 : 0
+  const left = axis ? Math.ceil(Math.max(...yLabels.map((t) => labelWidth(t)))) + 14 : 0
   const plotW = Math.max(10, W - left)
   const band = plotW / data.length
   const Y = (v: number) => top + ((scale.max - v) / (scale.max - scale.min)) * plotH
@@ -98,7 +98,7 @@ export function BarChart<K extends string, D extends BarDatum<K>>({
             {axis && scale.ticks.map((t, k) => (
               <g key={t}>
                 <line className={t === 0 && scale.min < 0 ? 'lc-zero' : 'lc-grid'} x1={left} x2={W} y1={Math.round(Y(t)) + 0.5} y2={Math.round(Y(t)) + 0.5} />
-                <text className="lc-tick" x={left - 12} y={Y(t) + 4} textAnchor="end">{yLabels[k]}</text>
+                <SvgText className="lc-tick" x={left - 12} y={Y(t) + 4} anchor="end" text={yLabels[k]} />
               </g>
             ))}
             {!axis && <line className="lc-grid" x1={0} x2={W} y1={Math.round(zero) + 0.5} y2={Math.round(zero) + 0.5} />}

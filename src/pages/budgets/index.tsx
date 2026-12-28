@@ -7,7 +7,7 @@ import type { Budget, Category, Cents, ISODate, ISOMonth } from '@/core/types'
 import { HeaderControls, href, MonthSwitcher, setQuery, useMedia, useMonth, useRoute, useToday } from '@/app'
 import { DayHeatmap, Gauge, Legend, LineChart } from '@/charts'
 import { budgetOverview, budgetPace, byCategory, byDay, type BudgetStatus, type BudgetTotal, type CategoryGroup } from '@/engine'
-import { Badge, Button, Card, CategoryIcon, EmptyState, Money, ProgressBar, Segmented, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, Card, CategoryIcon, EmptyState, Masked, Money, ProgressBar, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import { BudgetDialog } from './BudgetDialog'
 import { DayDialog } from './DayDialog'
 import { TemplatesDialog } from './TemplatesDialog'
@@ -130,7 +130,7 @@ function GaugePanel({ total, count, today }: { total: BudgetTotal; count: number
             <div className={`bud-left ${total.left < 0 ? 'text-negative' : ''}`}><Money value={total.left} sign="never" precision="whole" /></div>
             <div className="text-3">{total.left < 0 ? 'over' : 'left of'} <Money value={total.limit} precision="whole" /></div>
           </Gauge>
-          <p className="bud-advice text-2">{text.before}{text.amount && <b>{text.amount}</b>}{text.after}</p>
+          <p className="bud-advice text-2"><Masked>{text.before}{text.amount && <b>{text.amount}</b>}{text.after}</Masked></p>
         </>
       ) : <EmptyState compact title="No budget set">{total.month < monthOf(today) ? `Your spending in ${name} had no limit to compare with.` : 'Add one to see what is safe to spend each day.'}</EmptyState>}
     </section>
@@ -157,7 +157,7 @@ function BudgetCard({ b, category, month, today, before, compareTo, onEdit }: {
         <CategoryIcon category={category} size="lg" />
         <div className="grow">
           <h3><button type="button" className="bud-open" onClick={onEdit} aria-label={`Edit ${b.categoryName} budget`}>{b.categoryName}</button></h3>
-          <div className="hint truncate">{sub}</div>
+          <div className="hint truncate"><Masked>{sub}</Masked></div>
         </div>
         <Badge tone={words.tone} icon={b.state === 'over' ? <TriangleAlert aria-hidden /> : undefined}>{words.badge}</Badge>
       </header>
@@ -165,9 +165,9 @@ function BudgetCard({ b, category, month, today, before, compareTo, onEdit }: {
       <ProgressBar value={b.limit > 0 ? b.used : b.left < 0 ? 1 : 0} pace={month < monthOf(today) && b.elapsed >= 1 ? undefined : b.elapsed} color={color} label={`${b.categoryName} budget used`} />
       <div className="between text-3 text-sm bud-of"><span><Money value={b.spent} /> of <Money value={b.limit} precision={b.limit % 100 ? 'cents' : 'whole'} /></span>{b.limit > 0 && <span className="num">{pct(b.used)}</span>}</div>
       <footer className="between text-sm">
-        <span className="text-2">{words.note}</span>
+        <span className="text-2"><Masked>{words.note}</Masked></span>
         <span className="text-3 truncate" title={`Compared with ${fmtDay(monthStart(previous))} to ${fmtDay(compareTo)}`}>
-          {!before ? `Nothing in ${monthName(previous)}` : Math.abs(diff) < 50 ? `Same as ${span}` : `${money0(Math.abs(diff))} ${diff < 0 ? 'below' : 'above'} ${span}`}
+          <Masked>{!before ? `Nothing in ${monthName(previous)}` : Math.abs(diff) < 50 ? `Same as ${span}` : `${money0(Math.abs(diff))} ${diff < 0 ? 'below' : 'above'} ${span}`}</Masked>
         </span>
       </footer>
     </article>

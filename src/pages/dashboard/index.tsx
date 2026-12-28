@@ -5,7 +5,7 @@ import { monthEnd, monthOf, monthStart } from '@/core/dates'
 import { defaultSettings, snapshot, useLedger } from '@/core/store'
 import type { WidgetId } from '@/core/types'
 import { budgetOverview, forecast, summary } from '@/engine'
-import { Button, EmptyState, useMoneyText } from '@/ui'
+import { Button, EmptyState, Masked, useMoneyText } from '@/ui'
 import { billsDue } from './bills'
 import { Customize } from './Customize'
 import { layoutSpans, normaliseWidgets } from './layout'
@@ -86,7 +86,7 @@ export default function Dashboard() {
       <HeaderControls><MonthSwitcher value={month} onChange={setMonth} /></HeaderControls>
       <div className="page-head">
         <h2>Good {partOfDay()}{name && `, ${name}`}</h2>
-        <p>{empty ? 'Add an account to start seeing your money here.' : sentence}</p>
+        <p>{empty ? 'Add an account to start seeing your money here.' : <Masked>{sentence}</Masked>}</p>
         {!empty && <Button variant="ghost" icon={<LayoutDashboard size={17} strokeWidth={1.75} aria-hidden />} onClick={() => setCustomizing(true)}>Customize</Button>}
       </div>
 

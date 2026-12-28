@@ -12,7 +12,7 @@ import {
   netWorthSeries, portfolio, postOccurrence, summary, trackedFrom, worthChange, type BudgetStatus, type Forecast, type Insight, type Summary,
 } from '@/engine'
 import {
-  AccountIcon, Button, Card, CategoryIcon, EmptyState, Icon, IconButton, MerchantAvatar, Money, ProgressBar, Segmented,
+  AccountIcon, Button, Card, CategoryIcon, EmptyState, Icon, IconButton, Masked, MerchantAvatar, Money, ProgressBar, Segmented,
   toast, toastUndo, usePrivacy,
 } from '@/ui'
 import { EstimateNote, TrackedNote } from '../accounts/shared'
@@ -375,7 +375,7 @@ export function InsightsWidget({ view }: Props) {
           {found.slice(0, 4).map((n, i) => (
             <li key={n.id}>
               <span className={`tile tile-md tone-${TONE[n.tone]}`} aria-hidden><Icon name={insightIcon(n.id)} size={17} /></span>
-              <div className="grow"><a href={n.route}>{n.title}</a><p>{n.body}</p></div>
+              <div className="grow"><a href={n.route}><Masked>{n.title}</Masked></a><p><Masked>{n.body}</Masked></p></div>
               <IconButton size="sm" data-row-action label={`Dismiss: ${n.title}`} icon={<X size={15} />} onClick={() => dismiss(n, i)} />
             </li>
           ))}

@@ -5,7 +5,7 @@ import { fmtDate } from '@/core/dates'
 import { money0, pct } from '@/core/money'
 import type { ISODate } from '@/core/types'
 import type { WhatIf } from '@/engine'
-import { Card, EmptyState, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
+import { Card, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import { Callout } from '../cash-flow/Callout'
 import type { Horizon } from './draft'
 
@@ -26,8 +26,8 @@ function Metric({ label, before, after, better }: { label: string; before: strin
   return (
     <div>
       <div className="stat-label">{label}</div>
-      <div className={`figure figure-lg ${tone}`}>{after}</div>
-      <div className="stat-sub">was {before}</div>
+      <div className={`figure figure-lg ${tone}`}><Masked>{after}</Masked></div>
+      <div className="stat-sub">was <Masked>{before}</Masked></div>
     </div>
   )
 }
@@ -57,9 +57,9 @@ export const Results = memo(function Results({ result, today, horizon, onHorizon
               <div className="stat-label">Cash and savings on {fmtDate(scenario.end)}</div>
               <div className="row-wrap wi-figure">
                 <span className="figure figure-xl"><Money value={end.balance} precision="whole" /></span>
-                {delta !== 0 && <span className={`badge tone-${delta > 0 ? 'positive' : 'negative'}`}>{delta > 0 && !hidden ? '+' : ''}{text.money0(delta)}</span>}
+                {delta !== 0 && <span className={`badge tone-${delta > 0 ? 'positive' : 'negative'}`}>{delta > 0 && !hidden ? '+' : ''}<Masked>{text.money0(delta)}</Masked></span>}
               </div>
-              <div className="text-2">Compared with {text.money0(was.balance)} if nothing changes.</div>
+              <div className="text-2"><Masked>Compared with {text.money0(was.balance)} if nothing changes.</Masked></div>
             </div>
             <Segmented<Horizon> label="Period" value={horizon} onChange={onHorizon} options={[{ value: '6', label: '6 months' }, { value: '12', label: '1 year' }, { value: '24', label: '2 years' }]} />
           </div>
@@ -85,7 +85,7 @@ export const Results = memo(function Results({ result, today, horizon, onHorizon
           : <EmptyState compact title="No goals in progress">Add a <a className="link" href={href('goals')}>savings goal</a> to see how your decisions move its finish date.</EmptyState>}
       </Card>
       <Card title="What this assumes">
-        <ul className="cf-notes">{[...scenario.assumptions, ...result.assumptions].map((a) => <li key={a}>{a}</li>)}</ul>
+        <ul className="cf-notes">{[...scenario.assumptions, ...result.assumptions].map((a) => <li key={a}><Masked>{a}</Masked></li>)}</ul>
       </Card>
     </div>
   )

@@ -23,6 +23,13 @@ export const moneyK = (c: Cents) =>
   minus(nf('k', { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format((c || 0) / 100)).replace('K', 'k')
 /** +$1.00 or −$1.00 */
 export const moneySigned = (c: Cents) => (c > 0 ? '+' : '') + money(c)
+/**
+ * Stands for an amount in privacy mode. Text keeps this marker so that sentences can still be put together;
+ * Masked in src/ui and SvgText in src/charts draw it as a blurred bar.
+ */
+export const HIDDEN_AMOUNT = '•••••'
+/** Hides every number in text of unknown origin, such as a line from a statement. */
+export const hideNumbers = (s: string) => s.replace(/\p{Sc}?\d(?:[\d.,’'/\u00a0\u202f-]*\d)?/gu, HIDDEN_AMOUNT)
 export const pct = (ratio: number, digits = 0) => (Number.isFinite(ratio) ? minus(`${(ratio * 100).toFixed(digits)}%`) : '0%')
 export const currencySymbol = () =>
   nf('full', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '$'

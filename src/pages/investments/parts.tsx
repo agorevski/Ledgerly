@@ -1,7 +1,8 @@
+import { HIDDEN_AMOUNT } from '@/core/money'
 import type { ActivityKind, AssetClass, ContributionSource, Decimal } from '@/core/types'
 import { useLedger } from '@/core/store'
 import { Dec, isPosition, type CostMethod, type Entry, type Issue, type IssueCode, type Term } from '@/engine'
-import { HIDDEN_AMOUNT, usePrivacy, type Tone } from '@/ui'
+import { usePrivacy, type Tone } from '@/ui'
 import { numberText } from '../accounts/logic'
 
 export const CLASSES: Record<AssetClass, { label: string; color: string }> = {

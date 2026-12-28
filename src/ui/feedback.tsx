@@ -5,6 +5,7 @@ import { create } from 'zustand'
 import { useLedger } from '@/core/store'
 import { Button } from './controls'
 import { Dialog } from './layers'
+import { Masked } from './masked'
 
 export interface ToastOptions {
   message: string
@@ -62,7 +63,7 @@ function ToastCard({ item }: { item: ToastItem }) {
       onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}
     >
       <Glyph size={18} aria-hidden />
-      <span className="grow">{message}</span>
+      <span className="grow"><Masked>{message}</Masked></span>
       {action && <button type="button" className="toast-action" onClick={() => { dismissToast(id); action.onClick() }}>{action.label}</button>}
       <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => dismissToast(id)}><X size={16} /></button>
     </div>
@@ -102,7 +103,7 @@ export function UIHost() {
           </>
         }
       >
-        {c?.message && <p className="text-2">{c.message}</p>}
+        {c?.message && <p className="text-2"><Masked>{c.message}</Masked></p>}
       </Dialog>
       {createPortal(
         <div className="toasts" role="status" aria-live="polite">{list.map((t) => <ToastCard key={t.key} item={t} />)}</div>,

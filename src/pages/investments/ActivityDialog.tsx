@@ -5,7 +5,7 @@ import { currencySymbol } from '@/core/money'
 import { coldTable, newId, put, snapshot, type Change } from '@/core/store'
 import type { ActivityKind, Cents, ContributionSource, Holding, LedgerData, Trade } from '@/core/types'
 import { bookRows, Dec, investmentBook, openLots, portfolio, type OpenLot } from '@/engine'
-import { AccountIcon, Button, Checkbox, DatePicker, Dialog, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, toastUndo, useMoneyText } from '@/ui'
+import { AccountIcon, Button, Checkbox, DatePicker, Dialog, Masked, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, toastUndo, useMoneyText } from '@/ui'
 import { openingChanges, planOpenings } from '@/data/opening'
 import { statedCounts, withStatedShares, type StatedCount } from '@/integrations/pipeline/positions'
 import '../transactions/transactions.css'
@@ -216,7 +216,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
           <p className="hint span">{form.kind === 'contribution' || form.kind === 'distribution' ? 'If the money moved to or from another account in Ledgerly, add a transfer instead, so that it is not counted twice.' : 'If you already added this as an income transaction, do not add it again here.'}</p>
         )}
         {result && form.kind === 'buy' && !form.owned && result.cash < 0 && account && (
-          <p className="wl-note tone-warning span"><span>This takes the cash in {account.name} to {text.money(result.cash)}. If you moved money in to pay for it, add that transfer too.</span></p>
+          <p className="wl-note tone-warning span"><span><Masked>This takes the cash in {account.name} to {text.money(result.cash)}. If you moved money in to pay for it, add that transfer too.</Masked></span></p>
         )}
         {openings.length > 0 && <div className="span"><OpeningNote plans={openings} choices={choices} onChange={setChoices} tried={tried} /></div>}
         {!staysTrade(form, original) && <TextField className="span" label="Note" value={form.note} onChange={(note) => set({ note })} placeholder="Optional" maxLength={200} />}
@@ -252,7 +252,7 @@ function LotPicker({ lots, form, onPick, error }: { lots: LotChoice[]; form: Act
             <li key={l.activityId}>
               <span className="grow">
                 <span className="strong">{l.acquired ? fmtDate(l.acquired) : `Arrived ${fmtDate(l.arrived)}`}</span>
-                <span className="hint">{shareText(l.quantity)} at {cost === null ? 'an unknown cost' : priceText(cost)} · {TERMS[l.term]}{cost !== null && each !== null && each !== cost ? (each > cost ? ' · gain' : ' · loss') : ''}</span>
+                <span className="hint">{shareText(l.quantity)} at <Masked>{cost === null ? 'an unknown cost' : priceText(cost)}</Masked> · {TERMS[l.term]}{cost !== null && each !== null && each !== cost ? (each > cost ? ' · gain' : ' · loss') : ''}</span>
               </span>
               {rest?.gt(0) && !Dec.min(rest, l.quantity).eq(toDecimal(form.picks[l.activityId] ?? '') ?? 0) && <Button size="sm" variant="ghost" aria-label={`Use shares from ${fmtDate(l.acquired ?? l.arrived)}`} onClick={() => onPick(l.activityId, decimalText(Dec.min(rest, l.quantity).toString()))}>Use</Button>}
               <TextField label={`Shares from ${fmtDate(l.acquired ?? l.arrived)}`} hideLabel inputMode="decimal" placeholder="0" value={form.picks[l.activityId] ?? ''} onChange={(v) => onPick(l.activityId, v)} />

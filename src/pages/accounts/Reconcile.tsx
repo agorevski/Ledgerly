@@ -8,7 +8,7 @@ import type { Account, Cents, LedgerData } from '@/core/types'
 import { clearedBalance, isDebt } from '@/engine'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { onlyAccount } from '@/integrations/pipeline/reconcile'
-import { AccountIcon, Badge, Button, Card, Checkbox, confirm, DatePicker, EmptyState, MerchantAvatar, Money, MoneyInput, toastUndo, useMoneyText } from '@/ui'
+import { AccountIcon, Badge, Button, Card, Checkbox, confirm, DatePicker, EmptyState, Masked, MerchantAvatar, Money, MoneyInput, toastUndo, useMoneyText } from '@/ui'
 import { save } from './actions'
 import { Causes, SOURCE_LABEL, useEvidence } from './Causes'
 import { finishReconcile, reconcile, signed } from './logic'
@@ -154,7 +154,7 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
           {difference ? (
             <>
               <p className="wl-note tone-info"><Info size={17} aria-hidden /><span>
-                {difference > 0 ? `${text.money(difference)} more ${debt ? 'in payments' : 'money in'} is on the statement than you have ticked.` : `${text.money(-difference)} more ${debt ? 'in charges' : 'money out'} is on the statement than you have ticked.`} Look for an entry that is unticked, missing or has the wrong amount.
+                <Masked>{difference > 0 ? `${text.money(difference)} more ${debt ? 'in payments' : 'money in'} is on the statement than you have ticked.` : `${text.money(-difference)} more ${debt ? 'in charges' : 'money out'} is on the statement than you have ticked.`}</Masked> Look for an entry that is unticked, missing or has the wrong amount.
               </span></p>
               {causes.length > 0 && <div className="acc-lead"><p className="strong acc-lead-in">Likely causes</p><Causes causes={causes} data={data} /></div>}
               <Button block onClick={() => void adjust()}>Finish with an adjustment</Button>
