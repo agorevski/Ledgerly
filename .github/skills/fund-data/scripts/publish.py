@@ -1,0 +1,131 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml==6.0.3"]
+# ///
+"""Merge the answers to the open questions into the drafts of gather.py, check them, and save the fund files.
+
+    uv run publish.py VOO MSFT --answers answers.json
+    uv run publish.py VOO --dry-run
+
+answers.json holds only what gather.py could not find. A breakdown given here replaces the whole breakdown of the draft:
+
+    {
+      "MSFT": { "weights": { "sector": "information-technology", "industry": "software" } },
+      "VOO":  { "asOf": "2026-09-30", "data_source": ["https://..."], "weights": { "sector": { "financials": 0.114 } } }
+    }
+
+Any other field of a fund file may be given too, such as name, sourceUrl, basis, note, expenseRatio and companies.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+import repo
+
+FIGURES = {'weights', 'companies', 'expenseRatio'}
+ANSWERS = FIGURES | {'name', 'asOf', 'sourceUrl', 'data_source', 'basis', 'note'}
+
+
+class Refused(Exception):
+    """The file was not saved, and the message says why."""
+
+
+def merge(gathered: dict, answer: dict) -> dict:
+    fund = json.loads(json.dumps(gathered['draft']))
+    if unknown := set(answer) - ANSWERS:
+        raise Refused(f"unknown fields in the answers: {', '.join(sorted(unknown))}")
+    # Figures need a source. Only the sector and the like of a single company are a choice, based on the filing itself.
+    if gathered['kind'] != 'company' and FIGURES & set(answer):
+        if not answer.get('data_source'):
+            raise Refused('the answers have figures but no data_source')
+        if {'weights', 'companies'} & set(answer) and not answer.get('asOf'):
+            raise Refused('the answers have figures but no asOf, the date of those figures')
+
+    for field in ('name', 'sourceUrl', 'basis', 'note', 'expenseRatio', 'companies'):
+        if field in answer:
+            fund[field] = answer[field]
+    for dimension, rows in answer.get('weights', {}).items():
+        fund['weights'][dimension] = {rows: 1.0} if isinstance(rows, str) else rows
+    # One date per file, so the oldest figures decide.
+    if dates := [d for d in (fund.get('asOf'), answer.get('asOf')) if d]:
+        fund['asOf'] = min(dates)
+    fund['data_source'] = list(dict.fromkeys([*fund['data_source'], *answer.get('data_source', [])]))
+    if not fund.get('sourceUrl') and fund['data_source']:
+        fund['sourceUrl'] = fund['data_source'][0]
+    if gathered['kind'] == 'company' and 'note' not in answer and {'sector', 'industry'} & set(answer.get('weights', {})):
+        fund['note'] += ' Sector and industry were chosen from its description of the business.'
+
+    fund['weights'] = {d: rows for d in repo.allowed_keys() if (rows := fund['weights'].get(d))} | {
+        d: rows for d, rows in fund['weights'].items() if rows and d not in repo.allowed_keys()}
+    if not (fund['weights'] or fund.get('companies') or fund.get('expenseRatio') is not None):
+        raise Refused('nothing reliable was found, so there is nothing to save')
+    return fund
+
+
+def still_open(gathered: dict, answer: dict) -> set[str]:
+    """Breakdowns that gather.py could fill only in part, and that nobody answered."""
+    fields = {q['field'] for q in gathered['questions']} - set(answer.get('weights', {}))
+    return fields | ({'region'} - set(answer.get('weights', {})) if 'country' in fields else set())
+
+
+def guard(fund: dict, old: dict | None, allow_loss: bool, partial: set[str] = frozenset()) -> None:
+    """An update must not make a file older or poorer."""
+    if not old:
+        return
+    if old.get('asOf', '') > fund['asOf']:
+        raise Refused(f"the existing file has newer figures ({old['asOf']}, not {fund['asOf']})")
+    lost = [d for d, rows in old['weights'].items() if rows and (d in partial or not fund['weights'].get(d))]
+    lost += [f for f in ('companies', 'expenseRatio') if f in old and not fund.get(f) and fund.get(f) != 0]
+    if lost and not allow_loss:
+        raise Refused(f"this would drop or weaken {', '.join(lost)} in the existing file. Answer them, or use --allow-loss if the old ones are wrong")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('symbols', nargs='+')
+    parser.add_argument('--answers', type=Path, help='a JSON file, kept outside the repository')
+    parser.add_argument('--local', action='store_true', help="for a plan's own code that looks like a ticker: save it in data/exposure/local")
+    parser.add_argument('--allow-loss', action='store_true', help='let the new file have fewer or less complete breakdowns than the existing one')
+    parser.add_argument('--dry-run', action='store_true', help='print the files and save nothing')
+    args = parser.parse_args()
+    answers = json.loads(args.answers.read_text(encoding='utf-8')) if args.answers else {}
+    symbols = [s.strip().upper() for s in args.symbols]
+    if stray := set(answers) - set(symbols):
+        parser.error(f"answers.json has symbols that were not named: {', '.join(sorted(stray))}")
+
+    failed = False
+    for symbol in symbols:
+        try:
+            source = repo.draft_path(symbol)
+            if not source.exists():
+                raise Refused('there is no draft. Run gather.py first')
+            gathered = json.loads(source.read_text(encoding='utf-8'))
+            if gathered['draft']['fetchedOn'] != date.today().isoformat():
+                raise Refused('the draft is from another day. Run gather.py again')
+            answer = answers.get(symbol, {})
+            fund = merge(gathered, answer)
+            guard(fund, repo.existing_fund(symbol), args.allow_loss, still_open(gathered, answer))
+            fund['updated_date'] = datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+            local = args.local or not repo.is_listed(symbol)
+            text = repo.to_yaml(fund)
+            if errors := repo.problems(symbol, text, local):
+                raise Refused('; '.join(errors))
+            path = repo.path_of(symbol, local)
+            if args.dry_run:
+                print(f'# {path.relative_to(repo.ROOT)}\n{text}')
+                continue
+            repo.save_text(path, text)
+            print(f"saved    {path.relative_to(repo.ROOT)}  figures from {fund['asOf']}, has {', '.join(fund['weights']) or 'no breakdowns'}")
+        except (Refused, ValueError) as error:
+            failed = True
+            print(f'REFUSED  {symbol}: {error}')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

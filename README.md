@@ -131,14 +131,16 @@ currency, company size and style, bond quality and maturity, tax treatment, inst
 Enter a breakdown yourself, or use published figures. Ledgerly includes them for common index funds, copied from
 issuer documents and labelled with date and source. For other funds, or newer figures:
 
-1. Install and sign in to GitHub Copilot CLI, Claude Code or OpenCode. Ledgerly must be running from this folder.
+1. Install and sign in to GitHub Copilot CLI, Claude Code or OpenCode, and install [uv](https://docs.astral.sh/uv/). Ledgerly must be
+   running from this folder. The SEC requires a contact email, so set one: `export EDGAR_IDENTITY="Ledgerly fund research <email>"`.
 2. On the Exposure page, choose **Get published data** for a fund, or **Update all**. Your AI tool opens in a terminal and
-   looks for the figures in the issuer's documents.
+   runs scripts that calculate the figures from SEC filings. It then looks in the issuer's documents for what is missing.
 3. When it has finished, choose **Refresh**.
 
 You can also open the tool in this folder yourself and ask, for example, "Get the fund data for VOO and BND".
 
-The AI provider sees the tickers and names of the funds, never your balances or transactions. Figures for listed funds
+The AI provider sees the tickers and names of the funds, never your balances or transactions. The SEC sees your contact email and which
+filings are read. Figures for listed funds
 are saved in `data/exposure`. Those for other funds, such as workplace plan funds, go to `data/exposure/local`. Git tracks
 both folders, so anything you commit there and push is public. A workplace plan's fund can hint at where you work.
 Fund files are YAML in both folders, and record when they were last updated (`updated_date`) and every source (`data_source`).

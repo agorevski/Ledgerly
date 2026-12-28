@@ -1,12 +1,16 @@
 # Where to find fund figures
 
-Good sources that were used for Ledgerly and worked. Read the page for your fund before you search the web.
+Good sources that were used for Ledgerly and worked. `gather.py` reads the SEC filings by itself, so these pages are for the questions it leaves
+open. Read the page for your fund before you search the web.
 
 | Fund | Read |
 | --- | --- |
 | A mutual fund or ETF with a ticker | [fund-issuers.md](fund-issuers.md) |
 | A workplace plan's fund, such as a collective trust or target date trust | [workplace-plans.md](workplace-plans.md) |
-| A single company, or a fund whose issuer publishes too little | [sec-filings.md](sec-filings.md) |
+| What the scripts read at the SEC, and its limits | [sec-filings.md](sec-filings.md) |
+
+`company_tickers.json` and `company_tickers_mf.json` are unchanged copies of the SEC's lists, and `company_tickers.versions.json` holds their dates. Only
+`scripts/sec_tickers.py` changes them.
 
 ## Adding a source
 
