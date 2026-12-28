@@ -1,11 +1,14 @@
 import type { ExposureProfile } from '@/core/types'
 import { profileOf, type FundFile } from './exposure-format'
+import { parseFundText } from './fund-file'
 
 export * from './exposure-keys'
 
 /** The files in data/exposure when the app was built. data/exposure/local is never bundled. */
 const FILES = Object.fromEntries(
-  Object.values(import.meta.glob<FundFile>('../../data/exposure/*.json', { eager: true, import: 'default' })).map((f) => [f.symbol, f]),
+  Object.values(import.meta.glob<string>('../../data/exposure/*.yaml', { eager: true, query: '?raw', import: 'default' }))
+    .map((text) => parseFundText(text) as FundFile)
+    .map((f) => [f.symbol, f]),
 )
 const BUILT_IN = Object.fromEntries(Object.entries(FILES).map(([symbol, f]) => [symbol, profileOf(f)]))
 export const builtInFiles = (): Record<string, FundFile> => FILES

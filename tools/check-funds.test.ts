@@ -9,13 +9,13 @@ const TODAY = '2026-08-31'
 let dir: string
 
 const put = (file: string, change: Record<string, unknown> = {}) => {
-  const symbol = file.replace('local/', '').replace(/\.(json|yaml)$/, '')
+  const symbol = file.replace('local/', '').replace(/\.yaml$/, '')
   const fund = {
     symbol, name: 'Example fund', asOf: '2026-06-30', sourceUrl: 'https://example.com/fund.pdf', fetchedOn: '2026-08-01',
-    ...(file.endsWith('.yaml') ? { updated_date: '2026-08-01T09:30:00-07:00', data_source: ['https://example.com/fund.pdf', 'Plan fact sheet, June 2026'] } : {}),
+    updated_date: '2026-08-01T09:30:00-07:00', data_source: ['https://example.com/fund.pdf', 'Plan fact sheet, June 2026'],
     weights: { country: { US: 0.9 } }, ...change,
   }
-  writeFileSync(join(dir, file), file.endsWith('.yaml') ? stringify(fund) : JSON.stringify(fund))
+  writeFileSync(join(dir, file), stringify(fund))
 }
 
 beforeEach(() => {
@@ -26,10 +26,10 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
 describe('checkFunds', () => {
   it('accepts good files in both folders, and a missing local folder', () => {
-    put('AAA.json')
+    put('AAA.yaml')
     put('local/PLAN-2050.yaml')
     expect(checkFunds(dir, TODAY)).toEqual([
-      { file: 'AAA.json', errors: [], warnings: [] },
+      { file: 'AAA.yaml', errors: [], warnings: [] },
       { file: 'local/PLAN-2050.yaml', errors: [], warnings: [] },
     ])
     rmSync(join(dir, 'local'), { recursive: true })
@@ -37,23 +37,23 @@ describe('checkFunds', () => {
   })
 
   it('keeps unlisted symbols out of the shared folder', () => {
-    put('PLAN-2050.json')
+    put('PLAN-2050.yaml')
     expect(checkFunds(dir, TODAY)[0].errors).toEqual([expect.stringContaining('data/exposure/local')])
   })
 
-  it('reports format problems and bad JSON, and still checks the other files', () => {
-    put('AAA.json', { weights: { country: { US: 90 } } })
-    writeFileSync(join(dir, 'BBB.json'), '{ "symbol": ')
-    writeFileSync(join(dir, 'CCC.json'), 'null')
-    put('DDD.json')
+  it('reports format problems and unreadable YAML, and still checks the other files', () => {
+    put('AAA.yaml', { weights: { country: { US: 90 } } })
+    writeFileSync(join(dir, 'BBB.yaml'), '{ "symbol": ')
+    writeFileSync(join(dir, 'CCC.yaml'), 'null')
+    put('DDD.yaml')
     const reports = checkFunds(dir, TODAY)
     expect(reports.map((r) => r.errors.length > 0)).toEqual([true, true, true, false])
     expect(reports[1].errors[0]).toMatch(/^cannot be read/)
   })
 
   it('only warns about duplicates and figures older than six months', () => {
-    put('AAA.json', { asOf: '2026-02-28' })
-    put('BBB.json', { asOf: '2026-02-27' })
+    put('AAA.yaml', { asOf: '2026-02-28' })
+    put('BBB.yaml', { asOf: '2026-02-27' })
     put('local/AAA.yaml')
     const reports = checkFunds(dir, TODAY)
     expect(reports.flatMap((r) => r.errors)).toEqual([])
@@ -61,16 +61,16 @@ describe('checkFunds', () => {
   })
 
   it('checks only the symbols asked for, in any case, and reports missing ones', () => {
-    put('AAA.json')
-    put('BBB.json', { name: '' })
+    put('AAA.yaml')
+    put('BBB.yaml', { name: '' })
     expect(checkFunds(dir, TODAY, ['aaa', 'zzz'])).toEqual([
-      { file: 'AAA.json', errors: [], warnings: [] },
-      { file: 'ZZZ.json', errors: ['does not exist'], warnings: [] },
+      { file: 'AAA.yaml', errors: [], warnings: [] },
+      { file: 'ZZZ.yaml', errors: ['does not exist'], warnings: [] },
     ])
   })
 
   const local = (change: Record<string, unknown>) => { put('local/PLAN-1.yaml', change); return checkFunds(dir, TODAY)[0].errors }
-  it('wants a local file to say when it was updated and where every figure came from', () => {
+  it('wants a file to say when it was updated and where every figure came from', () => {
     expect(local({})).toEqual([])
     expect(local({ updated_date: undefined, data_source: undefined })).toEqual([expect.stringContaining('updated_date'), expect.stringContaining('data_source')])
     for (const v of ['2026-08-01', '2026-08-01T09:30:00', '2026-02-30T09:30:00Z', 'yesterday', 5]) expect(local({ updated_date: v }), String(v)).toEqual([expect.stringContaining('needs updated_date')])
@@ -84,16 +84,17 @@ describe('checkFunds', () => {
     expect(local({ data_source: [main, main] })).toEqual(['lists a data_source twice'])
     expect(local({ data_source: [main, ' '] })).toHaveLength(1)
   })
-  it('checks these fields in a shared file only when it has them', () => {
-    put('AAA.json', { updated_date: 'soon' })
-    put('BBB.json')
-    expect(checkFunds(dir, TODAY).map((r) => r.errors.length)).toEqual([1, 0])
+  it('checks updated_date and data_source in shared files too', () => {
+    put('AAA.yaml', { updated_date: 'soon' })
+    put('BBB.yaml', { data_source: undefined })
+    put('CCC.yaml')
+    expect(checkFunds(dir, TODAY).map((r) => r.errors.length)).toEqual([1, 1, 0])
   })
-  it('keeps YAML in the local folder and JSON in the shared one', () => {
+  it('reports JSON and .yml files instead of reading them', () => {
     put('AAA.yaml')
-    put('local/PLAN-1.json')
-    writeFileSync(join(dir, 'local/PLAN-2.yml'), 'symbol: PLAN-2')
-    expect(checkFunds(dir, TODAY).map((r) => r.errors)).toEqual([[expect.stringContaining('.json')], [expect.stringContaining('PLAN-1.yaml')], [expect.stringContaining('PLAN-2.yaml')]])
+    writeFileSync(join(dir, 'BBB.json'), '{}')
+    writeFileSync(join(dir, 'local/PLAN-1.yml'), 'symbol: PLAN-1')
+    expect(checkFunds(dir, TODAY).map((r) => r.errors)).toEqual([[], [expect.stringContaining('must be a YAML file')], [expect.stringContaining('must be a YAML file')]])
   })
   it('reads YAML safely: Norway stays Norway, and repeated keys and aliases are refused', () => {
     const write = (weights: string) => {

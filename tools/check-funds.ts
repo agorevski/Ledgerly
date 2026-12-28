@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isListed, problemsIn } from '../src/data/exposure-format.ts'
-import { isFundFile, LOCAL_EXTENSION, parseFundText, stemOf, wrongKind } from './fund-file.ts'
+import { isFundFile, parseFundText, stemOf, wrongKind } from '../src/data/fund-file.ts'
 
 /** Checks data/exposure and data/exposure/local. Run by plain Node: npm run check:funds [-- SYMBOL ...] */
 
@@ -43,12 +43,12 @@ export const checkFunds = (dir: string, today: string, symbols: string[] = []): 
     const errors: string[] = []
     const warnings: string[] = []
     if (isShared && !isListed(stem(name))) errors.push('is not a listed ticker, so it belongs in data/exposure/local')
-    if (isShared && localSymbols.has(stem(name))) warnings.push(`is also in local/${stem(name)}${LOCAL_EXTENSION}`)
-    const kind = wrongKind(name, !isShared)
+    if (isShared && localSymbols.has(stem(name))) warnings.push(`is also in local/${stem(name)}.yaml`)
+    const kind = wrongKind(name)
     if (kind) return { file, errors: [...errors, kind], warnings }
     let value: unknown
     try {
-      value = parseFundText(name, readFileSync(join(dir, file), 'utf8'))
+      value = parseFundText(readFileSync(join(dir, file), 'utf8'))
     } catch (e) {
       errors.push(`cannot be read: ${(e as Error).message}`)
       return { file, errors, warnings }
@@ -63,7 +63,7 @@ export const checkFunds = (dir: string, today: string, symbols: string[] = []): 
   const chosen = (name: string) => !wanted.size || wanted.has(stem(name))
   const reports = [...shared.filter(chosen).map((f) => check(f, true)), ...local.filter(chosen).map((f) => check(f, false))]
   const found = new Set([...shared, ...local].map(stem))
-  for (const s of wanted) if (!found.has(s)) reports.push({ file: `${s}.json`, errors: ['does not exist'], warnings: [] })
+  for (const s of wanted) if (!found.has(s)) reports.push({ file: `${s}.yaml`, errors: ['does not exist'], warnings: [] })
   return reports
 }
 

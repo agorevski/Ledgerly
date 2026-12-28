@@ -3,7 +3,7 @@ import type { FundFile } from './exposure-format'
 
 const DAY = '2026-12-27'
 const fund = (symbol: string, over: Partial<FundFile> = {}): FundFile =>
-  ({ symbol, name: `${symbol} Fund`, asOf: '2026-11-30', fetchedOn: '2026-12-20', sourceUrl: 'https://example.com/f', weights: { region: { us: 1 } }, ...over })
+  ({ symbol, name: `${symbol} Fund`, asOf: '2026-11-30', fetchedOn: '2026-12-20', sourceUrl: 'https://example.com/f', updated_date: '2026-12-20T10:00:00Z', data_source: ['https://example.com/f'], weights: { region: { us: 1 } }, ...over })
 
 const store = new Map<string, string>()
 const reply = (body: unknown, status = 200) => vi.fn(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }))
@@ -43,7 +43,7 @@ test('a damaged file is named and its last good copy stays, while a removed file
   await a.refreshReferences(DAY)
   vi.stubGlobal('fetch', reply({ files: [fund('AAAQ', { weights: { region: { us: 2 } } })], problems: [{ file: 'local/BBBQ.yaml', problems: ['needs a name'] }] }))
   const answer = await a.refreshReferences(DAY)
-  expect(answer.ok && answer.value.map((p) => p.file)).toEqual(['local/BBBQ.yaml', 'AAAQ.json'])
+  expect(answer.ok && answer.value.map((p) => p.file)).toEqual(['local/BBBQ.yaml', 'AAAQ.yaml'])
   expect(a.findReference('AAAQ')?.weights.region).toEqual([{ key: 'us', weight: 1 }])
   expect(a.findReference('BBBQ')).toBeDefined()
   expect(a.findReference('CCCQ')).toBeUndefined()
@@ -93,7 +93,7 @@ test('erasing leaves no fund symbols behind', async () => {
 })
 
 test('a damaged private file never lets a built-in fund of the same code take its place', async () => {
-  const problems = [{ file: 'local/VTI.yaml', problems: ['is not valid JSON'] }, { file: 'BND.json', problems: ['is not valid JSON'] }]
+  const problems = [{ file: 'local/VTI.yaml', problems: ['is not valid YAML'] }, { file: 'BND.yaml', problems: ['is not valid YAML'] }]
   const a = await visit()
   // The shared VTI file was in use before, which says nothing about the private one.
   vi.stubGlobal('fetch', reply({ files: [a.builtInFiles().VTI], problems: [] }))
@@ -146,10 +146,10 @@ test('splits a list the server would refuse, without losing a fund', async () =>
   for (const g of launchGroups(list(200, '\u57fa\u91d1'.repeat(200)))) expect(new TextEncoder().encode(JSON.stringify({ cli: 'opencode', symbols: g })).length).toBeLessThan(64 * 1024)
 })
 
-test('a local fund from the server is read with its update time and sources', async () => {
+test('a fund from the server is read only with its update time and sources', async () => {
   const { checkFiles } = await visit()
-  const tracked = fund('PLAN.2050', { updated_date: '2026-12-20T10:00:00Z', data_source: ['https://example.com/f'] })
   const read = (f: unknown) => checkFiles({ files: [f], problems: [] }, '2026-12-27')
-  expect(Object.keys(read(tracked).files)).toEqual(['PLAN.2050'])
-  expect(read({ ...tracked, data_source: [] }).problems).toEqual([{ file: 'PLAN.2050.yaml', problems: [expect.stringContaining('data_source')] }])
+  expect(Object.keys(read(fund('PLAN.2050')).files)).toEqual(['PLAN.2050'])
+  expect(read({ ...fund('PLAN.2050'), data_source: [] }).problems).toEqual([{ file: 'PLAN.2050.yaml', problems: [expect.stringContaining('data_source')] }])
+  expect(read({ ...fund('VTI'), updated_date: undefined }).problems).toEqual([{ file: 'VTI.yaml', problems: [expect.stringContaining('updated_date')] }])
 })

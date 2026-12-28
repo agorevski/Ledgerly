@@ -1,0 +1,16 @@
+symbol: WDC
+name: Western Digital Corporation
+asOf: 2026-07-03
+sourceUrl: https://www.sec.gov/Archives/edgar/data/106040/000162828026057139/wdc-20260703.htm
+fetchedOn: 2026-12-28
+updated_date: 2026-12-28T13:30:47Z
+data_source:
+  - https://www.sec.gov/Archives/edgar/data/106040/000162828026057139/wdc-20260703.htm
+note: "One company. Figures are from its 10-K for the fiscal year ending 2026-07-03: country is its principal executive office."
+weights:
+  region:
+    us: 1
+  country:
+    US: 1
+companies:
+  Western Digital: 1

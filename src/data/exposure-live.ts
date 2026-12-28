@@ -37,7 +37,7 @@ export const checkFiles = (value: { files: unknown[]; problems: unknown[] }, tod
   const files: Files = {}
   const problems = value.problems.filter((p): p is FileProblem => isObj(p) && typeof p.file === 'string' && Array.isArray(p.problems) && p.problems.every((x) => typeof x === 'string'))
   for (const f of value.files) {
-    const file = isObj(f) && typeof f.symbol === 'string' && f.symbol ? `${f.symbol}${'updated_date' in f ? '.yaml' : '.json'}` : 'A file without a symbol'
+    const file = isObj(f) && typeof f.symbol === 'string' && f.symbol ? `${f.symbol}.yaml` : 'A file without a symbol'
     const wrong = problemsIn(f, file, today)
     if (!wrong.length) files[(f as FundFile).symbol] = f as FundFile
     else if (!problems.some((p) => symbolIn(p.file) === symbolIn(file))) problems.push({ file, problems: wrong })

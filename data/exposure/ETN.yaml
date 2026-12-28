@@ -1,0 +1,18 @@
+symbol: ETN
+name: Eaton Corporation plc
+asOf: 2025-12-31
+sourceUrl: https://www.sec.gov/Archives/edgar/data/1551182/000155118226000007/etn-20251231.htm
+fetchedOn: 2026-12-28
+updated_date: 2026-12-28T13:30:47Z
+data_source:
+  - https://www.sec.gov/Archives/edgar/data/1551182/000155118226000007/etn-20251231.htm
+note: "One company. Figures are from its 10-K for the fiscal year ending 2025-12-31: country is its principal executive office."
+weights:
+  region:
+    europe-developed: 1
+  country:
+    IE: 1
+  currency:
+    USD: 1
+companies:
+  Eaton: 1

@@ -1,0 +1,16 @@
+symbol: MDT
+name: Medtronic plc
+asOf: 2026-04-24
+sourceUrl: https://www.sec.gov/Archives/edgar/data/1613103/000162828026044354/mdt-20260424.htm
+fetchedOn: 2026-12-28
+updated_date: 2026-12-28T13:30:47Z
+data_source:
+  - https://www.sec.gov/Archives/edgar/data/1613103/000162828026044354/mdt-20260424.htm
+note: "One company. Figures are from its 10-K for the fiscal year ending 2026-04-24: country is its principal executive office."
+weights:
+  region:
+    europe-developed: 1
+  country:
+    IE: 1
+companies:
+  Medtronic: 1

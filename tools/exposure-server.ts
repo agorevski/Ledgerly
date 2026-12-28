@@ -6,7 +6,7 @@ import { delimiter, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { isListed, problemsIn, SYMBOL, type FundFile } from '../src/data/exposure-format.ts'
-import { isFundFile, parseFundText, stemOf, wrongKind } from './fund-file.ts'
+import { isFundFile, parseFundText, stemOf, wrongKind } from '../src/data/fund-file.ts'
 
 /**
  * Lets the app read the fund files in data/exposure as they are now, and open a coding CLI that collects missing ones.
@@ -110,16 +110,16 @@ export const readFunds = (root: string, today: string) => {
         problems.push({ file: prefix + name, problems: found })
         if (prefix) files.delete(stemOf(name).toUpperCase())
       }
-      const kind = wrongKind(name, prefix !== '')
+      const kind = wrongKind(name)
       if (kind) { report(kind); continue }
-      if (!SYMBOL.test(stemOf(name))) { report(`must be named after its symbol in capitals, such as ${prefix ? 'PLAN-2050.yaml' : 'VTI.json'}`); continue }
+      if (!SYMBOL.test(stemOf(name))) { report('must be named after its symbol in capitals, such as VTI.yaml'); continue }
       const file = join(root, ...path, name)
       try {
         if (!lstatSync(file).isFile()) { report('is not a normal file'); continue }
         const text = readSmallFile(file)
         if (text === undefined) { report('is too large'); continue }
         let value: unknown
-        try { value = parseFundText(name, text) } catch { report(`is not valid ${prefix ? 'YAML' : 'JSON'}`); continue }
+        try { value = parseFundText(text) } catch { report('is not valid YAML'); continue }
         const found = problemsIn(value, name, today)
         if (!prefix && !isListed(stemOf(name))) found.unshift('is not a listed ticker, so it must not be shared. Move it to data/exposure/local')
         if (found.length) report(...found)

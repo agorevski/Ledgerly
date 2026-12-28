@@ -1,0 +1,39 @@
+symbol: VEA
+name: Vanguard FTSE Developed Markets ETF
+asOf: 2026-09-30
+sourceUrl: https://fund-docs.vanguard.com/F0936.pdf
+fetchedOn: 2026-12-27
+updated_date: 2026-12-28T13:30:47Z
+data_source:
+  - https://fund-docs.vanguard.com/F0936.pdf
+expenseRatio: 0.0003
+weights:
+  region:
+    europe-developed: 0.263
+    japan: 0.219
+    uk: 0.111
+    canada: 0.108
+    emerging-asia: 0.092
+    pacific-developed: 0.056
+  country:
+    JP: 0.219
+    GB: 0.111
+    CA: 0.108
+    KR: 0.092
+    CH: 0.066
+    FR: 0.066
+    DE: 0.062
+    AU: 0.056
+    NL: 0.04
+    ES: 0.029
+companies:
+  Samsung Electronics: 0.032
+  SK hynix: 0.023
+  ASML: 0.022
+  HSBC: 0.011
+  Roche: 0.009
+  Shell: 0.009
+  Royal Bank of Canada: 0.009
+  Novartis: 0.008
+  Mitsubishi UFJ Financial Group: 0.008
+  AstraZeneca: 0.008

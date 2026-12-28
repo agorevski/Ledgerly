@@ -1,0 +1,16 @@
+symbol: AXP
+name: American Express Company
+asOf: 2025-12-31
+sourceUrl: https://www.sec.gov/Archives/edgar/data/4962/000000496226000080/axp-20251231.htm
+fetchedOn: 2026-12-28
+updated_date: 2026-12-28T13:30:47Z
+data_source:
+  - https://www.sec.gov/Archives/edgar/data/4962/000000496226000080/axp-20251231.htm
+note: "One company. Figures are from its 10-K for the fiscal year ending 2025-12-31: country is its principal executive office."
+weights:
+  region:
+    us: 1
+  country:
+    US: 1
+companies:
+  American Express: 1

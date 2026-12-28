@@ -147,10 +147,10 @@ Warn them that the free Plaid trial allows 10 connections in total and that remo
 
 Follow [.github/skills/fund-data/SKILL.md](.github/skills/fund-data/SKILL.md). In short:
 
-- Listed tickers go in `data/exposure/<SYMBOL>.json`, which is public. Anything else, such as a workplace plan's own code, goes in
+- Listed tickers go in `data/exposure/<SYMBOL>.yaml`, which is public. Anything else, such as a workplace plan's own code, goes in
   `data/exposure/local/`, which is also public once committed. Such a fund can
   hint at where the user works, so ask before you commit a new one. Never move those files to the shared folder.
-- Files in `data/exposure/local/` are YAML. Every file you add or change needs `updated_date` and `data_source`.
+- Fund files are YAML in both `data/exposure` and `data/exposure/local`. Every file you add or change needs `updated_date` and `data_source`.
 - Known good sources are in `.github/skills/fund-data/references/`. Add new ones there.
 - Copy figures from the issuer's documents or SEC filings. Never estimate.
 - Run `npm run check:funds` afterwards. The user then presses **Refresh** on the Exposure page.
