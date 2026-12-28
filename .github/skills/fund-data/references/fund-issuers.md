@@ -1,13 +1,13 @@
 # Fund issuers
 
-Last checked: December 2026. `<...>` is a placeholder.
+Last checked: December 2026. `<...>` is a placeholder. `gather.py` reads the files of iShares and State Street by itself.
 
 | Issuer | Best source | Has | Lacks |
 | --- | --- | --- | --- |
 | iShares | Product page and holdings file | Region, country, sector, currency, companies, cost. For bonds, quality and maturity | Company size and style |
 | Vanguard | Fact sheet (PDF) | Countries or regions, top 10 companies, cost. For bonds, quality | Currency. Its sectors are often ICB, not GICS |
 | Fidelity | Institutional fund page | Region, country, sector, currency, companies, cost | |
-| State Street (SPDR) | Fact sheet (PDF) and daily holdings (XLSX) | Sector, companies, cost. For bonds, quality and maturity | Country, for US funds |
+| State Street (SPDR) | Fact sheet (PDF), at the end of each quarter | Sector, companies, cost. For bonds, quality and maturity | Country, for US funds |
 
 ## iShares
 
@@ -17,6 +17,9 @@ Last checked: December 2026. `<...>` is a placeholder.
 - Holdings as CSV, for any month end, with the sector, location and currency of each one:
   `https://www.blackrock.com/varnish-api/blk-one01-product-data/product-data/api/v1/get-fund-document?appType=PRODUCT_PAGE&appSubType=ISHARES&targetSite=us-ishares&locale=en_US&portfolioId=<ID>&component=holdings&userType=individual&asOfDate=<YYYYMMDD>`
 - `Location` is where the company is based. `Market Currency` is where the share trades, so receipts such as ADRs show dollars.
+- Add up `Market Value`, not the weights. Those are rounded, so the many small holdings of a large fund count as nothing.
+- At a weekend there is no file. Take the Friday before.
+- Find an id by ticker in the [list that the product page loads](https://www.ishares.com/us/product-screener/product-screener-v3.1.jsn?dcrPath=/templatedata/config/product-screener-v3/data/en/us-ishares/ishares-product-screener-backend-config&siteEntryPassthrough=true).
 - In `data_source`, list the product page. Add the CSV address too when you calculated from it.
 
 ## Vanguard
@@ -34,7 +37,7 @@ Last checked: December 2026. `<...>` is a placeholder.
 ## State Street (SPDR)
 
 - Fact sheet: `https://www.ssga.com/library-content/products/factsheets/etfs/us/factsheet-us-en-<ticker in lower case>.pdf`
-- Holdings: `https://www.ssga.com/us/en/intermediary/library-content/products/fund-data/etfs/us/holdings-daily-us-en-<ticker in lower case>.xlsx`
+- Holdings: `https://www.ssga.com/us/en/intermediary/library-content/products/fund-data/etfs/us/holdings-daily-us-en-<ticker in lower case>.xlsx`. Its sector column is empty.
 - [Fund finder](https://www.ssga.com/us/en/intermediary/fund-finder)
 
 ## Others

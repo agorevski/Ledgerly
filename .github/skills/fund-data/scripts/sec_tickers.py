@@ -63,6 +63,7 @@ class Tickers:
         self.folder, self.opener, self.smallest = folder, opener, smallest
         self.refreshed = False
         self._index: dict[str, SecId] | None = None
+        self._by_series: dict[str, list[str]] | None = None
 
     def refresh(self) -> list[str]:
         """Download what changed. A broken answer never replaces a good copy. Returns the names of the updated files."""
@@ -79,7 +80,9 @@ class Tickers:
             except urllib.error.HTTPError as error:
                 if error.code == 304:
                     continue
-                raise
+                raise ConnectionError(f'The SEC refused {name}: {error.code} {error.reason}') from error
+            except (urllib.error.URLError, TimeoutError) as error:
+                raise ConnectionError(f'The SEC could not be reached for {name}: {getattr(error, "reason", error)}. The local copies were kept.') from error
             if len(_rows(name, data)) < self.smallest:
                 raise ValueError(f'{name} from the SEC is unexpectedly short, so the old copy was kept')
             _replace(self.folder / name, data)
@@ -88,7 +91,7 @@ class Tickers:
                 versions[name] = version
             _replace(versions_file, (json.dumps(versions, indent=2, sort_keys=True) + '\n').encode())
             updated.append(name)
-        self.refreshed, self._index = True, None
+        self.refreshed, self._index, self._by_series = True, None, None
         return updated
 
     @property
@@ -109,6 +112,16 @@ class Tickers:
     def local(self, ticker: str) -> SecId | None:
         return self.index.get(normal(ticker))
 
+    def of_series(self, series_id: str | None) -> str | None:
+        """The ticker of a fund, when it has only one."""
+        if self._by_series is None:
+            self._by_series = {}
+            for sec in self.index.values():
+                if sec.series_id:
+                    self._by_series.setdefault(sec.series_id, []).append(sec.ticker)
+        found = self._by_series.get(series_id or '', [])
+        return found[0] if len(found) == 1 else None
+
     def lookup(self, ticker: str) -> SecId | None:
         """Local first. On a miss, ask the SEC once per run whether it has a newer list."""
         found = self.local(ticker)
@@ -124,6 +137,13 @@ def main() -> int:
     commands.add_parser('lookup').add_argument('tickers', nargs='+')
     commands.add_parser('refresh')
     args = parser.parse_args()
+    try:
+        return run(args)
+    except (ConnectionError, ValueError) as error:
+        raise SystemExit(str(error)) from error
+
+
+def run(args: argparse.Namespace) -> int:
     tickers = Tickers()
     if args.command == 'refresh':
         print('Updated: ' + (', '.join(tickers.refresh()) or 'nothing, the local copies are current'))

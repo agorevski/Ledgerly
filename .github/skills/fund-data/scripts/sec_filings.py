@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import lru_cache
 
+import issuer_files
 from holdings import Position, issuer_country
 from repo import WORK
 from sec_tickers import SecId, Tickers, identity
@@ -26,6 +27,7 @@ US_STATES = set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD 
 # Below this share of the fund, looking inside a held fund is not worth its requests.
 LOOK_THROUGH_FROM = 0.005
 LARGE_DERIVATIVES = 0.05
+LARGE_FUNDS = 0.1
 MAX_DEPTH = 3
 
 
@@ -52,6 +54,10 @@ class FundData:
     unmatched: list[dict] = field(default_factory=list)
     hedged: list[str] = field(default_factory=list)
     derivatives: float = 0.0
+    # Rows that come ready from the issuer's own files, and the funds they cover.
+    issuer: dict[str, dict[str, float]] = field(default_factory=lambda: {'sector': {}, 'country': {}})
+    issuer_sources: list[str] = field(default_factory=list)
+    own_tables: issuer_files.IssuerTables | None = None
 
 
 # --- Funds ---
@@ -90,11 +96,12 @@ def read_fund(sec: SecId, tickers: Tickers, inside: dict[str, str]) -> FundData 
     info = report.general_info
     name = get_fund_series(sec.series_id).name if sec.series_id else _known(info.series_name) or info.name
     fund = FundData(_tidy(name), info.rep_period_date, [], [])
-    _add_positions(fund, report, 1.0, 1, frozenset(), tickers, {k.casefold(): v for k, v in inside.items()})
+    _add_positions(fund, report, 1.0, 1, frozenset(), tickers, {k.casefold(): v for k, v in inside.items()}, sec.ticker)
     return fund
 
 
-def _add_positions(fund: FundData, report, scale: float, depth: int, above: frozenset, tickers: Tickers, inside: dict) -> None:
+def _add_positions(fund: FundData, report, scale: float, depth: int, above: frozenset, tickers: Tickers, inside: dict,
+                   ticker: str | None) -> None:
     info = report.general_info
     fund.as_of = min(fund.as_of, info.rep_period_date)
     if report.source not in fund.sources:
@@ -107,6 +114,10 @@ def _add_positions(fund: FundData, report, scale: float, depth: int, above: froz
     fund.derivatives += other * scale
     day = date.fromisoformat(info.rep_period_date)
     above = above | {_known(info.series_id) or info.cik}
+    # The files of a fund of funds list the funds, not what is in them.
+    in_funds = sum(float(i.pct_value or 0) for i in report.investments if i.issuer_category == 'RF' and i.asset_category not in ('STIV', 'RA')) / 100
+    placed = in_funds < LARGE_FUNDS and _add_issuer_tables(
+        fund, ticker or tickers.of_series(info.series_id), _known(info.series_name) or info.name, info.rep_period_date, scale)
 
     for item in report.investments:
         if item.is_derivative or item.pct_value is None:
@@ -116,7 +127,7 @@ def _add_positions(fund: FundData, report, scale: float, depth: int, above: froz
             name=_known(item.name) or _known(item.title) or '', weight=share * scale, asset=item.asset_category, issuer=item.issuer_category,
             country=issuer_country(_known(item.investment_country), _known(item.isin)),
             currency=None if hedged else _known(item.currency_code) or _known(item.currency_conditional_code),
-            lei=_known(item.lei), cusip=_known(item.cusip), years=_years(item, day))
+            lei=_known(item.lei), cusip=_known(item.cusip), years=_years(item, day), placed=placed)
         # Funds registered with the SEC are American. Some filers use this code for foreign companies and property trusts too.
         if item.issuer_category == 'RF' and position.country not in (None, 'US'):
             position.issuer = 'CORP'
@@ -129,7 +140,24 @@ def _add_positions(fund: FundData, report, scale: float, depth: int, above: froz
             fund.unmatched.append({'name': position.name, 'weight': round(position.weight, 4)})
             continue
         fund.looked_inside.append(_tidy(position.name))
-        _add_positions(fund, held, share * scale, depth + 1, above, tickers, inside)
+        _add_positions(fund, held, share * scale, depth + 1, above, tickers, inside, None)
+
+
+def _add_issuer_tables(fund: FundData, ticker: str | None, name: str, day: str, scale: float) -> bool:
+    """Adds what the issuer publishes about this fund. True when that includes the countries, which are better than those of N-PORT."""
+    found = issuer_files.tables_for(ticker, name, day) if ticker else None
+    if not found:
+        return False
+    if scale == 1.0:
+        fund.own_tables = found
+    used = [d for d in ('sector', 'country') if found.tables.get(d)]
+    for dimension in used:
+        for key, weight in found.tables[dimension].items():
+            fund.issuer[dimension][key] = fund.issuer[dimension].get(key, 0.0) + weight * scale
+    if used:
+        fund.issuer_sources += [s for s in found.sources if s not in fund.issuer_sources]
+        fund.as_of = min(fund.as_of, found.as_of)
+    return 'country' in used
 
 
 def _years(item, day: date) -> float | None:
@@ -272,5 +300,5 @@ def _business(filing) -> str:
         text = ' '.join(str(getattr(filing.obj(), 'business', '') or '').split())
     except Exception:  # noqa: BLE001  A document that cannot be split into items must not lose the figures.
         text = ''
-    return text[:1200]
+    return text[:600]
 

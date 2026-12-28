@@ -128,13 +128,13 @@ Built with React, TypeScript, Vite, Dexie and Zustand. Money is stored as whole 
 Exposure looks through funds to what they hold: companies, fund overlap, region, country, sector, industry,
 currency, company size and style, bond quality and maturity, tax treatment, institution and fund costs.
 
-Enter a breakdown yourself, or use published figures. Ledgerly includes them for common index funds, copied from
-issuer documents and labelled with date and source. For other funds, or newer figures:
+Enter a breakdown yourself, or use published figures. Ledgerly includes them for common index funds, taken from
+SEC filings and issuer documents and labelled with date and source. For other funds, or newer figures:
 
 1. Install and sign in to GitHub Copilot CLI, Claude Code or OpenCode, and install [uv](https://docs.astral.sh/uv/). Ledgerly must be
    running from this folder. The SEC requires a contact email, so set one: `export EDGAR_IDENTITY="Ledgerly fund research <email>"`.
 2. On the Exposure page, choose **Get published data** for a fund, or **Update all**. Your AI tool opens in a terminal and
-   runs scripts that calculate the figures from SEC filings. It then looks in the issuer's documents for what is missing.
+   runs scripts that calculate the figures from SEC filings and the files of some issuers. It then looks in the issuer's documents for what is missing.
 3. When it has finished, choose **Refresh**.
 
 You can also open the tool in this folder yourself and ask, for example, "Get the fund data for VOO and BND".

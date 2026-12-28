@@ -110,7 +110,7 @@ export const play = async (seed: number): Promise<Scene> => {
 
   /* The connection */
   await connectAccounts({ id: 'conn', providerId: 'plaid', name: 'Broker', status: 'connected', createdAt: 1, schedule: 'manual' }, infos,
-    Object.fromEntries(keys.map((k) => [k, ids[k] ? { use: ids[k] } : { create: { name: `Account ${k}`, kind: 'investment' as const } }])))
+    Object.fromEntries(keys.map((k) => [k, ids[k] ? { use: ids[k] } : { create: { name: `Account ${k}`, kind: 'investment' as const } }])), undefined, TODAY)
   for (const s of snapshot().sourceAccounts) if (s.connectionId === 'conn') ids[s.externalId] = s.accountId!
   const dates = [addDays(TODAY, -6), addDays(TODAY, -3), TODAY].slice(pick(3))
   let cut = addDays(FROM, pick(700))

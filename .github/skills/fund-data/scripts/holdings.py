@@ -17,6 +17,11 @@ REGIONS = {
 }
 REGION_OF = {country: region for region, countries in REGIONS.items() for country in countries.split()}
 
+# The country of the only issuer of a currency. The dollar and the euro say nothing, because companies everywhere report in them.
+HOME_OF = {'CNY': 'CN', 'TWD': 'TW', 'KRW': 'KR', 'INR': 'IN', 'BRL': 'BR', 'JPY': 'JP', 'CAD': 'CA', 'MXN': 'MX', 'IDR': 'ID', 'THB': 'TH', 'MYR': 'MY',
+           'PHP': 'PH', 'ZAR': 'ZA', 'TRY': 'TR', 'ILS': 'IL', 'CLP': 'CL', 'COP': 'CO', 'PEN': 'PE', 'HKD': 'HK', 'SGD': 'SG', 'AUD': 'AU', 'NZD': 'NZ',
+           'SEK': 'SE', 'DKK': 'DK', 'NOK': 'NO', 'PLN': 'PL', 'HUF': 'HU', 'CZK': 'CZ'}
+
 GOVERNMENT = {'UST', 'USGA', 'USGSE'}
 EQUITY = {'EC', 'EP'}
 DEBT = {'DBT', 'STIV', 'LON'}
@@ -35,6 +40,8 @@ class Position:
     lei: str | None = None
     cusip: str | None = None
     years: float | None = None
+    # The country comes from the issuer's own table instead.
+    placed: bool = False
 
     @property
     def is_cash(self) -> bool:
@@ -53,6 +60,20 @@ class Position:
 def issuer_country(reported: str | None, isin: str | None) -> str | None:
     """Some fund companies report Hong Kong for every share traded there, such as Tencent. The ISIN tells where it is registered."""
     return isin[:2].upper() if reported == 'HK' and isin and isin[:2].isalpha() else reported
+
+
+def office_may_mislead(country: str | None, currency: str | None) -> bool:
+    """Alibaba's head office is in Hong Kong and PDD's in Ireland, but both report in yuan and count as Chinese."""
+    home = HOME_OF.get(currency or '')
+    return bool(country) and ((home is not None and home != country) or (country == 'HK' and home is None))
+
+
+def regions_of(countries: dict[str, float]) -> dict[str, float]:
+    sums = defaultdict(float)
+    for country, weight in countries.items():
+        if country in REGION_OF:
+            sums[REGION_OF[country]] += weight
+    return ranked(sums)
 
 
 def maturity_key(years: float) -> str:
@@ -108,9 +129,11 @@ def ranked(rows: dict[str, float]) -> dict[str, float]:
     return {k: v for k, v in sorted(rounded.items(), key=lambda row: -row[1]) if v > 0}
 
 
-def summarise(positions: list[Position], allowed: dict[str, list[str]], names: CompanyNames, top: int = 25) -> dict:
-    """`weights` and `companies` as in a fund file, plus what could not be placed. Nothing is scaled up to 100%."""
-    sums = {d: defaultdict(float) for d in ('region', 'country', 'currency', 'creditQuality', 'maturity')}
+def summarise(positions: list[Position], allowed: dict[str, list[str]], names: CompanyNames,
+              tables: dict[str, dict[str, float]] | None = None, top: int = 25) -> dict:
+    """`weights` and `companies` as in a fund file, plus what could not be placed. Nothing is scaled up to 100%.
+    `tables` has rows that come ready from the issuer, as fractions of the whole fund."""
+    sums = {d: defaultdict(float) for d in ('region', 'country', 'sector', 'currency', 'creditQuality', 'maturity')}
     issuers: dict[str, list] = {}
     unplaced, kinds = defaultdict(float), defaultdict(float)
     countries, currencies = set(allowed['country']), set(allowed['currency'])
@@ -124,12 +147,8 @@ def summarise(positions: list[Position], allowed: dict[str, list[str]], names: C
             kinds['assetBacked'] += p.weight
         if p.weight < 0:
             kinds['short'] += p.weight
-        if p.country in countries:
-            sums['country'][p.country] += p.weight
-            if p.country in REGION_OF:
-                sums['region'][REGION_OF[p.country]] += p.weight
-        else:
-            unplaced[p.country or 'not stated'] += p.weight
+        if not p.placed:
+            (sums['country'] if p.country in countries else unplaced)[p.country or 'not stated'] += p.weight
         if p.currency in currencies:
             sums['currency'][p.currency] += p.weight
         if p.issuer in GOVERNMENT and p.is_debt:
@@ -140,6 +159,14 @@ def summarise(positions: list[Position], allowed: dict[str, list[str]], names: C
         if p.asset in EQUITY and p.issuer != 'RF' and p.name:
             issuer = p.lei or (p.cusip or '')[:6] or _name_key(p.name)
             issuers.setdefault(issuer, [p.name, 0.0])[1] += p.weight
+
+    for sector, weight in (tables or {}).get('sector', {}).items():
+        sums['sector'][sector] += weight
+    for country, weight in (tables or {}).get('country', {}).items():
+        (sums['country'] if country in countries else unplaced)[country] += weight
+    for country, weight in sums['country'].items():
+        if country in REGION_OF:
+            sums['region'][REGION_OF[country]] += weight
 
     companies = defaultdict(float)
     for name, weight in issuers.values():

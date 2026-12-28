@@ -7,7 +7,7 @@ plan's own, so search for the fund's name. Look for these, in this order:
 
 1. The trust's own page or fact sheet from its manager.
 2. The funds inside it, if the manager publishes the mix. Use `"basis": calculated`.
-3. A mutual fund with the same manager and index. Use `"basis": similar-fund`, and never copy its cost.
+3. A mutual fund with the same manager and index. Use `gather.py <CODE> --like <TICKER>`, which never copies its cost.
 
 Confirm a match with something that can be checked, such as the price on one day. If you cannot, say so in the `note`.
 

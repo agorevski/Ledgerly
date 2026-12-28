@@ -152,7 +152,7 @@ Follow [.github/skills/fund-data/SKILL.md](.github/skills/fund-data/SKILL.md). I
   hint at where the user works, so ask before you commit a new one. Never move those files to the shared folder.
 - Fund files are YAML in both `data/exposure` and `data/exposure/local`. Every file you add or change needs `updated_date` and `data_source`.
 - Known good sources are in `.github/skills/fund-data/references/`. Add new ones there.
-- Python scripts in `.github/skills/fund-data/scripts` read the SEC filings and write the files. They need `uv` and `EDGAR_IDENTITY`, a contact
+- Python scripts in `.github/skills/fund-data/scripts` read the SEC filings and some issuers' files, and write the fund files. They need `uv` and `EDGAR_IDENTITY`, a contact
   email for the SEC. Ask the user which one to use. You answer only the questions they leave open.
 - Copy those answers from the issuer's documents. Never estimate.
 - Run `npm run check:funds` afterwards. The user then presses **Refresh** on the Exposure page.

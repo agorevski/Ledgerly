@@ -16,9 +16,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import gather
+import issuer_files
+import notes
 import publish
 import repo
-from holdings import REGION_OF, REGIONS, CompanyNames, Position, clean_name, issuer_country, maturity_key, summarise
+from holdings import REGION_OF, REGIONS, CompanyNames, Position, clean_name, issuer_country, maturity_key, office_may_mislead, summarise
 from sec_tickers import COMPANIES, FUNDS, Tickers
 
 COMPANY_LIST = {'0': {'cik_str': 789019, 'ticker': 'MSFT', 'title': 'MICROSOFT CORP'}, '1': {'cik_str': 1067983, 'ticker': 'BRK-B', 'title': 'BERKSHIRE'}}
@@ -58,6 +61,11 @@ class TickerLists(unittest.TestCase):
         self.assertEqual(self.tickers.lookup('MSFT').cik, 789019)
         self.assertEqual(len(self.requests), 2)
         self.assertEqual(self.requests[0].get_header('If-modified-since'), Answer.headers['Last-Modified'])
+
+    def test_being_offline_is_said_plainly(self):
+        self.tickers.opener = mock.Mock(side_effect=urllib.error.URLError('no route'))
+        with self.assertRaisesRegex(ConnectionError, 'could not be reached .* no route'):
+            self.tickers.lookup('NOPE')
 
     def test_a_short_answer_keeps_the_old_copy(self):
         before = (self.folder / COMPANIES).read_bytes()
@@ -103,6 +111,18 @@ class Holdings(unittest.TestCase):
         for (reported, isin), country in cases.items():
             self.assertEqual(issuer_country(reported, isin), country)
 
+    def test_an_office_that_says_little_about_the_company(self):
+        for (country, currency), expected in {('HK', 'CNY'): True, ('IE', 'CNY'): True, ('HK', 'USD'): True, ('HK', 'HKD'): False, ('TW', 'TWD'): False,
+                                              ('US', 'USD'): False, ('CA', 'USD'): False, ('NL', 'EUR'): False}.items():
+            self.assertEqual(office_may_mislead(country, currency), expected, (country, currency))
+
+    def test_a_table_of_the_issuer_replaces_the_countries_of_its_holdings(self):
+        result = summarise([Position('Tencent', 0.3, 'EC', 'CORP', 'KY', 'HKD', placed=True), Position('Other', 0.2, 'EC', 'CORP', 'US', 'USD')],
+                           repo.allowed_keys(), CompanyNames(), {'sector': {'energy': 0.3}, 'country': {'CN': 0.29, 'Atlantis': 0.01}})
+        self.assertEqual(result['weights']['country'], {'CN': 0.29, 'US': 0.2})
+        self.assertEqual(result['weights']['region'], {'emerging-asia': 0.29, 'us': 0.2})
+        self.assertEqual((result['weights']['sector'], result['unplaced']), ({'energy': 0.3}, {'Atlantis': 0.01}))
+
     def test_maturity_limits(self):
         self.assertEqual([maturity_key(y) for y in (0.99, 1, 3, 5, 7, 10, 20)], ['0-1', '1-3', '3-5', '5-7', '7-10', '10-20', '20-plus'])
 
@@ -112,9 +132,72 @@ class Holdings(unittest.TestCase):
             self.assertEqual(clean_name(name), clean)
 
 
+class IssuerFiles(unittest.TestCase):
+    def test_ishares_holdings(self):
+        text = '''Some ETF
+Fund Holdings as of,"Aug 31, 2026"
+
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Location
+"700","TENCENT","Communication","Equity","4.00","0.00","China"
+"005930","SAMSUNG","Information Technology","Equity","6.00","0.00","Korea (South)"
+"X","TREASURY NOTE","Treasury","Fixed Income","50.00","50.00","United States"
+"USD","USD CASH","Cash and/or Derivatives","Cash","40.00","40.00","United States"
+'''
+        as_of, tables = issuer_files.parse_ishares(text)
+        self.assertEqual(as_of, '2026-08-31')
+        self.assertEqual(tables['sector'], {'communication-services': 0.04, 'information-technology': 0.06})
+        self.assertEqual(tables['country'], {'CN': 0.04, 'KR': 0.06, 'US': 0.5})
+        self.assertIsNone(issuer_files.parse_ishares(text.replace('Aug 31, 2026', '-')))
+
+    def test_spdr_fact_sheet(self):
+        text = '''ETF Trust\nSPY\n  As of 09/30/2026\nGross Expense Ratio (%) 0.0945\nSector weights Weight (%)\nInformation Technology 39.71\nFinancials 11.40
+     Totals may not equal 100\nQuality Breakdown Weight (%)\nAaa 3.50\nBaa 11.47\n1\n'''
+        as_of, tables, cost = issuer_files.parse_spdr(text, 'SPY')
+        self.assertEqual((as_of, round(cost, 6)), ('2026-09-30', 0.000945))
+        self.assertEqual({k: round(v, 4) for k, v in tables['sector'].items()}, {'information-technology': 0.3971, 'financials': 0.114})
+        self.assertEqual(set(tables['creditQuality']), {'aaa', 'bbb'})
+        self.assertIsNone(issuer_files.parse_spdr(text, 'SPYG'))
+        # The sectors of bonds are not those of companies.
+        self.assertNotIn('sector', issuer_files.parse_spdr(text.replace('Financials', 'Treasury'), 'SPY')[1])
+
+
+class Gathering(unittest.TestCase):
+    def result(self, kind, questions, office=None):
+        return {'kind': kind, 'questions': dict.fromkeys(questions, 'why'), 'given': {}, 'evidence': {'office': office},
+                'draft': {'asOf': '2026-09-30', 'weights': {}, 'data_source': ['https://www.sec.gov/new']}}
+
+    def test_answers_with_the_same_date_are_kept(self):
+        old = {'asOf': '2026-09-30', 'weights': {'sector': {'energy': 1.0}}, 'data_source': ['https://www.sec.gov/old', 'https://www.example.com/f.pdf']}
+        result = self.result('fund', ['sector', 'creditQuality'])
+        gather.carry_over(result, old)
+        self.assertEqual(result['draft']['weights'], {'sector': {'energy': 1.0}})
+        self.assertEqual(result['draft']['data_source'], ['https://www.sec.gov/new', 'https://www.example.com/f.pdf'])
+        self.assertEqual((list(result['questions']), result['given']), (['creditQuality'], {'sector': 'example.com'}))
+        older = self.result('fund', ['sector'])
+        gather.carry_over(older, {**old, 'asOf': '2026-06-30'})
+        self.assertIn('sector', older['questions'])
+
+    def test_a_company_keeps_its_industry_but_not_its_old_office(self):
+        old = {'asOf': '2025-01-01', 'weights': {'sector': {'energy': 1.0}, 'industry': {'oil-gas': 1.0}, 'country': {'HK': 1.0}, 'region': {'pacific-developed': 1.0}}}
+        result = self.result('company', ['industry', 'country'], office='HK')
+        gather.carry_over(result, old)
+        self.assertEqual(list(result['questions']), ['country'])
+        chosen = self.result('company', ['country'], office='HK')
+        gather.carry_over(chosen, {**old, 'weights': {'country': {'CN': 1.0}, 'region': {'emerging-asia': 1.0}}})
+        self.assertEqual(chosen['draft']['weights']['country'], {'CN': 1.0})
+
+    def test_worksheets_stay_short_and_lose_nothing(self):
+        self.enterContext(mock.patch.object(repo, 'WORK', Path(self.enterContext(tempfile.TemporaryDirectory()))))
+        items = [{'symbol': f'S{i}', 'questions': {'industry': 'why'}, 'evidence': {'business': 'é' * 600}} for i in range(60)]
+        files = [Path(f).read_text(encoding='utf-8') for f in gather.worksheets(items)]
+        self.assertTrue(all(len(f.encode()) <= gather.WORKSHEET_SIZE for f in files))
+        self.assertEqual([q['symbol'] for f in files for q in json.loads(f)['questions']], [i['symbol'] for i in items])
+        self.assertIn('software', json.loads(files[0])['allowedKeys']['industry']['information-technology'])
+
+
 class Publishing(unittest.TestCase):
     def gathered(self, kind='fund'):
-        return {'kind': kind, 'draft': {
+        return {'kind': kind, 'questions': {}, 'given': {}, 'note': [notes.part('From N-PORT.'), notes.part('Countries are as reported there.', 'country')], 'draft': {
             'symbol': 'VOO', 'name': 'Fund: "A"', 'asOf': '2026-09-30', 'sourceUrl': 'https://www.sec.gov/a', 'fetchedOn': '2026-12-01',
             'data_source': ['https://www.sec.gov/a'], 'note': 'From N-PORT.', 'expenseRatio': 0.000945,
             'weights': {'country': {'NO': 0.6, 'US': 0.4}, 'maturity': {'0-1': 0.0001}}, 'companies': {'No': 0.1}}}
@@ -131,8 +214,24 @@ class Publishing(unittest.TestCase):
         self.assertEqual((fund['asOf'], fund['data_source']), ('2026-08-31', ['https://www.sec.gov/a', 'https://example.com']))
 
     def test_a_company_needs_only_a_key(self):
-        fund = publish.merge(self.gathered('company'), {'weights': {'sector': 'information-technology'}})
+        fund = publish.merge(self.gathered('company'), {'weights': {'industry': 'software', 'country': 'CN'}})
         self.assertEqual(fund['weights']['sector'], {'information-technology': 1.0})
+        self.assertEqual(fund['weights']['region'], {'emerging-asia': 1.0})
+        self.assertIn('chosen from its description', fund['note'])
+
+    def test_breakdowns_cannot_disagree(self):
+        with self.assertRaisesRegex(publish.Refused, 'belongs to the sector information-technology'):
+            publish.merge(self.gathered('company'), {'weights': {'sector': 'energy', 'industry': 'software'}})
+        figures = {'asOf': '2026-09-30', 'data_source': ['https://example.com']}
+        with self.assertRaisesRegex(publish.Refused, 'regions without countries'):
+            publish.merge(self.gathered(), {**figures, 'weights': {'region': {'us': 0.9}}})
+        fund = publish.merge(self.gathered(), {**figures, 'weights': {'country': {'CN': 0.3, 'IN': 0.2}}})
+        self.assertEqual(fund['weights']['region'], {'emerging-asia': 0.5})
+
+    def test_the_note_credits_the_right_source(self):
+        self.assertEqual(publish.merge(self.gathered(), {})['note'], 'From N-PORT. Countries are as reported there.')
+        answer = {'asOf': '2026-09-30', 'data_source': ['https://www.example.com/a.pdf'], 'weights': {'country': {'US': 0.9}}}
+        self.assertEqual(publish.merge(self.gathered(), answer)['note'], 'From N-PORT. Region and country are from example.com.')
 
     def test_newer_or_fuller_files_are_kept(self):
         fund = publish.merge(self.gathered(), {})
@@ -141,7 +240,7 @@ class Publishing(unittest.TestCase):
                 publish.guard(fund, old, allow_loss=False)
 
     def test_a_partial_breakdown_does_not_replace_a_published_one(self):
-        gathered = {**self.gathered(), 'questions': [{'field': 'country', 'why': 'Some is not placed.'}]}
+        gathered = {**self.gathered(), 'questions': {'country': 'Some is not placed.'}}
         old = {'asOf': '2026-01-01', 'weights': {'country': {'US': 1.0}}}
         with self.assertRaises(publish.Refused):
             publish.guard(publish.merge(gathered, {}), old, False, publish.still_open(gathered, {}))

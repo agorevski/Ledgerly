@@ -29,10 +29,25 @@ def node(script: str, *args: str):
 
 
 @cache
-def allowed_keys() -> dict[str, list[str]]:
+def _app_keys() -> dict[str, list[dict]]:
     return node("""const { EXPOSURE_KEYS } = await import(root + 'src/data/exposure-keys.ts')
-        const keys = Object.entries(EXPOSURE_KEYS).map(([d, rows]) => [d, rows.map((r) => r.key)])
-        console.log(JSON.stringify(Object.fromEntries(keys)))""")
+        console.log(JSON.stringify(EXPOSURE_KEYS))""")
+
+
+def allowed_keys() -> dict[str, list[str]]:
+    return {dimension: [row['key'] for row in rows] for dimension, rows in _app_keys().items()}
+
+
+def labels(dimension: str) -> dict[str, str]:
+    return {row['key']: row['label'] for row in _app_keys()[dimension]}
+
+
+def industries() -> dict[str, list[str]]:
+    """The industries of each sector."""
+    sectors, out = {label: key for key, label in labels('sector').items()}, {}
+    for row in _app_keys()['industry']:
+        out.setdefault(sectors[row['group']], []).append(row['key'])
+    return out
 
 
 def is_listed(symbol: str) -> bool:

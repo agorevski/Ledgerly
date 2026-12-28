@@ -421,13 +421,13 @@ export const applyRollback = (batchId: string, decisions: Record<string, Rollbac
 /* Accounts and sources */
 
 /** Links the accounts of a new connection before its first synchronisation. Saves the connection as well. */
-export const connectAccounts = (connection: Connection, infos: SourceAccountInfo[], choices: Record<string, AccountChoice>, institution?: Pick<Institution, 'name' | 'kind'>): Promise<void> =>
+export const connectAccounts = (connection: Connection, infos: SourceAccountInfo[], choices: Record<string, AccountChoice>, institution?: Pick<Institution, 'name' | 'kind'>, today = todayISO()): Promise<void> =>
   inTurn(async () => {
     settled()
     const data = snapshot()
     const now = Date.now()
     const source: ImportSource = { connectionId: connection.id, kind: 'sync', ...(institution ? { institution } : {}) }
-    const { accounts } = resolveAccounts({ ...emptyBatch(), accounts: infos }, source, data, choices, todayISO(), newId)
+    const { accounts } = resolveAccounts({ ...emptyBatch(), accounts: infos }, source, data, choices, today, newId)
     const open = accounts.filter((a) => a.state === 'suggested' || a.state === 'undecided')
     if (open.length) throw new PipelineError('not-allowed', `Choose what to do with ${open.map((a) => a.info.name).join(', ')}.`)
     const found = institution && data.institutions.find((i) => i.name.toLowerCase() === institution.name.toLowerCase())
