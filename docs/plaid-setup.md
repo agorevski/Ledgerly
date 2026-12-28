@@ -252,9 +252,13 @@ Then choose **Save and synchronise**.
 
 1. The first update brings recent entries. Older ones, up to about 24 months, follow in the next minutes or hours. Investment history can take
    days. Keep Ledgerly and the service open for a while.
+   Shares you held before the oldest entry count from before it, and that day moves back as history arrives. Plaid sends no old prices, so
+   earlier values are estimates and shown as a dotted line. Gain and return are **Not known** for periods that begin before the first price.
 2. If the bank's card shows **Entries to review**, open it and decide about those rows. They do not count until then.
 3. Compare each balance under **Accounts** with your bank's website. Pending payments can explain a small difference.
-4. If a balance is wrong, open the account and choose **Reconcile**. See [Check your balance](manual-import-guide.md#check-your-balance).
+4. If a note says that an account "was left as it was" or its history "was not corrected in full", today's figures were not touched, but share
+   counts or dates may be wrong. Open the holding and compare its shares with your broker's website.
+5. If a balance is wrong, open the account and choose **Reconcile**. See [Check your balance](manual-import-guide.md#check-your-balance).
 
 Connect the next bank only when the first one is right.
 

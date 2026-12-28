@@ -221,7 +221,7 @@ export const formChanges = (data: LedgerData, f: ActivityForm, original: Origina
 /** The ledger as it would be after the changes. Only the tables investments use. */
 export const preview = (data: LedgerData, changes: Change[]): LedgerData => {
   const next = { ...data }
-  for (const table of ['trades', 'activities', 'holdings'] as const) {
+  for (const table of ['trades', 'activities', 'holdings', 'accounts'] as const) {
     const mine = changes.filter((c) => c.table === table)
     if (!mine.length) continue
     const rows = new Map((data[table] as { id: string }[]).map((r) => [r.id, r]))

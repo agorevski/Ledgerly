@@ -18,7 +18,7 @@ const undo = async (id: string, decisions = {}) => {
 }
 
 describe('saving', () => {
-  test('a failed write leaves nothing on disk in part, and is repeated as a whole', async () => {
+  test('a failed write leaves nothing on disk in part, and the same import works afterwards', async () => {
     const before = { hot: books(), cold: await readCold() }
     const table = coldTable('auditLog')
     const failing = vi.spyOn(Object.getPrototypeOf(table), 'bulkPut').mockImplementation(function (this: { name: string }) {
@@ -26,16 +26,20 @@ describe('saving', () => {
     })
     const plan = await planImport(rows(row('2026-03-01', -100, 'A'), row('2026-03-02', -200, 'B')), file(), into('chk'), at)
     await expect(applyImport(plan, {}, at)).rejects.toMatchObject({ code: 'not-saved' })
-    expect(hasUnsavedChanges()).toBe(true)
-    expect(await readCold()).toEqual(before.cold)
+    expect([books(), await readCold(), hasUnsavedChanges()]).toEqual([before.hot, before.cold, false])
     expect(await coldTable('sourceRecords').db.table('transactions').count()).toBe(0)
-    // Until the write is repeated, records and rows do not match, so nothing else may start.
-    await expect(planImport(rows(), file(), into('chk'), at)).rejects.toMatchObject({ code: 'unsaved-changes' })
     failing.mockRestore()
-    await useLedger.getState().updateSettings({ name: 'x' })
-    await checked()
+    await save(plan)
     expect(txs()).toHaveLength(2)
     expect((await readCold()).sourceRecords).toHaveLength(2)
+  })
+
+  test('nothing starts while an edit still waits to be written', async () => {
+    const failing = vi.spyOn(Object.getPrototypeOf(coldTable('auditLog')), 'bulkPut').mockImplementation(() => Promise.reject(new Error('disk full')) as never)
+    await expect(useLedger.getState().updateSettings({ name: 'x' })).rejects.toThrow('disk full')
+    await expect(planImport(rows(), file(), into('chk'), at)).rejects.toMatchObject({ code: 'unsaved-changes' })
+    failing.mockRestore()
+    await useLedger.getState().updateSettings({ name: 'y' })
   })
 
   test('a failure halfway through the write rolls the database back', async () => {
@@ -221,7 +225,7 @@ describe('accounts and sources', () => {
     expect(preview).toMatchObject({ needsBalance: true, internal: ['move'], pairs: [{ match: 'exact', combine: true }, { match: 'likely', combine: false }], changes: [] })
     await expect(applyMerge('dup', 'chk', {}, TODAY)).rejects.toMatchObject({ code: 'not-allowed' })
     const wanted = balance('chk')
-    const commit = vi.spyOn(useLedger.getState(), 'commit')
+    const commit = vi.spyOn(useLedger.getState(), 'writeFrom')
     await applyMerge('dup', 'chk', { balance: 'into', pairs: { [preview.pairs[1].fromId]: true } }, TODAY)
     expect(commit).toHaveBeenCalledTimes(1)
     commit.mockRestore()

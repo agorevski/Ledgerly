@@ -1,4 +1,4 @@
-import { addDays } from '@/core/dates'
+import { addDays, todayISO } from '@/core/dates'
 import { coldTable } from '@/core/store'
 import type { ImportBatch, LedgerData, SourceRecord } from '@/core/types'
 import { statedCounts } from './positions'
@@ -59,11 +59,18 @@ export class KnownRows {
   }
 }
 
+/** A holding can have a count for every day of several years. */
+const HOLDINGS = 10
+export const breathe = () => new Promise<void>((resolve) => setTimeout(resolve))
+
 /** Many single lookups at once. Much faster than one cursor that visits every key. */
-export const recordsBy = async (index: 'targetId' | '[sourceAccountId+externalId]', keys: (string | [string, string])[]): Promise<SourceRecord[]> => {
+export const recordsBy = async (index: 'targetId' | 'fingerprint' | '[sourceAccountId+externalId]', keys: (string | [string, string])[], atOnce = 500): Promise<SourceRecord[]> => {
   const table = coldTable('sourceRecords')
   const out: SourceRecord[] = []
-  for (let i = 0; i < keys.length; i += 500) for (const rows of await Promise.all(keys.slice(i, i + 500).map((k) => table.where(index).equals(k).toArray()))) for (const r of rows) out.push(r)
+  for (let i = 0; i < keys.length; i += atOnce) {
+    for (const rows of await Promise.all(keys.slice(i, i + atOnce).map((k) => table.where(index).equals(k).toArray()))) for (const r of rows) out.push(r)
+    if (atOnce < 500) await breathe()
+  }
   return out
 }
 
@@ -75,12 +82,23 @@ export const loadKnown = async (batch: IncomingBatch, source: ImportSource, data
   const found = new Map<string, SourceRecord>()
   const keep = (rows: SourceRecord[]) => { for (const r of rows) found.set(r.id, r) }
   const range = (id: string, from: string, to: string) => table.where('fingerprint').between(id + '|' + from, id + '|' + to + HIGH).toArray()
+  /** The same in pieces of two months, so that reading years of daily updates does not hold up the page. */
+  const pieces = async (id: string, from: string, to: string, fits: (r: SourceRecord) => boolean = () => true) => {
+    for (let day = from; day <= to; day = addDays(day, 60)) {
+      const end = addDays(day, 59)
+      keep((await range(id, day, end < to ? end : to)).filter(fits))
+      await breathe()
+    }
+  }
   if (dates.length) {
     const from = addDays(dates.reduce((m, d) => (d < m ? d : m)), -MARGIN)
     const to = addDays(dates.reduce((m, d) => (d > m ? d : m)), MARGIN)
-    for (const s of data.sourceAccounts) keep(await range(s.id, from, to))
+    for (const s of data.sourceAccounts) await pieces(s.id, from, to)
   }
   const mine = data.sourceAccounts.filter((s) => s.connectionId === source.connectionId)
+  // All activity since a day is read against every list of holdings since that day.
+  const since = (batch.activityFrom ?? []).map((a) => a.date).sort()[0]
+  if (since) for (const s of mine) await pieces(s.id, since, addDays(todayISO(), 60), (r) => r.kind === 'holding')
   // Changed and removed rows can be older than the period.
   const ids = new Set([...batch.removed, ...batch.transactions.flatMap((t) => [t.externalId, t.replaces]), ...batch.activities.map((a) => a.externalId)])
   ids.delete(undefined)
@@ -90,19 +108,23 @@ export const loadKnown = async (batch: IncomingBatch, source: ImportSource, data
   }
   // Every record of a target is needed to know whether the user changed it since.
   const targets = [...new Set([...found.values()].flatMap((r) => (r.targetId ? [r.targetId] : [])))]
-  if (targets.length <= 2000) keep(await recordsBy('targetId', targets))
+  const held = new Set(data.holdings.map((h) => h.id))
+  if (targets.length <= 2000) {
+    keep(await recordsBy('targetId', targets.filter((id) => !held.has(id))))
+    keep(await recordsBy('targetId', targets.filter((id) => held.has(id)), HOLDINGS))
+  }
   // Counts stated earlier must keep holding when activity of the same securities arrives, changes or goes away.
   const holdings = new Set(targets.flatMap((id) => data.activities.find((a) => a.id === id)?.holdingId ?? []))
-  const securities = new Map(batch.activities.flatMap((a) => (a.security ? [[JSON.stringify([a.security.symbol, a.security.cusip, a.security.isin, a.security.name]), a.security] as const] : [])))
+  const securities = new Map([...batch.activities, ...(since ? batch.holdings : [])].flatMap((a) => (a.security ? [[JSON.stringify([a.security.symbol, a.security.cusip, a.security.isin, a.security.name]), a.security] as const] : [])))
   for (const s of securities.values()) for (const id of new Set(data.holdings.map((h) => h.accountId))) {
     const h = findHolding(s, id, data.holdings, data.securities)
     if (h) holdings.add(h.id)
   }
-  if (holdings.size) keep(await recordsBy('targetId', [...holdings]))
+  if (holdings.size) keep(await recordsBy('targetId', [...holdings], HOLDINGS))
   const resolves = Object.values(source.resolves ?? {})
   if (resolves.length) keep((await table.bulkGet(resolves)).filter((r): r is SourceRecord => !!r))
   return [...found.values()]
 }
 
 /** Share counts the import history has for these holdings, for `settlePositions`. */
-export const loadStated = async (holdingIds: string[]) => statedCounts(await recordsBy('targetId', [...new Set(holdingIds)]))
+export const loadStated = async (holdingIds: string[]) => statedCounts(await recordsBy('targetId', [...new Set(holdingIds)], HOLDINGS))

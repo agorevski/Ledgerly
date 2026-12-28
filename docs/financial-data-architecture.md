@@ -78,6 +78,13 @@ from then on belongs to that import. Undoing both removes it, in either order. I
 an import from before asks about the entries a later one may contain, until that later file is imported again. The records and the audit entry remain, and the connection's checkpoint moves back if no later
 run has moved it. A synchronisation that began before such a change is refused, and starts again from the checkpoint as it is then. Imports clear the ordinary undo history, so they are undone from the import history instead.
 
+### Saving
+
+An import, update, repair or undo is written to disk before it appears on screen (`writeFrom` in [`src/core/store.ts`](../src/core/store.ts)).
+In one transaction it first checks that the import history and every row it is about to change are still as they were when it was worked out.
+If another tab changed them, nothing is written, and it is worked out again from what is on disk. If the disk refuses, nothing is kept for
+later, so a change cannot be applied twice.
+
 ## Synchronisation
 
 - One run at a time per connection, across tabs, through Web Locks where the browser has them.
@@ -96,6 +103,27 @@ Plaid cannot send webhooks to a local app, so Ledgerly polls.
 [`src/engine/accounting.ts`](../src/engine/accounting.ts). Unknown cost stays unknown and makes the result incomplete rather than zero. When a
 statement lists shares but no history, the pipeline creates an opening position whose cost is unknown unless it is stated. Such positions stand
 in for activity that is missing. When real activity arrives, changes or is undone, they are worked out again so that every stated count holds.
+
+**When shares were there.** A list of holdings alone only says that shares exist on that day, so that day is when tracking begins, not when they
+were bought. A source that has read all activity since a day says so in `SourceBatch.activityFrom`. Shares that this activity does not explain
+were then held before that day, and are placed just before it. Older history moves the day back. Neither changes a share count, the cash or
+today's total: where the read is complete, the starting cash is worked back from the balance the source states. Shares, starting balances and
+costs that the user changed are left alone.
+
+**Ledgers from before this was known** are corrected from the stored records when the app opens (`repairHistory`), and further by the next
+update. Each correction is an entry in the import history and can be undone there.
+
+**A correction never moves a figure that was right.** Before a repair or an update is saved, its result is compared with the same change made
+without the correction (`safe.ts`). For each account, today's total and every share count must be the same, or become what the institution
+stated. If not, only the dates are corrected where that is safe, and otherwise that account is left as it was. This happens for example when
+the user entered or changed the starting balance, when rows wait for review, when no single balance was stated for the day, or when a price is
+missing. The import history or the report of the update says what was changed, what was not, and why.
+
+**Prices that are not known.** Before the first known price of a holding, `valueSteps` uses that price, adjusted for splits. Those values are
+marked `estimated` up to the chart, where the line is dotted. They are never saved. A gain or return that would rest on one is not given.
+
+**Newly tracked is not growth.** `worthChange` keeps apart what came into view during a period: the balance an account had when it was added,
+shares already owned or only stated, and shares moved in from elsewhere. Dashboard, net worth, accounts and reports show it as "newly tracked".
 
 ## How it is tested
 

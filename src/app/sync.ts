@@ -57,7 +57,7 @@ export interface SyncRuntime {
 }
 
 const createRuntime = async (): Promise<SyncRuntime> => {
-  const [{ createSyncEngine }, { getProvider, providerIds, supports }, { registerPlaid }, { storeSync }] = await Promise.all([
+  const [{ createSyncEngine }, { getProvider, providerIds, supports }, { registerPlaid }, { repairHistory, storeSync }] = await Promise.all([
     import('@/integrations/sync'), import('@/integrations/core'), import('@/integrations/providers/plaid'), import('@/integrations/pipeline'),
   ])
   registerPlaid()
@@ -128,12 +128,24 @@ const createRuntime = async (): Promise<SyncRuntime> => {
     }
   }
 
+  /** Ledgers from before the start of a history was known. Uses what is stored, and is saved by one tab only. */
+  const correctHistory = async () => {
+    const work = async () => {
+      await useLedger.getState().load()
+      const { connections } = useLedger.getState()
+      const providers = await Promise.all(connections.map((c) => providerOf(c.providerId)))
+      await repairHistory(connections.filter((_, i) => providers[i]?.readsAllActivity).map((c) => c.id))
+    }
+    await (navigator.locks ? navigator.locks.request('ledgerly-history', work) : work())
+  }
+
   return {
     engine,
     providers: async () => (await Promise.all(providerIds().map(providerOf))).filter((p) => p !== undefined).filter((p) => supports(p, 'connect')),
     start: () => {
       running = true
       void explainInterrupted().catch(() => undefined)
+      void correctHistory().catch(() => undefined)
       const stop = engine.startSchedule()
       plan()
       return () => {

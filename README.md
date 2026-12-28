@@ -3,10 +3,8 @@
 A private, offline-first personal finance app: a modern take on Microsoft Money that runs in your
 browser and installs on Windows, macOS and Linux. Your data stays on your device.
 
-> **Known issue, fix in progress (27 December 2026).** After connecting or importing an investment account, holdings you have
-> had for years can appear on the day of the first update. Net worth then jumps on that day, and gains and returns are wrong.
-> Current holdings and today's total are not affected. The import features are new, so
-> download a backup from **Settings > Data and backup** before you update. Avoid merging investment accounts for now, because shares can be counted twice.
+> The import and bank connection features are new. Download a backup from **Settings > Data and backup** before you update,
+> and compare balances with your bank after the first import.
 
 ![Ledgerly dashboard](docs/screenshots/dashboard.png)
 

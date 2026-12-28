@@ -1,6 +1,6 @@
-import { todayISO } from '@/core/dates'
-import { coldTable, hasUnsavedChanges, newId, put, snapshot, TABLES, useLedger, type Change } from '@/core/store'
-import type { AuditEntry, Connection, ImportBatch, Institution, ISODate, LedgerData, SourceRecord, SyncRun } from '@/core/types'
+import { addDays, todayISO } from '@/core/dates'
+import { ChangedElsewhere, coldTable, hasUnsavedChanges, newId, put, snapshot, TABLES, useLedger, type Change } from '@/core/store'
+import type { Account, Activity, AuditEntry, Connection, ImportBatch, Institution, ISODate, LedgerData, SourceRecord, SyncRun } from '@/core/types'
 import { openingChanges, planOpenings } from '@/data/opening'
 import type { HoldingFact } from '@/engine'
 import { emptyBatch, type SourceAccountInfo, type SourceBatch } from '@/integrations/core'
@@ -8,11 +8,15 @@ import { MANUAL, resolveAccounts } from './accounts'
 import { buildSteps, type Built } from './build'
 import { learnedRule } from './classify'
 import { isUndone, waitsFor, loadKnown, loadStated, recordsBy } from './known'
+import { isPosition, settleSteps, withClosed, type FullRead, type StatedCount } from './positions'
+import { changedCounts, keepsToday, securityOf, type Stated } from './safe'
 import { joinTransfer, MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
 import { planDifferences, planSteps, runResponsive, type Progress } from './plan'
-import { reconcileAccount, type HeldAmount } from './reconcile'
+import { countsChanged, pricedOn, reconcileAccount, startingCashError, type HeldAmount } from './reconcile'
 import { planRollback, type RollbackDecision, type RollbackPlan } from './rollback'
-import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource, IncomingBatch } from './types'
+import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource, IncomingBatch, UndoEntry } from './types'
+import { same } from './equal'
+import { Work } from './work'
 
 export type PipelineErrorCode = 'unsaved-changes' | 'not-saved' | 'busy' | 'not-found' | 'not-allowed' | 'stale-checkpoint'
 export class PipelineError extends Error {
@@ -32,15 +36,28 @@ const isCurrent = (data: LedgerData) => {
 /** One import, rollback or merge at a time. */
 let line: Promise<unknown> = Promise.resolve()
 const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-  const p = line.then(work, work)
+  // Another tab, or the user in this one, may have changed something since. Then it is worked out again from what is on disk.
+  const again = async (): Promise<T> => {
+    for (let i = 0; i < 5; i++) {
+      try { return await work() } catch (e) {
+        // Loading waits for an edit that is being saved right now. One that cannot be saved is reported in the end.
+        if (!(e instanceof ChangedElsewhere || (i < 4 && e instanceof PipelineError && e.code === 'unsaved-changes'))) throw e
+        await useLedger.getState().load()
+      }
+    }
+    throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
+  }
+  const p = line.then(again, again)
   line = p.catch(() => undefined)
   return p
 }
-const save = async (label: string, changes: Change[]) => {
+/** `base` is what the changes were worked out from. A write that fails leaves the ledger as it was. */
+const save = async (base: LedgerData, changes: Change[]) => {
   try {
-    await useLedger.getState().commit(label, changes, { undoable: false })
+    await useLedger.getState().writeFrom(base, changes)
   } catch (cause) {
-    throw new PipelineError('not-saved', 'The changes could not be written to disk. Nothing was saved in part, and saving is tried again automatically.', { cause })
+    if (cause instanceof ChangedElsewhere) throw cause
+    throw new PipelineError('not-saved', 'The changes could not be written to disk, so nothing was changed. Try again.', { cause })
   }
 }
 /** Reads from disk, then works on memory. Starts over if the ledger changed in between, so decisions never rest on old data. */
@@ -62,11 +79,51 @@ export const planImport = async (batch: IncomingBatch, source: ImportSource, cho
   return runResponsive(planSteps({ batch, source, data, known, choices, today: o.today ?? todayISO() }), o)
 }
 
+/** What the user did to rows that imports made. Nothing that is learnt later about the history may take it back. */
+interface ByUser {
+  /** Starting balances and stated shares that are not as an import or an undo left them. */
+  edited: ReadonlySet<string>
+  /** Holdings whose stated shares were deleted. */
+  deleted: ReadonlySet<string>
+}
+const byUser = async (accountIds: ReadonlySet<string>, data: LedgerData): Promise<ByUser> => {
+  const shares = new Map(data.activities.flatMap((a) => (accountIds.has(a.accountId) && isPosition(a.id) ? [[a.id, a] as const] : [])))
+  const accounts = new Map(data.accounts.flatMap((a) => (accountIds.has(a.id) ? [[a.id, a] as const] : [])))
+  const edited = new Set([...shares.keys(), ...accounts.keys()])
+  /** Stated shares that are not there any more, with the last thing an import did to them. */
+  const missing = new Map<string, Activity | null>()
+  const undone = new Set(data.importBatches.filter((b) => b.status !== 'applied').map((b) => b.id))
+  const core = (a: Activity) => [a.kind, a.date, a.quantity, a.price, a.cash]
+  const start = (a: Account) => [a.openingBalance, a.openingDate]
+  const check = (u: Pick<UndoEntry, 'table' | 'id' | 'after'>) => {
+    if (u.table === 'activities' && isPosition(u.id)) {
+      const share = shares.get(u.id)
+      if (!share) missing.set(u.id, u.after as Activity | null)
+      else if (u.after && same(core(share), core(u.after as Activity))) edited.delete(u.id)
+    } else if (u.table === 'accounts' && u.after && accounts.has(u.id) && same(start(accounts.get(u.id)!), start(u.after as Account))) edited.delete(u.id)
+  }
+  for (const b of [...data.importBatches].sort((x, y) => x.createdAt - y.createdAt)) {
+    if (!b.accountIds.some((id) => accountIds.has(id))) continue
+    for (const e of await auditTrail(b.id)) {
+      const detail = e.detail as Partial<ImportAudit> & { positions?: Activity[] }
+      if (e.action !== 'import.rolled-back' && undone.has(b.id)) continue
+      detail.undo?.forEach(check)
+      detail.positions?.forEach((after) => check({ table: 'activities', id: after.id, after }))
+    }
+  }
+  return { edited, deleted: new Set([...missing.values()].flatMap((a) => (a?.holdingId && !undone.has(a.batchId ?? '') ? [a.holdingId] : []))) }
+}
+const byUserFor = (batch: IncomingBatch, source: ImportSource, data: LedgerData): Promise<Partial<ByUser>> => {
+  if (!batch.activityFrom?.length) return Promise.resolve({})
+  const keys = new Set(batch.activityFrom.map((a) => a.account))
+  return byUser(new Set(data.sourceAccounts.flatMap((s) => (s.connectionId === source.connectionId && keys.has(s.externalId) && s.accountId ? [s.accountId] : []))), data)
+}
+
 export type ImportPreview = Pick<Built, 'report' | 'openings' | 'missing'>
 /** The result of the decisions so far: counts, balances before and after, reconciliation, and what is still to be decided. */
 export const previewImport = async (plan: ImportPlan, decisions: Decisions = {}, o: RunOptions = {}): Promise<ImportPreview> => {
-  const { data, read: known } = await onCurrentData((d) => loadKnown(plan.batch, plan.source, d))
-  const { report, openings, missing } = await runResponsive(buildSteps({ plan, decisions, data, known, now: Date.now() }), o)
+  const { data, read: [known, own] } = await onCurrentData((d) => Promise.all([loadKnown(plan.batch, plan.source, d), byUserFor(plan.batch, plan.source, d)]))
+  const { report, openings, missing } = await runResponsive(buildSteps({ plan, decisions, data, known, ...own, now: Date.now() }), o)
   return { report, openings, missing }
 }
 
@@ -78,7 +135,7 @@ export type ApplyResult =
 
 const apply = async (plan: ImportPlan, decisions: Decisions, o: RunOptions & { unattended?: boolean }): Promise<ApplyResult> => {
   for (let i = 0; i < 10; i++) {
-    const { data, read: known } = await onCurrentData((d) => loadKnown(plan.batch, plan.source, d))
+    const { data, read: [known, own] } = await onCurrentData((d) => Promise.all([loadKnown(plan.batch, plan.source, d), byUserFor(plan.batch, plan.source, d)]))
     if (plan.source.since) {
       const connection = data.connections.find((c) => c.id === plan.source.connectionId)
       if (!connection || connection.status === 'disconnected' || connection.checkpoint !== plan.source.since.checkpoint)
@@ -87,13 +144,13 @@ const apply = async (plan: ImportPlan, decisions: Decisions, o: RunOptions & { u
     const latest = await runResponsive(planSteps({ batch: plan.batch, source: plan.source, data, known, choices: plan.choices, today: plan.today }), o)
     const keys = planDifferences(plan, latest)
     if (keys.length) return { status: 'changed', plan: latest, keys }
-    const built = await runResponsive(buildSteps({ plan: latest, decisions, data, known, now: Date.now(), unattended: o.unattended }), o)
+    const built = await runResponsive(buildSteps({ plan: latest, decisions, data, known, ...own, now: Date.now(), unattended: o.unattended }), o)
     const { missing } = built
     if (missing.accounts.length || missing.openings.length || missing.items.length) return { status: 'undecided', missing, openings: built.openings }
     o.signal?.throwIfAborted()
     settled()
     if (!isCurrent(data)) continue
-    await save(plan.source.kind === 'sync' ? 'Synchronise accounts' : `Import ${plan.source.fileName ?? 'transactions'}`, built.changes)
+    await save(data, built.changes)
     return { status: 'applied', report: built.report }
   }
   throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
@@ -119,6 +176,131 @@ export const storeSync = (input: { connection: Connection; batch: SourceBatch; r
       next = result.plan
     }
     throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
+  })
+
+/** Marks the import that `repairHistory` makes. */
+const REPAIR = 'history'
+/** What the repair of one account changes, and in plain words what it did or why it did not. */
+interface Repaired { work: Work; text: string }
+interface RepairFacts extends ByUser { stated: StatedCount[]; waiting: ReadonlySet<string | undefined> }
+
+/** Tries the whole correction, then only days, and keeps what leaves today's total and share counts right. */
+function* repairAccount(data: LedgerData, read: FullRead, facts: RepairFacts, batchId: string, today: ISODate): Generator<void, Repaired | undefined> {
+  const account = data.accounts.find((a) => a.id === read.accountId)!
+  const byHand = facts.edited.has(account.id)
+  const balances = data.balanceSnapshots.filter((s) => s.accountId === account.id && s.source === 'provider' && s.date === read.date)
+  const balance = balances.length === 1 ? balances[0] : undefined
+  const says: Stated = { accountId: account.id, date: read.date, counts: read.facts, ...(balance ? { balance } : {}) }
+  function* attempt(only?: ReadonlySet<string>): Generator<void, Work> {
+    const work = new Work(data)
+    let n = 0
+    const list = read.facts.filter((f) => !only || only.has(f.holdingId))
+    const since = new Map(list.map((f) => [f.holdingId, read.since]))
+    // The same ledger always gives the same ids, so doing this twice can never add anything twice.
+    const moves = yield* settleSteps(work, facts.stated, {
+      createId: () => `${REPAIR}-${account.id}-${++n}`, now: Date.now(), fresh: list, since, only: new Set(since.keys()), edited: facts.edited, deleted: facts.deleted, batchId,
+    })
+    if (byHand) return work
+    if (!only && balance && !facts.waiting.has(account.id) && countsChanged(data, work.ledger(), balance, moves) && pricedOn(work.ledger(), account.id, read.date)) {
+      const error = startingCashError(work.ledger(), balance)
+      if (error) work.put('accounts', { ...account, openingBalance: account.openingBalance + error })
+    }
+    const next = work.get('accounts', account.id)!
+    const day = addDays(read.since, -1)
+    if (next.openingBalance && next.openingDate > day) work.put('accounts', { ...next, openingDate: day })
+    return work
+  }
+  const changes = (w: Work) => w.undo(() => false).length > 0
+  const full = yield* attempt()
+  if (!changes(full)) return undefined
+  const changed = changedCounts(data, full.ledger(), says, today)
+  if (keepsToday(data, full.ledger(), says, today)) {
+    const cash = full.get('accounts', account.id)!.openingBalance !== account.openingBalance
+    return { work: full, text: `${account.name}: shares held before the first activity are now counted from before it. ${changed.size
+      ? `Share counts that were wrong now match what the institution states${cash ? ', and the starting cash was worked out again so that the total does too' : ''}.` : 'Share counts and today’s total are the same as before.'}` }
+  }
+  const why = byHand ? 'you entered or changed its starting balance' : facts.waiting.has(account.id) ? 'some of its rows wait for your review'
+    : !balance ? 'there is no single balance from the institution to compare it with' : !pricedOn(data, account.id, read.date) ? 'some of its holdings have no price for that day' : 'its records do not add up to what the institution states'
+  yield
+  const days = yield* attempt(new Set(data.holdings.filter((h) => h.accountId === account.id && !changed.has(securityOf(h))).map((h) => h.id)))
+  if (changes(days) && keepsToday(data, days.ledger(), { ...says, counts: [], balance: undefined }, today))
+    return { work: days, text: `${account.name}: shares held before the first activity are now counted from before it, where that changes only days. Other share counts were left as they were, because ${why}. Compare them with what the institution shows.` }
+  return { work: new Work(data), text: `${account.name} was left as it was, because ${why}. Some of its share counts or dates may be wrong. Compare them with what the institution shows.` }
+}
+
+/**
+ * Puts right what earlier versions saved: shares without a known history were dated on the day of the synchronisation.
+ * Works only from what is stored. `connectionIds` are connections whose updates always had everything the source could give, so
+ * their earliest activity shows how far back it goes. The next full update goes further where it can. Runs once for each
+ * connection, appears in the import history, and can be undone there. An account whose total or share counts of today
+ * would become wrong is left as it is, and the entry in the history says so.
+ */
+export const repairHistory = (connectionIds: string[], o: RunOptions = {}): Promise<{ batchId?: string }> =>
+  inTurn(async () => {
+    const today = o.today ?? todayISO()
+    const { data, read } = await onCurrentData(async (d) => {
+      const reads: { connectionId: string; from: FullRead }[] = []
+      const holdings = (accountId: string) => d.holdings.filter((h) => h.accountId === accountId).map((h) => h.id)
+      const done = new Set(d.importBatches.flatMap((b) => (b.format === REPAIR ? [b.connectionId] : [])))
+      const stated: StatedCount[] = []
+      for (const connectionId of connectionIds.filter((id) => !done.has(id))) {
+        const batches = new Set(d.importBatches.filter((b) => b.connectionId === connectionId && b.kind === 'sync' && b.status !== 'rolled-back').map((b) => b.id))
+        const since = d.activities.reduce((m, a) => (a.batchId && batches.has(a.batchId) && !isPosition(a.id) && a.date < m ? a.date : m), '9999')
+        if (since === '9999') continue
+        for (const s of d.sourceAccounts) {
+          // Two connections of one account would each explain it in their own way.
+          if (s.connectionId !== connectionId || !s.accountId || reads.some((r) => r.from.accountId === s.accountId)) continue
+          const all = await loadStated(holdings(s.accountId))
+          const mine = all.filter((f) => batches.has(f.batchId ?? ''))
+          // An update that already knew where the history begins has done this.
+          if (!mine.length || mine.some((f) => f.since)) continue
+          const [first, date] = [mine[0].date, mine.at(-1)!.date]
+          const facts = [...new Map(mine.filter((f) => f.date === date).map((f) => [f.holdingId, f])).values()]
+          // What the first list did not show arrived later.
+          const early = new Set(mine.filter((f) => f.date === first).map((f) => f.holdingId))
+          const seen = new Set(mine.map((f) => f.holdingId))
+          reads.push({ connectionId, from: { accountId: s.accountId, since, date, facts: withClosed(d, { accountId: s.accountId, since, date, facts }).filter((f) => early.has(f.holdingId) || !seen.has(f.holdingId)) } })
+          for (const f of all) stated.push(f)
+        }
+      }
+      if (!reads.length) return { reads, facts: undefined }
+      const waiting = new Set((await heldRecords()).map((r) => d.sourceAccounts.find((s) => s.id === r.sourceAccountId)?.accountId))
+      return { reads, facts: { waiting, stated, ...(await byUser(new Set(reads.map((r) => r.from.accountId)), d)) } }
+    })
+    let last: string | undefined
+    const changes: Change[] = []
+    for (const connectionId of new Set(read.reads.map((r) => r.connectionId))) {
+      const batchId = `${REPAIR}-${connectionId}`
+      const mine = read.reads.filter((r) => r.connectionId === connectionId).map((r) => r.from)
+      const undo: UndoEntry[] = []
+      const texts: string[] = []
+      for (const r of mine) {
+        const result = await runResponsive((function* () {
+          const steps = repairAccount(data, r, read.facts!, batchId, today)
+          let step = steps.next()
+          while (!step.done) { yield { step: 'saving' as const, done: 0, total: mine.length }; step = steps.next() }
+          return step.value
+        })(), o)
+        if (!result) continue
+        changes.push(...result.work.changes())
+        undo.push(...result.work.undo(() => false))
+        texts.push(result.text)
+      }
+      if (!texts.length) continue
+      last = batchId
+      const at = Date.now()
+      const counts = { processed: 0, created: 0, updated: 0, duplicates: 0, review: 0, rejected: 0, removed: 0 }
+      const detail: ImportAudit = { undo, repeats: true, report: { counts, matched: 0, declined: 0, conflicts: [] } }
+      changes.push(
+        put('importBatches', { id: batchId, createdAt: at, connectionId, kind: 'sync', format: REPAIR, accountIds: mine.map((r) => r.accountId), counts, status: 'applied', warnings: ['Ledgerly checked this history by itself. Nothing was fetched.', ...texts] }),
+        put('auditLog', { id: `${batchId}-applied`, at, action: 'import.applied', batchId, detail }),
+      )
+    }
+    if (changes.length) {
+      if (!isCurrent(data)) throw new ChangedElsewhere()
+      await save(data, changes)
+    }
+    return last ? { batchId: last } : {}
   })
 
 /* Rows kept for review */
@@ -199,7 +381,7 @@ const readRollback = async (batchId: string, data: LedgerData) => {
   /** The same rows in other imports, for those that wait for review here. */
   const waiting: SourceRecord[] = []
   const held = records.filter((r) => r.outcome === 'review')
-  for (let i = 0; i < held.length; i += 500) for (const r of await coldTable('sourceRecords').where('fingerprint').anyOf(held.slice(i, i + 500).map((h) => h.fingerprint)).toArray()) if (r.batchId !== batchId && waitsFor(r)) waiting.push(r)
+  for (const r of await recordsBy('fingerprint', [...new Set(held.map((h) => h.fingerprint))])) if (r.batchId !== batchId && waitsFor(r)) waiting.push(r)
   /** Later imports by an earlier version, which counted the rows that were already here but not which ones. */
   const unsure: ImportBatch[] = []
   const batch = data.importBatches.find((b) => b.id === batchId)
@@ -231,8 +413,8 @@ export const previewRollback = async (batchId: string, decisions: Record<string,
   (await rollback(batchId, decisions, today)).plan
 export const applyRollback = (batchId: string, decisions: Record<string, RollbackDecision> = {}, today = todayISO()): Promise<RollbackPlan> =>
   inTurn(async () => {
-    const { plan } = await rollback(batchId, decisions, today)
-    await save('Undo import', plan.changes)
+    const { data, plan } = await rollback(batchId, decisions, today)
+    await save(data, plan.changes)
     return plan
   })
 
@@ -250,7 +432,7 @@ export const connectAccounts = (connection: Connection, infos: SourceAccountInfo
     if (open.length) throw new PipelineError('not-allowed', `Choose what to do with ${open.map((a) => a.info.name).join(', ')}.`)
     const found = institution && data.institutions.find((i) => i.name.toLowerCase() === institution.name.toLowerCase())
     const bank = found ?? (institution && { id: newId(), ...institution })
-    await save(`Connect ${connection.name}`, [
+    await save(data, [
       ...(bank && !found ? [put('institutions', bank)] : []), put('connections', { ...connection, ...(bank ? { institutionId: bank.id } : {}) }),
       ...accounts.flatMap((a) => [...(a.account ? [put('accounts', { ...a.account, ...(bank ? { institutionId: bank.id } : {}) })] : []), ...(a.source ? [put('sourceAccounts', { ...a.source, lastSeenAt: now })] : [])]),
       put('auditLog', { id: newId(), at: now, action: 'connection.added', detail: { connectionId: connection.id, accounts: accounts.map((a) => ({ externalId: a.key, accountId: a.accountId })) } }),
@@ -260,7 +442,8 @@ export const connectAccounts = (connection: Connection, infos: SourceAccountInfo
 /** Sends future rows of a source to another account, or to none. Rows already imported stay where they are; merge the accounts to move them. */
 export const linkSource = (sourceAccountId: string, accountId: string | null): Promise<void> =>
   inTurn(async () => {
-    const { sourceAccounts, accounts } = useLedger.getState()
+    const data = snapshot()
+    const { sourceAccounts, accounts } = data
     const s = sourceAccounts.find((x) => x.id === sourceAccountId)
     const account = accounts.find((a) => a.id === accountId)
     if (!s || (accountId && !account)) throw new PipelineError('not-found', 'This account no longer exists.')
@@ -268,34 +451,35 @@ export const linkSource = (sourceAccountId: string, accountId: string | null): P
     const twin = accountId && s.connectionId !== MANUAL && sourceAccounts.find((x) => x.id !== s.id && x.connectionId === s.connectionId && x.accountId === accountId)
     if (twin) throw new PipelineError('not-allowed', `${twin.name} from the same connection already feeds this account.`)
     const { accountId: before, ...rest } = s
-    await save('Link source account', [put('sourceAccounts', accountId ? { ...rest, accountId } : rest), put('auditLog', { id: newId(), at: Date.now(), action: 'source.linked', detail: { sourceAccountId, from: before, to: accountId } })])
+    await save(data, [put('sourceAccounts', accountId ? { ...rest, accountId } : rest), put('auditLog', { id: newId(), at: Date.now(), action: 'source.linked', detail: { sourceAccountId, from: before, to: accountId } })])
   })
 
 /** Decides which source is shown when balances disagree: 'manual' or a connection that feeds the account. */
 export const setPrimarySource = (accountId: string, connectionId: string): Promise<void> =>
   inTurn(async () => {
-    const { accounts, sourceAccounts } = useLedger.getState()
+    const data = snapshot()
+    const { accounts, sourceAccounts } = data
     const account = accounts.find((a) => a.id === accountId)
     if (!account) throw new PipelineError('not-found', 'This account no longer exists.')
     if (connectionId !== MANUAL && !sourceAccounts.some((s) => s.accountId === accountId && s.connectionId === connectionId)) throw new PipelineError('not-allowed', 'This connection does not feed the account.')
-    await save('Change main source', [put('accounts', { ...account, primarySource: connectionId }), put('auditLog', { id: newId(), at: Date.now(), action: 'source.primary', detail: { accountId, from: account.primarySource, to: connectionId } })])
+    await save(data, [put('accounts', { ...account, primarySource: connectionId }), put('auditLog', { id: newId(), at: Date.now(), action: 'source.primary', detail: { accountId, from: account.primarySource, to: connectionId } })])
   })
 
-const merge = async (from: string, into: string, options: MergeOptions, today: ISODate): Promise<MergePlan> => {
+const merge = async (from: string, into: string, options: MergeOptions, today: ISODate): Promise<{ data: LedgerData; plan: MergePlan }> => {
   const { data, read: records } = await onCurrentData((d) => recordsForTargets(
     [...d.transactions, ...d.activities].filter((t) => t.accountId === from || t.accountId === into || ('toAccountId' in t && (t.toAccountId === from || t.toAccountId === into))).map((t) => t.id)
       .concat(d.trades.map((t) => t.id), d.holdings.filter((h) => h.accountId === from || h.accountId === into).map((h) => h.id)), d))
-  return planMerge({ data, records, from, into, today, now: Date.now(), createId: newId, options })
+  return { data, plan: planMerge({ data, records, from, into, today, now: Date.now(), createId: newId, options }) }
 }
 /** Shows shared entries, transfers between the two and both balances. */
-export const previewMerge = (from: string, into: string, options: MergeOptions = {}, today = todayISO()) => merge(from, into, options, today)
+export const previewMerge = async (from: string, into: string, options: MergeOptions = {}, today = todayISO()) => (await merge(from, into, options, today)).plan
 export const applyMerge = (from: string, into: string, options: MergeOptions = {}, today = todayISO()): Promise<MergePlan> =>
   inTurn(async () => {
-    const plan = await merge(from, into, options, today)
+    const { data, plan } = await merge(from, into, options, today)
     if (plan.blockers.length) throw new PipelineError('not-allowed', plan.blockers[0])
     if (plan.needsBalance) throw new PipelineError('not-allowed', 'Choose which balance is right.')
     if (plan.undecided) throw new PipelineError('not-allowed', 'Choose which values stay where two entries differ.')
-    await save('Merge accounts', plan.changes)
+    await save(data, plan.changes)
     return plan
   })
 
@@ -310,7 +494,7 @@ export const makeTransfer = (firstId: string, secondId: string, today = todayISO
       return { before: data.transactions.find((t) => t.id === id)!, ...(after ? { after } : {}) }
     })
     const plans = planOpenings(data, moved, today)
-    await save('Join transfer', [...changes, ...openingChanges(data, moved, plans, Object.fromEntries(plans.map((p) => [p.account.id, 'included' as const])))])
+    await save(data, [...changes, ...openingChanges(data, moved, plans, Object.fromEntries(plans.map((p) => [p.account.id, 'included' as const])))])
   })
 
 /** Changes the category of rows and, when asked, remembers it for the same payees. This is an ordinary edit, so it can be undone. */

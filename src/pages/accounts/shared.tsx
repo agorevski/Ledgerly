@@ -41,6 +41,21 @@ export function Change({ value, ratio, goodWhen = 'up', precision = 'whole', chi
   )
 }
 
+/** Belongs under every chart that has estimated values. */
+export function EstimateNote({ color = 'var(--accent)', what = 'values' }: { color?: string; what?: string }) {
+  return (
+    <p className="hint wl-estimate">
+      <span className="lc-swatch lc-swatch-dotted" style={{ '--c': color } as CSSProperties} aria-hidden />
+      <span>Dotted: earlier prices are not known, so these {what} use the nearest known price. Add or import a price to replace them.</span>
+    </p>
+  )
+}
+/** Value that came into view during a period, shown beside the change it is not part of. */
+export function TrackedNote({ value, children }: { value: Cents; children?: ReactNode }) {
+  if (!value) return null
+  return <span className="hint wl-tracked"><Money value={value} sign="always" precision="whole" /> newly tracked{children ?? '. It was there before, so it is not counted as a change.'}</span>
+}
+
 export const COLORS: [string, string][] = [
   ['#3b74d8', 'Blue'], ['#2f8fd0', 'Sky'], ['#1b95a8', 'Teal'], ['#109c6c', 'Green'], ['#6b9440', 'Olive'], ['#b98d14', 'Gold'],
   ['#d67b2a', 'Orange'], ['#d9534f', 'Red'], ['#d4557d', 'Pink'], ['#8a5fd3', 'Purple'], ['#6673d6', 'Indigo'], ['#7d8590', 'Gray'],

@@ -74,6 +74,13 @@ interface LedgerState extends LedgerData {
    * With undoable: false the undo history is cleared.
    */
   commit: (label: string, changes: Change[], opts?: { undoable?: boolean }) => Promise<void>
+  /**
+   * For changes worked out from many rows, such as an import. Writes to disk first, in one transaction, and to memory only
+   * when that worked. Nothing is kept for later. Throws ChangedElsewhere, and writes nothing, when the disk or the ledger on
+   * screen no longer has what `base` had: another tab, or the user in this one, changed something in between. Then load
+   * and work the changes out again. Clears the undo history.
+   */
+  writeFrom: (base: LedgerData, changes: Change[]) => Promise<void>
   /** Returns the label of what was undone. */
   undo: () => string | null
   redo: () => string | null
@@ -134,27 +141,46 @@ const tbl = (t: TableName) => db.table(t) as Table<unknown, string>
 let pending: Change[] = []
 export const hasUnsavedChanges = () => pending.length > 0
 
+/** Must run inside a transaction. */
+const writeRows = async (batch: Change[]) => {
+  const last = new Map<TableName, Map<string, Change>>()
+  for (const c of batch) {
+    if (!last.has(c.table)) last.set(c.table, new Map())
+    last.get(c.table)!.set(c.id, c)
+  }
+  for (const [table, byId] of last) {
+    const list = [...byId.values()]
+    const gone = list.filter((c) => !c.row).map((c) => c.id)
+    const rows = list.filter((c) => c.row).map((c) => c.row)
+    if (gone.length) await tbl(table).bulkDelete(gone)
+    // In chunks, so that preparing a large import does not freeze the page.
+    for (let i = 0; i < rows.length; i += 2000) await tbl(table).bulkPut(rows.slice(i, i + 2000))
+  }
+}
 const flush = () =>
   enqueue(async () => {
     const batch = pending
     if (!batch.length) return
-    await transact([...new Set(batch.map((c) => c.table))], async () => {
-      const last = new Map<TableName, Map<string, Change>>()
-      for (const c of batch) {
-        if (!last.has(c.table)) last.set(c.table, new Map())
-        last.get(c.table)!.set(c.id, c)
-      }
-      for (const [table, byId] of last) {
-        const list = [...byId.values()]
-        const gone = list.filter((c) => !c.row).map((c) => c.id)
-        const rows = list.filter((c) => c.row).map((c) => c.row)
-        if (gone.length) await tbl(table).bulkDelete(gone)
-        // In chunks, so that preparing a large import does not freeze the page.
-        for (let i = 0; i < rows.length; i += 2000) await tbl(table).bulkPut(rows.slice(i, i + 2000))
-      }
-    })
+    await transact([...new Set(batch.map((c) => c.table))], () => writeRows(batch))
     pending = pending.slice(batch.length)
   })
+
+export class ChangedElsewhere extends Error { constructor() { super('The ledger changed in the meantime.') } }
+const text = (row: unknown) => JSON.stringify(row, (_, v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)
+/** Every row that is about to change, and the list of imports, must be on disk as they were in `base`. */
+const unchanged = async (base: LedgerData, changes: Change[]) => {
+  const imports = (rows: LedgerData['importBatches']) => text(rows.map((b) => [b.id, b.status]).sort())
+  if (imports((await tbl('importBatches').toArray()) as LedgerData['importBatches']) !== imports(base.importBatches)) return false
+  for (const table of TABLES) {
+    const ids = [...new Set(changes.flatMap((c) => (c.table === table ? [c.id] : [])))]
+    if (!ids.length) continue
+    const old = new Map((base[table] as { id: string }[]).map((r) => [r.id, r]))
+    const rows = await tbl(table).bulkGet(ids)
+    if (ids.some((id, i) => text(old.get(id)) !== text(rows[i]))) return false
+  }
+  return true
+}
 
 const RETRY_MS = 5000
 let retry: ReturnType<typeof setTimeout> | undefined
@@ -178,6 +204,16 @@ export const useLedger = create<LedgerState>((set, get) => {
     configureMoney(get().settings.currency, get().settings.locale)
     pending = [...pending, ...changes]
     return save()
+  }
+  const readDisk = async () => {
+    const data = emptyData()
+    await Promise.all(TABLES.map(async (t) => { (data[t] as unknown[]) = await tbl(t).toArray() }))
+    const saved = (await tbl('settings').get('settings')) as Settings | undefined
+    data.settings = { ...defaultSettings(), ...saved }
+    // Edits made while reading, or that failed to save, are newer than what was read.
+    const merged = { ...data, ...applyChanges(data, pending).next }
+    configureMoney(merged.settings.currency, merged.settings.locale)
+    set({ ...merged, ready: true })
   }
   const step = (from: 'past' | 'future') => {
     const list = get()[from]
@@ -209,6 +245,28 @@ export const useLedger = create<LedgerState>((set, get) => {
       }
       return run(changes, { past: [...get().past.slice(-49), batch], future: [] })
     },
+    writeFrom: (base, changes) => enqueue(async () => {
+      if (!changes.length) return
+      const edited = () => pending.some((c) => c.table !== 'settings') || TABLES.some((t) => get()[t] !== base[t])
+        || (changes.some((c) => c.table === 'settings') && get().settings !== base.settings)
+      let shown = false
+      try {
+        await transact([...new Set([...changes.map((c) => c.table), 'importBatches' as const])], async () => {
+          if (edited() || !(await unchanged(base, changes))) throw new ChangedElsewhere()
+          await writeRows(changes)
+          // An edit made while writing started from the old rows and would undo this. Checking and showing happen in one
+          // go, with only the commit left to do, so every later edit starts from the new rows.
+          if (edited()) throw new ChangedElsewhere()
+          shown = true
+          Dexie.ignoreTransaction(() => set({ ...applyChanges(get(), changes).next, past: [], future: [] }))
+        })
+      } catch (e) {
+        if (shown) await readDisk()
+        throw e
+      }
+      configureMoney(get().settings.currency, get().settings.locale)
+      channel?.postMessage('changed')
+    }),
     undo: () => step('past'),
     redo: () => step('future'),
     updateSettings: (patch) => run([put('settings', { ...get().settings, ...patch })], {}),
@@ -227,17 +285,7 @@ export const useLedger = create<LedgerState>((set, get) => {
       configureMoney(data.settings.currency, data.settings.locale)
       channel?.postMessage('changed')
     },
-    load: () =>
-      enqueue(async () => {
-        const data = emptyData()
-        await Promise.all(TABLES.map(async (t) => { (data[t] as unknown[]) = await tbl(t).toArray() }))
-        const saved = (await tbl('settings').get('settings')) as Settings | undefined
-        data.settings = { ...defaultSettings(), ...saved }
-        // Edits made while reading, or that failed to save, are newer than what was read.
-        const merged = { ...data, ...applyChanges(data, pending).next }
-        configureMoney(merged.settings.currency, merged.settings.locale)
-        set({ ...merged, ready: true })
-      }),
+    load: () => enqueue(readDisk),
   }
 })
 

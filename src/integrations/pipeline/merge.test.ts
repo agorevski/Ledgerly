@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { put as write, readCold, useLedger } from '@/core/store'
 import type { Activity, Holding, LedgerData, Trade } from '@/core/types'
-import { investmentBook } from '@/engine'
+import { investmentBook, positions } from '@/engine'
 import { account, tx } from '@/engine/fixtures'
 import { act, balance, base, batch, checked, into, now, put, row, rows, start, TODAY, txs } from './fixtures'
 import { applyMerge, applyRollback, previewMerge, previewRollback, type MergeOptions } from './index'
@@ -157,5 +157,32 @@ describe('other accounts', () => {
     const plan = await merge('dup', 'chk', { pairs: { x: true, z: true } })
     expect([plan.pairs, plan.keptTransfers, txs().length]).toEqual([[], [{ fromId: 'x', intoId: 'y' }], 3])
     expect([balance('sav'), balance('card')]).toEqual(before)
+  })
+})
+
+describe('merging accounts that hold stated share counts', () => {
+  const vti = { symbol: 'VTI', name: 'VTI' }
+  const statement = (date: string, quantity: string) => batch({ holdings: [{ security: vti, date, quantity, price: '100', value: Number(quantity) * 10_000, original: {} }] })
+  const on = (date: string) => positions(now(), date).filter((p) => p.holding.symbol === 'VTI').reduce((n, p) => n + Number(p.quantity), 0)
+  test('keeps one series, whatever days they were stated on', async () => {
+    for (const [from, to] of [['inv2', 'inv'], ['inv', 'inv2']]) {
+      await world()
+      await put(statement('2026-03-31', '10'), into('inv'))
+      await put(statement('2026-04-30', '12'), into('inv2'))
+      const total = balance(to)
+      const plan = await merge(from, to)
+      expect([on('2026-03-31'), on('2026-04-30'), on(TODAY)], from).toEqual([10, 12, 12])
+      expect(plan.shares).toMatchObject([{ after: '12' }])
+      expect(balance(to)).toBe(total)
+      // The next statement agrees, so nothing changes.
+      await put(statement('2026-05-31', '12'), into(to))
+      expect([on(TODAY), balance(to)]).toEqual([12, total])
+    }
+  })
+  test('a purchase in one of them explains what the other only stated', async () => {
+    await put(batch({ activities: [act('2026-02-02', 'buy', { security: vti, quantity: '10', price: '100', cash: -100_000 })] }), into('inv'))
+    await put(statement('2026-03-31', '10'), into('inv2'))
+    await merge('inv2', 'inv')
+    expect([on('2026-02-02'), on(TODAY), now().activities.length]).toEqual([10, 10, 1])
   })
 })

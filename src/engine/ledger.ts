@@ -1,6 +1,6 @@
 import { addDays, monthEnd, monthOf, monthRange } from '@/core/dates'
 import type { Account, AccountKind, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
-import { investmentBook, valueSteps, type Book, type Entry } from './accounting'
+import { investmentBook, isPosition, toCents, valueAt, valueSteps, type Book, type Entry } from './accounting'
 
 export type Step = 'day' | 'week' | 'month'
 
@@ -36,11 +36,17 @@ export const trackedFrom = (data: LedgerData, match: (a: Account) => boolean = (
 
 const byDate = <T extends { date: ISODate }>(rows: T[]) => [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
 
+export interface Worth {
+  /** In data.accounts order. */
+  values: Cents[]
+  /** For each account, whether some of its value rests on a price that was not known on that day. */
+  estimated: boolean[]
+}
 /**
- * Value of every account (in data.accounts order) at each date, in one sweep. Dates must ascend.
+ * Value of every account at each date, in one sweep. Dates must ascend.
  * This is the single source for balances and net worth, so all figures agree.
  */
-export const valuesAt = (data: LedgerData, dates: ISODate[]): Cents[][] => {
+export const worthAt = (data: LedgerData, dates: ISODate[]): Worth[] => {
   const index = new Map(data.accounts.map((a, i) => [a.id, i]))
   const cash = data.accounts.map(() => 0)
   const events: { date: ISODate; i: number; v: Cents }[] = []
@@ -66,16 +72,77 @@ export const valuesAt = (data: LedgerData, dates: ISODate[]): Cents[][] => {
   return dates.map((d) => {
     for (; e < events.length && events[e].date <= d; e++) cash[events[e].i] += events[e].v
     const out = [...cash]
+    const estimated = cash.map(() => false)
     for (const h of holdings) {
       while (h.n < h.steps.length && h.steps[h.n].date <= d) h.n++
-      if (h.n) out[h.i] += h.steps[h.n - 1].value
+      if (!h.n) continue
+      const step = h.steps[h.n - 1]
+      out[h.i] += step.value
+      if (step.estimated && step.value) estimated[h.i] = true
     }
     for (const a of assets) {
       while (a.n < a.rows.length && a.rows[a.n].date <= d) a.n++
       if (a.n) out[a.i] = a.rows[a.n - 1].value
     }
-    return out
+    return { values: out, estimated }
   })
+}
+export const valuesAt = (data: LedgerData, dates: ISODate[]): Cents[][] => worthAt(data, dates).map((w) => w.values)
+
+export interface Tracked { date: ISODate; accountId: string; amount: Cents }
+/**
+ * Value that came into view without a record of how it arose: what an account held when it was added, shares that were
+ * already owned or that only a statement shows, and shares moved in from elsewhere. Negative for debts and for shares
+ * that left the same way. None of it is growth. Shares moved between two tracked accounts cancel out.
+ */
+export const trackedValues = (data: LedgerData): Tracked[] => {
+  const openings = data.accounts.flatMap((a): Tracked[] => {
+    const [first] = a.kind === 'asset' ? byDate(a.valuations ?? []) : []
+    if (first && (first.date <= a.openingDate || !a.openingBalance)) return [{ date: first.date, accountId: a.id, amount: first.value }]
+    return [{ date: a.openingDate, accountId: a.id, amount: a.openingBalance }]
+  })
+  const shares = [...investmentBook(data).holdings.values()].flatMap((s) => {
+    const steps = valueSteps(s)
+    return s.rows.flatMap((e): Tracked[] => {
+      const entered = e.kind === 'transfer-in' || e.kind === 'transfer-out' || (e.kind === 'buy' && !e.cash) || isPosition(e.id)
+      const price = entered && !e.shares.isZero() && valueAt(steps, e.date)?.price
+      return price ? [{ date: e.date, accountId: e.accountId, amount: toCents(e.held.times(price)) - toCents(e.held.minus(e.shares).times(price)) }] : []
+    })
+  })
+  return [...openings, ...shares].filter((t) => t.amount)
+}
+
+export interface Changed {
+  start: Cents
+  end: Cents
+  /** Came into view during the period, which is not growth. */
+  tracked: Cents
+  /** What really changed: end − start − tracked. */
+  change: Cents
+  /** Prices at the start or the end were not known, so the nearest known ones are used. */
+  estimated: boolean
+}
+export interface WorthChange extends Changed {
+  /** In data.accounts order. */
+  accounts: Changed[]
+  /** The parts of `change` in what is owned and in what is owed: change = assets − liabilities. */
+  assets: Cents
+  liabilities: Cents
+}
+/** How net worth changed from the end of one day to the end of another, apart from what is newly tracked. */
+export const worthChange = (data: LedgerData, from: ISODate, to: ISODate): WorthChange => {
+  const [a, b] = worthAt(data, [from, to])
+  const tracked = new Map<string, Cents>()
+  for (const t of trackedValues(data)) if (t.date > from && t.date <= to) tracked.set(t.accountId, (tracked.get(t.accountId) ?? 0) + t.amount)
+  const accounts = data.accounts.map((x, i): Changed => {
+    const [start, end, entered] = [a.values[i], b.values[i], tracked.get(x.id) ?? 0]
+    return { start, end, tracked: entered, change: end - start - entered, estimated: a.estimated[i] || b.estimated[i] }
+  })
+  const sum = (f: (c: Changed) => Cents) => accounts.reduce((s, c) => s + f(c), 0)
+  return {
+    accounts, start: sum((c) => c.start), end: sum((c) => c.end), tracked: sum((c) => c.tracked), change: sum((c) => c.change), estimated: accounts.some((c) => c.estimated),
+    assets: sum((c) => Math.max(0, c.end) - Math.max(0, c.start + c.tracked)), liabilities: sum((c) => Math.max(0, -c.end) - Math.max(0, -c.start - c.tracked)),
+  }
 }
 
 /**
@@ -150,29 +217,32 @@ export interface NetWorthPoint {
   liabilities: Cents
   /** assets − liabilities */
   net: Cents
+  /** Some prices were not known on that day, so the nearest known ones are used. */
+  estimated?: true
 }
-const toPoint = (date: ISODate, values: Cents[]): NetWorthPoint => {
+const mark = (estimated: boolean) => (estimated ? { estimated: true as const } : {})
+const toPoint = (date: ISODate, { values, estimated }: Worth): NetWorthPoint => {
   let assets = 0
   let liabilities = 0
   for (const v of values) if (v > 0) assets += v
   else liabilities -= v
-  return { date, assets, liabilities, net: assets - liabilities }
+  return { date, assets, liabilities, net: assets - liabilities, ...mark(estimated.includes(true)) }
 }
 
 /** Net worth at a date, across every account including archived ones. */
-export const netWorth = (data: LedgerData, date: ISODate): NetWorthPoint => toPoint(date, valuesAt(data, [date])[0])
+export const netWorth = (data: LedgerData, date: ISODate): NetWorthPoint => toPoint(date, worthAt(data, [date])[0])
 
 /** Net worth over time, computed in one pass. */
 export const netWorthSeries = (data: LedgerData, from: ISODate, to: ISODate, step: Step = 'day'): NetWorthPoint[] => {
   const dates = sampleDates(from, to, step)
-  return valuesAt(data, dates).map((v, i) => toPoint(dates[i], v))
+  return worthAt(data, dates).map((w, i) => toPoint(dates[i], w))
 }
 
 /** Combined value over time of the accounts that match, e.g. one account or one kind. */
 export const accountSeries = (
   data: LedgerData, match: string | ((a: Account) => boolean), from: ISODate, to: ISODate, step: Step = 'day',
-): { date: ISODate; value: Cents }[] => {
+): { date: ISODate; value: Cents; estimated?: true }[] => {
   const dates = sampleDates(from, to, step)
   const use = data.accounts.map((a) => (typeof match === 'string' ? a.id === match : match(a)))
-  return valuesAt(data, dates).map((v, i) => ({ date: dates[i], value: v.reduce((s, x, j) => s + (use[j] ? x : 0), 0) }))
+  return worthAt(data, dates).map((w, i) => ({ date: dates[i], value: w.values.reduce((s, x, j) => s + (use[j] ? x : 0), 0), ...mark(w.estimated.some((e, j) => e && use[j])) }))
 }

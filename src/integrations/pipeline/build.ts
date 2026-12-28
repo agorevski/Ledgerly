@@ -1,16 +1,17 @@
 import { addDays } from '@/core/dates'
 import { newId, type Change, put } from '@/core/store'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, SourceRecord, Transaction, TxClass } from '@/core/types'
-import { knownBalanceId, openingChanges, planOpenings, type EntryChange, type OpeningChoice } from '@/data/opening'
+import { knownBalanceId, openingChanges, planOpenings, type EntryChange, type Moved, type OpeningChoice } from '@/data/opening'
 import { balances, clearedBalance, Dec, dec, investmentBook, investmentEntries, positions, txEffect, type HoldingFact } from '@/engine'
 import type { SourceHolding, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { createClassifier } from './classify'
 import { same } from './equal'
 import { KnownRows, push, undecided } from './known'
-import { costOfPosition, isPosition, newPosition, ROUNDING, settlePositions, startingShares, statedCounts, type Settled } from './positions'
+import { costOfPosition, isPosition, newPosition, ROUNDING, settleSteps, startingShares, statedCounts, withClosed, type StatedCount } from './positions'
 import { activityValues, runSteps, type Progress } from './plan'
-import { onlyAccount, reconcileBalance, type HeldAmount } from './reconcile'
-import { applyEdits, balanceDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
+import { onlyAccount, pricedOn, startingCashError, reconcileBalance, type StatedBalance, type HeldAmount } from './reconcile'
+import { applyEdits, balanceDate, isDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
+import { changedCounts, keepsToday, securityOf, type Stated } from './safe'
 import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
 import { bodyOf, securityKey } from './text'
 import { oneSide } from './sides'
@@ -26,6 +27,10 @@ export interface BuildInput {
   known: SourceRecord[]
   now: number
   createId?: () => string
+  /** Rows of accounts and stated shares that are not as the pipeline last wrote them, because the user changed them. */
+  edited?: ReadonlySet<string>
+  /** Holdings whose stated shares the user deleted. */
+  deleted?: ReadonlySet<string>
   /** Nobody can be asked: opening balances follow the stated balances, or keep what was known. */
   unattended?: boolean
 }
@@ -37,13 +42,47 @@ export interface Built {
   /** What must be decided before this can be saved. */
   missing: { accounts: string[]; openings: string[]; items: string[] }
 }
+interface Tried extends Built {
+  /** Accounts whose past was corrected by more than the entries of this import, with what their source states. */
+  corrected: Map<string, Stated>
+}
+interface Limits {
+  /** Accounts whose past is left as it is. */
+  off?: ReadonlySet<string>
+  /** Accounts where only these holdings are dated anew, and no balance changes. */
+  only?: ReadonlyMap<string, ReadonlySet<string>>
+  notes?: string[]
+}
 
 type Op = 'create' | 'update' | 'match' | 'none' | 'hold' | 'skip' | 'reject' | 'remove' | 'keep'
 const chosenFields = (e: Edits | undefined): string[] =>
   e ? Object.entries(e).flatMap(([k, v]) => (v === undefined ? [] : k === 'transferAccountId' ? ['type', 'accountId', 'toAccountId', 'categoryId'] : k === 'categoryId' ? ['categoryId', 'type'] : [k])) : []
 
-/** Turns a plan and the user's decisions into one set of changes and a report. Pure, and nothing is saved here. */
+/**
+ * Turns a plan and the user's decisions into one set of changes and a report. Pure, and nothing is saved here.
+ * What an import tells about the time before it is used only where today's total and share counts stay as they would be
+ * without it, or become what the source states. Otherwise only days change, where that is safe, or nothing does.
+ */
 export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
+  const full = yield* tryBuild(input, {})
+  const accounts = [...full.corrected.keys()].filter((id) => input.data.accounts.some((a) => a.id === id))
+  if (!accounts.length) return full
+  const { today } = input.plan
+  const plain = yield* tryBuild(input, { off: new Set(accounts) })
+  const misses = (b: Tried, ids: Iterable<string>) => [...ids].filter((id) => !keepsToday(plain.next, b.next, b.corrected.get(id) ?? full.corrected.get(id)!, today) || b.missing.openings.includes(id) !== plain.missing.openings.includes(id))
+  const wrong = misses(full, accounts)
+  if (!wrong.length) return full
+  const name = (id: string) => input.data.accounts.find((a) => a.id === id)!.name
+  const only = new Map(wrong.map((id) => {
+    const changed = changedCounts(plain.next, full.next, full.corrected.get(id)!, today)
+    return [id, new Set(input.data.holdings.filter((h) => h.accountId === id && !changed.has(securityOf(h))).map((h) => h.id))] as const
+  }))
+  const notes = wrong.map((id) => leftAlone(name(id)))
+  const days = yield* tryBuild(input, { only, notes })
+  const still = new Set(misses(days, accounts))
+  return still.size ? yield* tryBuild(input, { off: still, only: new Map([...only].filter(([id]) => !still.has(id))), notes }) : days
+}
+function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried> {
   const { plan, data, now, createId = newId, unattended } = input
   const { batch, source, today } = plan
   const decisions = input.decisions?.items ?? {}
@@ -59,6 +98,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     quantities: [], reconciliations: [], warnings: [...plan.warnings, ...plan.accounts.flatMap((a) => a.warnings)],
   }
   const warn = (text: string) => { if (!report.warnings.includes(text)) report.warnings.push(text) }
+  for (const n of limits.notes ?? []) warn(n)
   let written = 0
   /** Repeats that alone do not make an update of a connection worth keeping. */
   const minor: (() => void)[] = []
@@ -376,6 +416,30 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     return true
   }
 
+  /* Where the source has all activity from a day on, what it does not explain was there before that day */
+  const since = new Map<string, ISODate>()
+  for (const c of batch.activityFrom ?? []) {
+    const id = places.get(c.account)?.accountId
+    if (id && !limits.off?.has(id) && isDate(c.date) && c.date <= today && accountOf(id)?.kind === 'investment') since.set(id, since.has(id) && since.get(id)! > c.date ? since.get(id)! : c.date)
+  }
+  /** Earlier complete lists of holdings, per account and day. What one of them does not show arrived later. */
+  const lists = new Map<string, Map<ISODate, Set<string>>>()
+  if (since.size) {
+    const syncs = new Set(data.importBatches.filter((b) => b.kind === 'sync').map((b) => b.id))
+    const feeds = new Map(data.sourceAccounts.map((s) => [s.id, s.accountId]))
+    for (const f of statedCounts(input.known.filter((r) => syncs.has(r.batchId) && since.has(feeds.get(r.sourceAccountId ?? '') ?? '')))) {
+      const accountId = data.holdings.find((h) => h.id === f.holdingId)?.accountId ?? ''
+      const days = lists.get(accountId) ?? new Map<ISODate, Set<string>>()
+      lists.set(accountId, days.set(f.date, (days.get(f.date) ?? new Set()).add(f.holdingId)))
+    }
+  }
+  const sinceOf = (accountId: string, holdingId: string): { since?: ISODate } => {
+    const from = since.get(accountId)
+    const days = [...(lists.get(accountId) ?? [])]
+    const seen = days.flatMap(([d, held]) => (held.has(holdingId) ? [d] : [])).reduce((m, d) => (d < m ? d : m), today + '~')
+    return from && !days.some(([d]) => d >= from && d < seen) ? { since: from } : {}
+  }
+
   /* Facts */
   const facts: (HoldingFact & { key: string; accountId: string })[] = []
   const cashFacts = new Map<string, Map<ISODate, Cents>>()
@@ -404,7 +468,7 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     // Options are quoted per share, so the value per contract is what the position is worth.
     const each = h.value !== undefined && !quantity.isZero() ? new Dec(h.value).div(100).div(quantity) : undefined
     addPrice(holdingId, h.date, h.security.kind === 'option' ? each ?? undefined : dec(h.price) ?? each)
-    const fact: HoldingFact = { holdingId, date: h.date, quantity: quantity.toFixed(), ...(h.value !== undefined ? { value: h.value } : {}), ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) }
+    const fact: StatedCount = { ...sinceOf(accountId, holdingId), holdingId, date: h.date, quantity: quantity.toFixed(), ...(h.value !== undefined ? { value: h.value } : {}), ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) }
     facts.push({ ...fact, key: item.key, accountId })
     record(item, 'created', { targetId: holdingId, applied: fact })
   }
@@ -447,6 +511,12 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
       if (!target) return
       if (item.kind === 'holding' || item.kind === 'balance' || item.kind === 'retirement') {
         const last = known.byBody.get(bodyOf(item.fingerprint))?.findLast((r) => r.targetId === target)
+        const from = item.kind === 'holding' ? sinceOf(item.accountId!, target).since : undefined
+        const before = (last?.applied as StatedCount | undefined)?.since
+        if (from && last && (!before || from < before)) {
+          accountsUsed.add(item.accountId!)
+          return void record(item, 'duplicate', { targetId: target, applied: { ...(last.applied as StatedCount), since: from } })
+        }
         return void minor.push(() => record(item, 'duplicate', { targetId: target, ...(last?.applied !== undefined ? { applied: last.applied } : {}) }))
       }
       // Some connections send the same activity every day. One more import that has it is enough.
@@ -562,10 +632,43 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
   const placed: { accountId: string; date: ISODate; value: Cents }[] = []
   const factsOn = new Map<ISODate, typeof facts>()
   for (const f of facts) push(factsOn, f.date, f)
-  const settled: Settled[] = settlePositions(work, statedCounts(input.known), { createId, now, fresh: facts })
-  if (settled.length) warn(settled.some((s) => s.unexplained)
-    ? 'The imported activity adds up to more shares than an earlier statement showed. The stated count was kept, so some sale or transfer may be missing.'
-    : 'Shares taken from an earlier statement gave way to the imported activity, so the stated counts still hold.')
+  const complete = new Map<string, ISODate>()
+  const holdingsOf = new Map<string, { date: ISODate; facts: HoldingFact[] }>()
+  const counted: HoldingFact[] = [...facts]
+  for (const [accountId, from] of since) {
+    // Holdings that are the same as in an earlier update say the same again.
+    const listed = plan.items.filter((i) => i.kind === 'holding' && places.get(i.accountKey)?.accountId === accountId && batch.holdings[i.index].security.kind !== 'cash')
+    const held = listed.flatMap((i): HoldingFact[] => {
+      const h = batch.holdings[i.index]
+      const fact = facts.find((f) => f.key === i.key)
+      if (fact || i.action !== 'duplicate' || i.reason !== 'same-row' || h.quantity === undefined || !i.target) return fact ? [fact] : []
+      return [{ holdingId: i.target.id, date: h.date, quantity: h.quantity, ...(h.value !== undefined ? { value: h.value } : {}), ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) }]
+    })
+    // A holding that waits for review, or that has no share count, is held as well. The list would seem to say that it is not.
+    if (held.length < listed.length) continue
+    const date = held.reduce((m, f) => (f.date > m ? f.date : m), '') || ([...(anchors.get(accountId) ?? [])].map((a) => a.date).sort().at(-1) ?? today)
+    const all = withClosed(work.ledger(), { accountId, since: from, date, facts: held })
+    // An earlier list without something that was sold before it only says the same. Sold after it, the shares came later.
+    const firstDay = (id: string) => work.all('activities').reduce((m, a) => (a.holdingId === id && !isPosition(a.id) && a.date < m ? a.date : m), '9999')
+    const later = (id: string) => [...(lists.get(accountId)?.keys() ?? [])].some((d) => d >= from && d < firstDay(id))
+    holdingsOf.set(accountId, { date, facts: all })
+    const allowed = limits.only?.get(accountId)
+    for (const f of all) if (allowed && !allowed.has(f.holdingId)) continue
+    else if (held.includes(f) ? sinceOf(accountId, f.holdingId).since : !later(f.holdingId)) complete.set(f.holdingId, from)
+    counted.push(...all.filter((f) => !facts.includes(f as (typeof facts)[number])))
+  }
+  const unguessed = new Set(work.all('holdings').flatMap((h) => (limits.off?.has(h.accountId) || limits.only?.get(h.accountId)?.has(h.id) === false ? [h.id] : [])))
+  const settling = settleSteps(work, statedCounts(input.known), { createId, now, fresh: counted, since: complete, batchId, plain: unguessed, ...(input.edited ? { edited: input.edited } : {}), ...(input.deleted ? { deleted: input.deleted } : {}) })
+  let result = settling.next()
+  for (; !result.done; result = settling.next()) yield { step: 'saving', done: n, total: plan.items.length }
+  const moves = result.value
+  // Shares nobody had counted before are new to the account, unlike those that only change their day.
+  const settled = moves.filter((s) => !s.added)
+  for (const s of moves) if (s.added) placed.push({ accountId: s.accountId, date: s.date, value: counted.find((f) => f.holdingId === s.holdingId)?.value ?? 0 })
+  for (const s of moves) accountsUsed.add(s.accountId)
+  if (settled.some((s) => s.unexplained)) warn('The imported activity adds up to more shares than an earlier statement showed. The stated count was kept, so some sale or transfer may be missing.')
+  else if (settled.some((s) => !complete.has(s.holdingId))) warn('Shares taken from an earlier statement gave way to the imported activity, so the stated counts still hold.')
+  if (moves.some((s) => complete.has(s.holdingId) && s.shares.isPositive())) warn('Some shares were held before the first activity this source has. They are counted from before that day. When they were bought and what they were worth then is not known.')
   const before = facts.length ? new Set([...data.activities.map((a) => a.id), ...data.trades.map((t) => t.id)]) : new Set<string>()
   for (const [date, onDay] of [...factsOn].sort(([a], [b]) => (a < b ? -1 : 1))) {
     yield { step: 'saving', done: n, total: plan.items.length }
@@ -660,21 +763,62 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     if (start.known) work.put('balanceSnapshots', { id: knownBalanceId(id), accountId: id, date: start.through ?? addDays(start.date, -1), balance: start.balance, source: 'user' })
   }
   yield { step: 'saving', done: n, total: plan.items.length }
+  /** With all activity and everything held, the starting cash is the only unknown, so it follows from the balance their source states. */
+  const solved = new Map<string, StatedBalance>()
+  /** Newest first. Also a balance that an earlier update stated in the same way. */
+  const statedBalances = (id: string) => plan.items.flatMap((i) => { const b = i.kind === 'balance' && i.accountId === id && i.action !== 'reject' && i.action !== 'review' ? batch.balances[i.index] : undefined; return b && b.role !== 'opening' ? [{ date: balanceDate(b), balance: b.balance }] : [] })
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+  const waits = new Set([...plan.items.filter((i) => i.action === 'review').map((i) => i.accountId), ...input.known.filter((r) => r.outcome === 'review').map((r) => data.sourceAccounts.find((s) => s.id === r.sourceAccountId)?.accountId)])
+  for (const id of since.keys()) {
+    const stated = statedBalances(id)[0]
+    if (stated && !limits.only?.has(id) && !fresh.has(id) && !derived.has(id) && !input.edited?.has(id) && !waits.has(id) && pricedOn(next, id, stated.date)) solved.set(id, { accountId: id, ...stated, source: 'provider' })
+  }
+  /** Holdings whose number of shares was stated before, or that were sold by now, so the known balance has dealt with them. */
+  const alreadyStated = new Set([...settled.map((s) => s.holdingId), ...counted.flatMap((f) => (f.quantity === '0' ? [f.holdingId] : []))])
+  const lastCount = new Map<string, ISODate>()
+  for (const f of [...statedCounts(input.known), ...settled.filter((s) => !s.shares.isZero())]) if (f.date > (lastCount.get(f.holdingId) ?? '')) lastCount.set(f.holdingId, f.date)
+  /** Activity that only explains shares stated before changes nothing about today, so its cash was in the known balance as well. */
+  const explainedCash = (accountId: string, asOf: ISODate): Cents => {
+    const cash = (a: Moved | undefined) => (a && 'cash' in a && a.accountId === accountId && settled.some((s) => s.holdingId === a.holdingId) && a.date >= asOf && a.date <= (lastCount.get(a.holdingId!) ?? '') ? a.cash : 0)
+    return entryChanges.reduce((n, c) => n + cash(c.after) - cash(c.before), 0)
+  }
+  /**
+   * The starting cash with which a total that a source stated, and that the ledger agreed with, still holds. What is
+   * learnt about the time before cannot change it. Undefined when there is none, or when a newer total says otherwise.
+   */
+  const agreeing = (account: Account, asOf: ISODate, plain: Pick<Account, 'openingBalance' | 'openingDate'>): Cents | undefined => {
+    const last = data.balanceSnapshots.filter((b) => b.accountId === account.id && b.source !== 'user' && b.date >= asOf).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+    if (!last || waits.has(account.id) || !pricedOn(next, account.id, last.date) || startingCashError(data, last)) return undefined
+    const off = (opening: Cents, b: { date: ISODate; balance: Cents }) =>
+      startingCashError({ ...next, accounts: [{ ...account, openingBalance: opening, openingDate: plain.openingDate }] }, { ...b, accountId: account.id })
+    const kept = plain.openingBalance + off(plain.openingBalance, last)
+    const newer = (anchors.get(account.id) ?? []).filter((a) => !a.opening && a.date > last.date).sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+    return newer && off(kept, newer) && !off(plain.openingBalance, newer) ? undefined : kept
+  }
   const base: LedgerData = { ...data, accounts: [...data.accounts.filter((a) => !derived.has(a.id)), ...[...chosenStart].map(accountOf)], holdings: next.holdings }
   const planned = planOpenings(base, entryChanges, today)
   next = work.ledger()
   for (const account of base.accounts) {
     let p = planned.find((x) => x.account.id === account.id)
     const asOf = p?.asOf ?? account.openingDate
-    const shares = account.kind === 'investment' && (p || account.openingBalance) ? sharesInKnownBalance(data, next, account.id, asOf, placed, settled) : 0
-    if (!p && !shares) continue
-    if (shares) {
+    const counts = account.kind === 'investment' && !solved.has(account.id) && (!!p || account.openingBalance !== 0)
+    const newShares = counts ? sharesInKnownBalance(data, next, account.id, asOf, placed, alreadyStated) : 0
+    const shares = newShares + (counts ? explainedCash(account.id, asOf) : 0)
+    if (!p && !newShares && !shares) continue
+    const settledBy = counts ? agreeing(account, asOf, p?.outcomes.included ?? account) : undefined
+    if (settledBy !== undefined) {
+      const { openingDate } = p?.outcomes.included ?? account
+      const today0 = balances(onlyAccount(next, account.id), today)[account.id] - account.openingBalance
+      const kept = { openingBalance: settledBy, openingDate, today: today0 + settledBy }
+      const { doubt: _d, ...rest } = p ?? { account, asOf, known: account.openingBalance, entries: 0, sameDay: 0, automatic: 'included' as const, outcomes: { added: kept, included: kept } }
+      p = { ...rest, automatic: 'included', outcomes: { ...rest.outcomes, included: kept } }
+    } else if (newShares || shares) {
       const now = balances(onlyAccount(next, account.id), today)[account.id]
       const now0 = now - account.openingBalance
       const added = p?.outcomes.added ?? { openingBalance: account.openingBalance, openingDate: account.openingDate, today: 0 }
       const kept = (p?.outcomes.included.openingBalance ?? account.openingBalance) - shares
       p = {
-        ...(p ?? { account, asOf, known: account.openingBalance, entries: 0, sameDay: 0 }), automatic: null, doubt: 'holdings',
+        ...(p ?? { account, asOf, known: account.openingBalance, entries: 0, sameDay: 0, automatic: 'included' as const }), ...(newShares ? { automatic: null, doubt: 'holdings' as const } : {}),
         outcomes: { added: { ...added, today: now0 + added.openingBalance }, included: { openingBalance: kept, openingDate: p?.outcomes.included.openingDate ?? account.openingDate, today: now0 + kept } },
       }
     }
@@ -699,10 +843,26 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     else if (c.table === 'balanceSnapshots') c.row ? work.put('balanceSnapshots', c.row) : work.remove('balanceSnapshots', c.id)
   }
 
+  for (const [id, stated] of solved) {
+    const error = startingCashError(work.ledger(), stated)
+    if (!error) continue
+    work.put('accounts', { ...accountOf(id), openingBalance: accountOf(id).openingBalance + error })
+  }
+  /* With all activity since a day, the cash the account started with was there before that day as well */
+  const shifted = new Set<string>()
+  for (const [id, from] of since) {
+    const account = accountOf(id)
+    const day = addDays(from, -1)
+    if (!account.openingBalance || account.openingDate <= day || chosenStart.has(id) || input.edited?.has(id) || (derived.has(id) && !startKnown.get(id))) continue
+    work.put('accounts', { ...account, openingDate: day })
+    accountsUsed.add(id)
+    shifted.add(id)
+  }
+
   /* The batch itself */
   yield { step: 'saving', done: n, total: plan.items.length }
   next = work.ledger()
-  const empty = !written && source.kind === 'sync'
+  const empty = !written && !moves.length && !shifted.size && source.kind === 'sync'
   yield { step: 'saving', done: n, total: plan.items.length }
   const byRecord = new Set([...report.transactionIds, ...report.activityIds])
   const undo = work.undo((table, id) => table === 'sourceAccounts' ? data.sourceAccounts.some((s) => s.id === id && s.accountId === work.get('sourceAccounts', id)?.accountId) : byRecord.has(id))
@@ -744,8 +904,16 @@ export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
     const detail: ImportAudit = { undo, repeats: true, report: { counts, matched: report.matched, declined: report.declined, conflicts: report.conflicts } }
     changes.push(put('auditLog', { id: createId(), at: now, action: 'import.applied', batchId, detail }))
   }
-  return { changes, next, report, openings, missing }
+  const corrected = new Map<string, Stated>()
+  for (const id of new Set([...since.keys(), ...moves.flatMap((s) => (s.guess ? [s.accountId] : []))])) {
+    const list = holdingsOf.get(id)
+    const own = facts.filter((f) => f.accountId === id)
+    const stated = statedBalances(id)[0]
+    corrected.set(id, { accountId: id, date: (list?.date ?? own.reduce((m, f) => (f.date > m ? f.date : m), '')) || today, counts: list?.facts ?? own, ...(stated ? { balance: stated } : {}) })
+  }
+  return { changes, next, report, openings, missing, corrected }
 }
+const leftAlone = (name: string) => `The earlier history of ${name} was not corrected in full, because its total or share counts of today would have changed. Compare it with what the institution shows.`
 export const buildImport = (input: BuildInput): Built => runSteps(buildSteps(input))
 
 interface Anchor { date: ISODate; balance: Cents; /** Printed as the balance the statement starts with. */ opening?: true }
@@ -777,18 +945,14 @@ const startOf = (own: LedgerData, account: Account, anchors: Anchor[], doubted: 
   return { balance, date: start > latest.date ? latest.date : start, known: true, ...(start > latest.date ? { through: latest.date } : {}) }
 }
 
-/** Value of imported shares that were already there when the balance of the account was noted down. */
-const sharesInKnownBalance = (data: LedgerData, next: LedgerData, accountId: string, asOf: ISODate, placed: { accountId: string; date: ISODate; value: Cents }[], settled: Settled[]): Cents => {
+/** Value of imported shares that nobody had stated before and that were there when the balance of the account was noted down. */
+const sharesInKnownBalance = (data: LedgerData, next: LedgerData, accountId: string, asOf: ISODate, placed: { accountId: string; date: ISODate; value: Cents }[], stated: ReadonlySet<string>): Cents => {
   const day = addDays(asOf, -1)
   const before = new Map(positions(data, day, accountId).map((p) => [p.holding.id, p]))
   const added = positions(next, day, accountId).reduce((s, p) => {
     const old = before.get(p.holding.id)
-    // Shares that a later statement already counted only moved to their real date.
-    const moved = settled.filter((x) => x.holdingId === p.holding.id && x.date >= asOf).reduce((n, x) => n.plus(x.shares), new Dec(0))
-    if (moved.isZero()) return s + p.value - (old?.value ?? 0)
-    const held = dec(p.quantity) ?? new Dec(0)
-    const more = held.minus(dec(old?.quantity) ?? 0).plus(moved)
-    return more.abs().lt(ROUNDING) || held.isZero() ? s : s + more.div(held).times(p.value).toDecimalPlaces(0).toNumber()
+    // A price learnt from the activity is not a share.
+    return stated.has(p.holding.id) || p.quantity === (old?.quantity ?? '0') ? s : s + p.value - (old?.value ?? 0)
   }, 0)
   return added + placed.filter((p) => p.accountId === accountId && p.date >= asOf).reduce((s, p) => s + p.value, 0)
 }
