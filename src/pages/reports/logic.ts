@@ -1,9 +1,10 @@
 import { addDays, addMonths, addMonthsToMonth, diffDays, fmtDate, fmtDay, fmtMonth, fmtMonthShort, fmtMonthYear, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
 import type { Account, AccountKind, Cents, ISODate, ISOMonth, LedgerData, Transaction } from '@/core/types'
 import {
-  byCategory, byDay, byMerchant, byMonth, baseDate, investmentReturn, investmentSeries, isDebt, isLiquid, lines, netWorth, netWorthMonths, netWorthSeries, payeeKey, previousRange, savingsRate, summary, txEffect, valuesAt, worthChange, type Changed, type WorthChange, type WorthMonth,
+  byCategory, byDay, byMerchant, byMonth, baseDate, investmentReturn, investmentSeries, isDebt, isLiquid, lines, netWorth, netWorthMonths, netWorthSeries, previousRange, savingsRate, summary, txEffect, valuesAt, worthChange, type Changed, type WorthChange, type WorthMonth,
   type CategoryGroup, type Filter, type MerchantGroup, type MonthSummary, type NetWorthPoint, type Summary,
 } from '@/engine'
+import { merchantKey } from '@/core/text'
 import { csvText } from '@/data/export/csv'
 
 export interface Span { from: ISODate; to: ISODate }
@@ -183,10 +184,10 @@ export interface Charge { recurringId: string; date: ISODate; amount: Cents; pay
 export const subscriptionCharges = (data: LedgerData, span: Span, accountId?: string): Charge[] => {
   const subs = data.recurring.filter((r) => r.isSubscription && r.type === 'expense')
   const ids = new Set(subs.map((r) => r.id))
-  const names = new Map(subs.map((r) => [payeeKey(r.name), r.id]))
+  const names = new Map(subs.map((r) => [merchantKey(r.name), r.id]))
   return data.transactions.flatMap((t) => {
     if (t.type !== 'expense' || t.date < span.from || t.date > span.to || (accountId && t.accountId !== accountId)) return []
-    const id = t.recurringId ? (ids.has(t.recurringId) ? t.recurringId : undefined) : names.get(payeeKey(t.payee))
+    const id = t.recurringId ? (ids.has(t.recurringId) ? t.recurringId : undefined) : names.get(merchantKey(t.payee))
     return id ? [{ recurringId: id, date: t.date, amount: t.amount, payee: t.payee }] : []
   })
 }

@@ -24,7 +24,15 @@ export interface Line {
   payee: string
 }
 
+/** The name as typed, ignoring case and spacing, for grouping by payee. merchantKey in core/text also ignores codes and store numbers. */
 export const payeeKey = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/** Middle value, or the mean of the two middle values; 0 when empty. */
+export const median = (v: number[]) => {
+  const s = [...v].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0
+}
 
 /** Expands transactions into lines: one per split, none for transfers. */
 export const lines = (data: LedgerData, f: Filter = {}): Line[] => {

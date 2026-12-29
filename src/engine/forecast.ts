@@ -1,7 +1,7 @@
 import { addDays, addMonths, diffDays, fmtDay, monthEnd, monthOf } from '@/core/dates'
 import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, Recurring, ScenarioItem, Transaction } from '@/core/types'
-import { plural } from '@/core/text'
-import { payeeKey, savingsRate } from './aggregate'
+import { merchantKey, plural } from '@/core/text'
+import { median, savingsRate } from './aggregate'
 import { amortize, loanPayment } from './debt'
 import { goalSaved, MAX_GOAL_MONTHS } from './goals'
 import { balances, isDebt, isLiquid } from './ledger'
@@ -101,14 +101,9 @@ interface Context {
 
 const HISTORY_BUCKETS = 6
 const cashLike = (k: AccountKind | undefined) => isLiquid(k) || k === 'credit'
-const median = (v: number[]) => {
-  const s = [...v].sort((a, b) => a - b)
-  const m = s.length >> 1
-  return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0
-}
 
 const history = (data: LedgerData, today: ISODate, kind: Context['kind']) => {
-  const recurringNames = new Set(data.recurring.filter((r) => r.type === 'expense').map((r) => payeeKey(r.name)))
+  const recurringNames = new Set(data.recurring.filter((r) => r.type === 'expense').map((r) => merchantKey(r.name)))
   let first = today
   for (const t of data.transactions) if (t.type !== 'transfer' && t.date < first) first = t.date
   const span = Math.min(HISTORY_BUCKETS * 30, diffDays(first, today) + 1)
@@ -120,7 +115,7 @@ const history = (data: LedgerData, today: ISODate, kind: Context['kind']) => {
   for (const t of data.transactions) {
     const age = diffDays(t.date, today)
     if (t.type !== 'expense' || age < 0 || age >= days || !cashLike(kind.get(t.accountId))) continue
-    if (t.recurringId || recurringNames.has(payeeKey(t.payee))) continue
+    if (t.recurringId || recurringNames.has(merchantKey(t.payee))) continue
     totals[Math.floor(age / 30)] += t.amount
     all += t.amount
     if (kind.get(t.accountId) === 'credit') perCard.set(t.accountId, (perCard.get(t.accountId) ?? 0) + t.amount)

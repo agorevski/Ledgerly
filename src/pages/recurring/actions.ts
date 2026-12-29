@@ -2,10 +2,9 @@ import { addDays, fmtDate, todayISO } from '@/core/dates'
 import { del, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { ISODate, LedgerData, Recurring, Reminder, Transaction } from '@/core/types'
 import { unattendedOpenings } from '@/data/opening'
-import { autopayDue, postOccurrence, realign, skipNext } from '@/engine'
+import { autopayDue, postOccurrence, realign, skipNext, suggestionKey, type Suggestion } from '@/engine'
 import { toast } from '@/ui'
 import { save } from '@/app'
-import { suggestionKey, type Suggestion } from './logic'
 
 const find = (id: string) => useLedger.getState().recurring.find((r) => r.id === id)
 
