@@ -1,4 +1,4 @@
-import { describe as suite, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import { emptyBatch } from '@/integrations/core'
 import type { ImportPlan, PlanItem } from '@/integrations/pipeline'
 import { dateOrderOf, describe, needsDirection, needsMapping, originalFields, outcomeOf, possibleTransfers, settleStatement } from './logic'
