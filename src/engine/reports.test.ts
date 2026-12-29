@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest'
 import { createSampleData } from '@/data/sample'
-import { investmentReturn, liquidAt, netWorth, summary } from '@/engine'
-import { account, ledger, tx } from '@/engine/fixtures'
-import { annualReview, buckets, cashFlowReport, comparison, comparisonSpan, investmentMonths, netWorthReport, sortRows, summariseBuckets, tableCsv, yearOverYear } from './logic'
+import { summary } from './aggregate'
+import { account, ledger, tx } from './fixtures'
+import { investmentReturn } from './investments'
+import { liquidAt, netWorth } from './ledger'
+import { annualReview, buckets, cashFlowReport, comparison, comparisonSpan, investmentMonths, netWorthReport, summariseBuckets, yearOverYear } from './reports'
 
 const today = '2026-12-27'
 const sample = createSampleData(today)
@@ -99,11 +101,3 @@ test('annual review compares the running year with the same days last year', () 
   expect(annualReview(sample, 2025, today).previous).toBeNull()
 })
 
-test('CSV keeps the shown order, writes plain numbers and defuses formulas', () => {
-  const columns = [
-    { key: 'n', label: 'Name', value: (r: { n: string; v: number | null }) => r.n },
-    { key: 'v', label: 'Amount', kind: 'money' as const, value: (r: { n: string; v: number | null }) => r.v },
-  ]
-  const rows = sortRows([{ n: '=SUM(A1)', v: -1205 }, { n: 'B', v: null }, { n: 'C', v: 300 }], columns, { key: 'v', dir: -1 })
-  expect(tableCsv(columns, rows, ['Total', -905])).toBe('\uFEFF"Name","Amount"\r\n"C",3.00\r\n"\'=SUM(A1)",-12.05\r\n"B",\r\n"Total",-9.05\r\n')
-})

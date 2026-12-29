@@ -5,7 +5,7 @@ import { diffDays, fmtMonth, monthOf, monthRange } from '@/core/dates'
 import { pct } from '@/core/money'
 import { byCategory, byDay, byMerchant, isFinished, lines, monthlyEquivalent, recurringTotals, summary, type Line } from '@/engine'
 import { Badge, Button, CategoryIcon, EmptyState, MerchantAvatar, Segmented, usePrivacy, Card } from '@/ui'
-import { buckets, elapsedDays, subscriptionCharges, summariseBuckets, weekdayPattern, type BucketSummary } from './logic'
+import { buckets, elapsedDays, subscriptionCharges, summariseBuckets, weekdayPattern, type BucketSummary } from '@/engine'
 import { categoryParam, CompareNote, defineTable, Delta, Figure, Figures, NoActivity, RankedBars, Report, type ReportContext } from './parts'
 
 export const INCOME = { key: 'income', label: 'Income', color: 'var(--income)' }

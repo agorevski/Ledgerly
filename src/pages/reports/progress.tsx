@@ -5,10 +5,7 @@ import { addDays, diffDays, fmtDate, fmtMonth, monthEnd, monthOf, monthStart } f
 import { pct } from '@/core/money'
 import { byCategory, investmentReturn, investmentSeries, netWorthSeries, portfolio, summary, type Step, type Summary } from '@/engine'
 import { AccountIcon, Button, Card, CategoryIcon, EmptyState, Money, Segmented, usePrivacy } from '@/ui'
-import {
-  buckets, cashFlowReport, categoryChanges, fmtSpan, investmentMonths, netWorthReport, summariseBuckets, yearOverYear,
-  type CategoryChange, type Flow, type Span, type YearRow,
-} from './logic'
+import { buckets, cashFlowReport, categoryChanges, fmtSpan, investmentMonths, netWorthReport, summariseBuckets, yearOverYear, type CategoryChange, type CashFlowLine, type Span, type YearRow } from '@/engine'
 import { categoryParam, CompareNote, defineTable, Delta, Figure, Figures, NoActivity, Report, type ReportContext } from './parts'
 import { EstimateNote, TrackedNote } from '../accounts/shared'
 import { EXPENSES, INCOME } from './spending'
@@ -159,7 +156,7 @@ export function CashFlow({ ctx }: { ctx: ReportContext }) {
           ],
           total: ['Total', now.moneyIn, now.moneyOut, now.moneyIn - now.moneyOut, now.closing],
         }),
-        defineTable<Flow>({
+        defineTable<CashFlowLine>({
           id: 'sources', title: 'Where it came from and went', rows: now.flows, rowKey: (f) => f.key,
           columns: [
             { key: 'label', label: 'Kind', value: (f) => f.label },
