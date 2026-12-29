@@ -1,7 +1,7 @@
 import { addDays } from '@/core/dates'
 import { del, put, type Change } from '@/core/store'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
-import { balanceAt, txEffect } from '@/engine'
+import { balanceAt, knownBalanceId, txEffect } from '@/engine'
 
 /** `before` is missing for a new transaction and `after` for a deleted one. */
 export interface TransactionChange { before?: Transaction; after?: Transaction }
@@ -38,7 +38,7 @@ export interface OpeningPlan {
  * Remembers the known balance after the opening date has moved back, so that a later file for the time in between
  * is handled in the same way. It holds the balance at the end of the day before `asOf`.
  */
-export const knownBalanceId = (accountId: string) => `opening-${accountId}`
+export { knownBalanceId }
 
 const patched = (data: LedgerData, changes: EntryChange[]): LedgerData => {
   const gone = new Set(changes.flatMap((c) => [c.before?.id, c.after?.id]))

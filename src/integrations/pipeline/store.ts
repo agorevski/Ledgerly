@@ -1,20 +1,16 @@
 import { addDays, todayISO } from '@/core/dates'
 import { ChangedElsewhere, coldTable, hasUnsavedChanges, newId, put, snapshot, TABLES, useLedger, type Change } from '@/core/store'
 import type { Account, Activity, AuditEntry, Connection, ImportBatch, Institution, ISODate, LedgerData, SourceRecord, SyncRun } from '@/core/types'
-import { openingChanges, planOpenings } from '@/data/opening'
-import type { HoldingFact } from '@/engine'
+import { changedCounts, countsChanged, keepsToday, pricedOn, securityOf, startingCashError, type HoldingFact, type Stated } from '@/engine'
 import { emptyBatch, type SourceAccountInfo, type SourceBatch } from '@/integrations/core'
 import { MANUAL, resolveAccounts } from './accounts'
 import { buildSteps, type Built } from './build'
-import { learnedRule } from './classify'
 import { isUndone, waitsFor, loadKnown, loadStated, recordsBy } from './known'
 import { isPosition, settleSteps, withClosed, type FullRead, type StatedCount } from './positions'
-import { changedCounts, keepsToday, securityOf, type Stated } from './safe'
-import { joinTransfer, MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
+import { MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
 import { planDifferences, planSteps, runResponsive, type Progress } from './plan'
-import { countsChanged, pricedOn, reconcileAccount, startingCashError, type HeldAmount } from './reconcile'
 import { planRollback, type RollbackDecision, type RollbackPlan } from './rollback'
-import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource, IncomingBatch, UndoEntry } from './types'
+import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource, UndoEntry } from './types'
 import { same } from './equal'
 import { Work } from './work'
 
@@ -74,7 +70,7 @@ const onCurrentData = async <T>(read: (data: LedgerData) => Promise<T>): Promise
 /* Importing */
 
 /** Works out what an import would do. Nothing is changed. Call it again when the user picks other accounts. */
-export const planImport = async (batch: IncomingBatch, source: ImportSource, choices: Record<string, AccountChoice> = {}, o: RunOptions = {}): Promise<ImportPlan> => {
+export const planImport = async (batch: SourceBatch, source: ImportSource, choices: Record<string, AccountChoice> = {}, o: RunOptions = {}): Promise<ImportPlan> => {
   const { data, read: known } = await onCurrentData((d) => loadKnown(batch, source, d))
   return runResponsive(planSteps({ batch, source, data, known, choices, today: o.today ?? todayISO() }), o)
 }
@@ -113,7 +109,7 @@ const byUser = async (accountIds: ReadonlySet<string>, data: LedgerData): Promis
   }
   return { edited, deleted: new Set([...missing.values()].flatMap((a) => (a?.holdingId && !undone.has(a.batchId ?? '') ? [a.holdingId] : []))) }
 }
-const byUserFor = (batch: IncomingBatch, source: ImportSource, data: LedgerData): Promise<Partial<ByUser>> => {
+const byUserFor = (batch: SourceBatch, source: ImportSource, data: LedgerData): Promise<Partial<ByUser>> => {
   if (!batch.activityFrom?.length) return Promise.resolve({})
   const keys = new Set(batch.activityFrom.map((a) => a.account))
   return byUser(new Set(data.sourceAccounts.flatMap((s) => (s.connectionId === source.connectionId && keys.has(s.externalId) && s.accountId ? [s.accountId] : []))), data)
@@ -483,54 +479,6 @@ export const applyMerge = (from: string, into: string, options: MergeOptions = {
     return plan
   })
 
-/** Joins two entries that are already in the ledger into one transfer. */
-export const makeTransfer = (firstId: string, secondId: string, today = todayISO()): Promise<void> =>
-  inTurn(async () => {
-    const { data, read: records } = await onCurrentData((d) => recordsForTargets([firstId, secondId], d))
-    let changes: Change[]
-    try { changes = joinTransfer(data, records, firstId, secondId, Date.now(), newId) } catch (e) { throw new PipelineError('not-allowed', (e as Error).message) }
-    const moved = [firstId, secondId].map((id) => {
-      const after = changes.find((c) => c.table === 'transactions' && c.id === id)?.row as LedgerData['transactions'][number] | null
-      return { before: data.transactions.find((t) => t.id === id)!, ...(after ? { after } : {}) }
-    })
-    const plans = planOpenings(data, moved, today)
-    await save(data, [...changes, ...openingChanges(data, moved, plans, Object.fromEntries(plans.map((p) => [p.account.id, 'included' as const])))])
-  })
-
-/** Changes the category of rows and, when asked, remembers it for the same payees. This is an ordinary edit, so it can be undone. */
-export const correctCategory = async (ids: string[], categoryId: string, remember = true): Promise<void> => {
-  const { transactions, rules, categories, commit } = useLedger.getState()
-  const category = categories.find((c) => c.id === categoryId)
-  if (!category) throw new PipelineError('not-found', 'This category no longer exists.')
-  const wanted = new Set(ids)
-  const changes: Change[] = []
-  const learned = [...rules]
-  for (const t of transactions) {
-    if (!wanted.has(t.id) || t.type === 'transfer' || t.splits?.length) continue
-    changes.push(put('transactions', { ...t, categoryId, type: category.kind, amount: t.type === category.kind ? t.amount : -t.amount || 0 }))
-    if (!remember) continue
-    const rule = learnedRule(t, categoryId, learned, newId)
-    const at = learned.findIndex((r) => r.id === rule.id)
-    if (at < 0) learned.push(rule)
-    else learned[at] = rule
-  }
-  for (const r of learned) if (!rules.includes(r)) changes.push(put('rules', r))
-  await commit('Change category', changes)
-}
-
-/* Reconciliation */
-
-/** Every stated balance of an account compared with the ledger, with likely causes for differences. */
-export const reconciliationOf = async (accountId: string) => {
-  const data = snapshot()
-  const mine = new Set(data.sourceAccounts.filter((s) => s.accountId === accountId).map((s) => s.id))
-  const held = (await heldRecords()).flatMap((r): HeldAmount[] => {
-    const { held: kind, item } = r.applied as Held
-    const row = item as { date: ISODate; amount?: number }
-    return kind === 'transaction' && mine.has(r.sourceAccountId ?? '') && row.amount ? [{ accountId, date: row.date, amount: row.amount }] : []
-  })
-  return reconcileAccount(data, accountId, held, await holdingFacts(accountId))
-}
 /** Share counts that sources stated for an account, for `quantityChecks`. */
 export const holdingFacts = async (accountId: string): Promise<HoldingFact[]> => {
   const ids = snapshot().holdings.filter((h) => h.accountId === accountId).map((h) => h.id)

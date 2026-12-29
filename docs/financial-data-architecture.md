@@ -117,7 +117,7 @@ costs that the user changed are left alone.
 update. The repair runs once for each connection, and only for providers that set `readsAllActivity`. Each correction is an entry in the import history and can be undone there.
 
 **A correction never moves a figure that was right.** Before a repair or an update is saved, its result is compared with the same change made
-without the correction (`safe.ts`). For each account, today's total and every share count must be the same, or become what the institution
+without the correction (`keepsToday` in [`src/engine/reconcile.ts`](../src/engine/reconcile.ts)). For each account, today's total and every share count must be the same, or become what the institution
 stated. If not, only the dates are corrected where that is safe, and otherwise that account is left as it was. This happens for example when
 the user entered or changed the starting balance, when rows wait for review, when no single balance was stated for the day, or when a price is
 missing. The import history or the report of the update says what was changed, what was not, and why.

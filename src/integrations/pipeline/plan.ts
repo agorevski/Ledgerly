@@ -1,8 +1,8 @@
 import { addDays, diffDays } from '@/core/dates'
 import { newId } from '@/core/store'
 import type { Account, Activity, BalanceSnapshot, Holding, ISODate, SourceRecord, Transaction } from '@/core/types'
-import { dec, txEffect } from '@/engine'
-import type { SourceActivity, SourceBalance, SourceSecurity, SourceTransaction } from '@/integrations/core'
+import { dec, isKnownBalance, txEffect } from '@/engine'
+import type { SourceActivity, SourceBalance, SourceBatch, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { accountKey, resolveAccounts } from './accounts'
 import { createClassifier, forMatching, PAYMENT_WORDS, recognise, TRANSFER_WORDS } from './classify'
 import { matchRows, type Existing, type Incoming, type Match } from './dedupe'
@@ -15,7 +15,7 @@ import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket, share
 import { bodyOf, exactText, INVALID, securityKey, transactionBody } from './text'
 import { isPosition } from './positions'
 import { pairSides, WINDOW, type Side } from './transfers'
-import type { AppliedActivity, AppliedTransaction, ImportPlan, IncomingBatch, PlanInput, PlanItem, PlannedAccount, Reason, SourceValues, Target } from './types'
+import type { AppliedActivity, AppliedTransaction, ImportPlan, PlanInput, PlanItem, PlannedAccount, Reason, SourceValues, Target } from './types'
 
 export interface Progress { step: 'checking' | 'comparing' | 'classifying' | 'saving'; done: number; total: number }
 type Steps<T> = Generator<Progress, T>
@@ -41,7 +41,7 @@ export const movesMoney = (t: { payee?: string; description: string; memo?: stri
 }
 
 /** Accounts report a current balance without a list of balances. It becomes one, dated today, for synchronised sources. */
-const withBalances = (batch: IncomingBatch, sync: boolean, today: string): IncomingBatch => {
+const withBalances = (batch: SourceBatch, sync: boolean, today: string): SourceBatch => {
   if (!sync) return batch
   const missing = batch.accounts.filter((a) => a.balance !== undefined && !batch.balances.some((b) => b.account === a.externalId && b.role !== 'opening'))
   return missing.length ? {
@@ -474,7 +474,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
   }
   const stated = new Map<string, BalanceSnapshot>()
   const statedKey = (s: Pick<BalanceSnapshot, 'accountId' | 'date' | 'source'>) => [s.accountId, s.date, s.source].join('|')
-  for (const s of data.balanceSnapshots) if (!s.id.startsWith('opening-') && !stated.has(statedKey(s))) stated.set(statedKey(s), s)
+  for (const s of data.balanceSnapshots) if (!isKnownBalance(s) && !stated.has(statedKey(s))) stated.set(statedKey(s), s)
   for (const [index, b] of batch.balances.entries()) {
     if (++done % EVERY === 0) yield { step: 'comparing', done, total: facts }
     const ok = isDate(b.date) && isCents(b.balance)
@@ -544,8 +544,6 @@ export const runResponsive = async <T>(steps: Generator<Progress, T>, o: { signa
   }
   return s.value
 }
-/** Pure. `planImport` in store.ts reads what is needed and calls the same steps in the background. */
-export const planBatch = (input: PlanInput): ImportPlan => runSteps(planSteps(input))
 
 const signature = (i: PlanItem) => [i.action, i.accountId, i.target?.id, i.transfer?.state, i.transfer?.key ?? i.transfer?.target?.id, i.draft?.table === 'transactions' ? i.draft.row.categoryId : ''].join('|')
 /** Rows for which a new plan of the same batch proposes something else, because the ledger changed in the meantime. */

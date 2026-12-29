@@ -2,12 +2,10 @@ import { addDays, fmtDate } from '@/core/dates'
 import { put, type Change } from '@/core/store'
 import type { Account, Activity, Cents, Decimal, ISODate, LedgerData, SourceRecord, Trade, Transaction } from '@/core/types'
 import { knownBalanceId } from '@/data/opening'
-import { balances, compareTx, Dec, investmentBook, txEffect, type Book } from '@/engine'
+import { balances, compareTx, Dec, investmentBook, type Book } from '@/engine'
 import { same } from './equal'
 import { KnownRows } from './known'
 import { combineInvestments, combineTransactions, investmentsOf, pairInvestments, pairTransactions, type Held, type MergePair, type MergeValueChoices } from './pairs'
-import { movesMoney } from './plan'
-import { pairSides, type Pair } from './transfers'
 import type { AppliedTransaction } from './types'
 import { isPosition, mergedCounts, settlePositions, statedCounts } from './positions'
 import { Work } from './work'
@@ -233,34 +231,4 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
     balances: { from: fromBalance, into: intoBalance, after: wanted },
     changes: needsBalance || undecided ? [] : [...work.changes(), put('auditLog', { id: MERGE + createId(), at: now, action: 'accounts.merged', detail: { from: a, into: b, ids, removed } })],
   }
-}
-
-/** Rows already in the ledger that may be two sides of one transfer. */
-export const transferSuggestions = (data: LedgerData, since?: ISODate): Pair[] => {
-  const kinds = new Map(data.accounts.map((a) => [a.id, a]))
-  return pairSides(data.transactions.flatMap((t) => {
-    const account = kinds.get(t.accountId)
-    const amount = txEffect(t, t.accountId)
-    if (t.type === 'transfer' || !amount || t.splits?.length || account?.kind === 'asset' || (since && t.date < since)) return []
-    return [{ id: t.id, accountId: t.accountId, date: t.date, amount, hint: movesMoney({ description: t.payee, memo: t.notes }, account, amount, t.classification), free: true, incoming: true }]
-  }))
-}
-
-/** Joins two rows into one transfer. The outgoing row stays, and the records of both point to it. */
-export const joinTransfer = (data: LedgerData, records: SourceRecord[], firstId: string, secondId: string, now: number, createId: () => string): Change[] => {
-  const rows = [firstId, secondId].map((id) => data.transactions.find((t) => t.id === id))
-  const out = rows.find((t) => t && txEffect(t, t.accountId) < 0)
-  const into = rows.find((t) => t && txEffect(t, t.accountId) > 0)
-  if (!out || !into || out.type === 'transfer' || into.type === 'transfer' || out.accountId === into.accountId || txEffect(out, out.accountId) !== -txEffect(into, into.accountId)) throw new Error('These two entries are not the two sides of one transfer.')
-  const { categoryId: _c, splits: _s, classification: _k, ...rest } = out
-  const row: Transaction = {
-    ...rest, type: 'transfer', amount: txEffect(into, into.accountId), toAccountId: into.accountId,
-    ...(data.accounts.find((a) => a.id === into.accountId)?.kind === 'loan' ? { classification: 'loan-payment' as const } : {}),
-    ...(into.status === 'reconciled' || out.status === 'reconciled' ? { status: 'reconciled' as const } : {}),
-  }
-  const work = new Work(data)
-  work.put('transactions', row)
-  work.remove('transactions', into.id)
-  for (const r of records) if (r.targetId === into.id) work.changeRecord(r, { ...r, targetId: out.id })
-  return [...work.changes(), put('auditLog', { id: MERGE + createId(), at: now, action: 'transfer.joined', detail: { ids: { [into.id]: out.id }, removed: [into], before: out } })]
 }

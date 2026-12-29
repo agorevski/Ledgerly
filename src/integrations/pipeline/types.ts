@@ -4,8 +4,6 @@ import type {
 import type { SourceAccountInfo, SourceBatch, SourceTransaction } from '@/integrations/core'
 import type { OpeningChoice, OpeningPlan } from '@/data/opening'
 
-export type IncomingBatch = SourceBatch
-
 /** Where a batch came from. Nothing here is shown to a provider. */
 export interface ImportSource {
   /** 'manual' for files. */
@@ -158,7 +156,7 @@ export interface Decisions {
 }
 
 export interface PlanInput {
-  batch: IncomingBatch
+  batch: SourceBatch
   source: ImportSource
   data: LedgerData
   known: SourceRecord[]
@@ -168,7 +166,7 @@ export interface PlanInput {
 }
 
 export interface ImportPlan {
-  batch: IncomingBatch
+  batch: SourceBatch
   source: ImportSource
   today: ISODate
   choices: Record<string, AccountChoice>

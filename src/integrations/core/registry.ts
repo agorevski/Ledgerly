@@ -19,4 +19,9 @@ export const getProvider = (id: string): Promise<IntegrationProvider> => {
   p.catch(() => loaded.delete(id))
   return p
 }
-export const supports = (provider: IntegrationProvider, capability: Capability) => provider.capabilities.has(capability)
+/** Capabilities that are a method of the provider. Declaring one without the method, or the other way round, is not enough. */
+const METHODS: Partial<Record<Capability, keyof IntegrationProvider>> = { connect: 'connect', refresh: 'requestRefresh', files: 'readFile' }
+export const supports = (provider: IntegrationProvider, capability: Capability) => {
+  const method = METHODS[capability]
+  return provider.capabilities.has(capability) && (!method || typeof provider[method] === 'function')
+}

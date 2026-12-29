@@ -1,10 +1,11 @@
 import { addDays, todayISO } from '@/core/dates'
 import { coldTable } from '@/core/store'
 import type { ImportBatch, LedgerData, SourceRecord } from '@/core/types'
+import type { SourceBatch } from '@/integrations/core'
 import { statedCounts } from './positions'
 import { findHolding } from './securities'
 import { bodyOf, INVALID } from './text'
-import type { ImportSource, IncomingBatch, Repeats } from './types'
+import type { ImportSource, Repeats } from './types'
 
 /** A pending charge can take weeks to post, and an entry can move by a few days, so more than the exact period is read. */
 const MARGIN = 45
@@ -75,7 +76,7 @@ export const recordsBy = async (index: 'targetId' | 'fingerprint' | '[sourceAcco
 }
 
 /** Reads only the rows of the same sources and period, so a long history does not slow a small import. */
-export const loadKnown = async (batch: IncomingBatch, source: ImportSource, data: LedgerData): Promise<SourceRecord[]> => {
+export const loadKnown = async (batch: SourceBatch, source: ImportSource, data: LedgerData): Promise<SourceRecord[]> => {
   const table = coldTable('sourceRecords')
   const dated = [...batch.transactions, ...batch.activities, ...batch.balances, ...batch.holdings].map((i) => i.date)
   const dates = [...dated, ...batch.retirement.map((r) => r.asOf)].filter((d) => /^\d{4}-\d\d-\d\d$/.test(d))

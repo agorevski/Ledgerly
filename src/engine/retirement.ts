@@ -3,6 +3,7 @@ import { addMonths } from '@/core/dates'
 import { Dec, dec, investmentBook, type Entry } from './accounting'
 import { feeAmount } from './investments'
 import { balances, bookRows, txEffect } from './ledger'
+import { isKnownBalance } from './reconcile'
 
 /** The holding that is the employer's own stock, as chosen by the user. Waiting to become a field of RetirementDetail. */
 export type EmployerStock = RetirementDetail
@@ -105,8 +106,7 @@ export const planFees = (data: LedgerData, accountId: string): { year: number; a
 export interface BalanceCheck { snapshot: BalanceSnapshot; calculated: Cents; /** Stated minus calculated. */ difference: Cents }
 /** Balances stated by a statement, a provider or the user, newest first. For investments a balance is the whole value of the account. */
 export const balanceChecks = (data: LedgerData, accountId: string): BalanceCheck[] => {
-  // Rows named "opening-" remember a starting balance and are not statements.
-  const rows = data.balanceSnapshots.filter((s) => s.accountId === accountId && !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+  const rows = data.balanceSnapshots.filter((s) => s.accountId === accountId && !isKnownBalance(s)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
   const at = new Map<ISODate, Cents>()
   return rows.map((snapshot) => {
     let calculated = at.get(snapshot.date)

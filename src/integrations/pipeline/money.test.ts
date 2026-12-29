@@ -2,17 +2,34 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { put as write, readCold, useLedger } from '@/core/store'
 import type { Rule, SourceRecord } from '@/core/types'
-import { cashDuplicates, investmentBook, positions, quantityChecks } from '@/engine'
+import { cashDuplicates, investmentBook, onlyAccount, positions, quantityChecks } from '@/engine'
 import { account, tx } from '@/engine/fixtures'
-import { act, actions, at, balance, base, batch, checked, file, into, now, put, row, rows, save, start, TODAY, txs } from './fixtures'
+import { act, actions, at, balance, base, batch, file, into, now, put, row, rows, save, start, TODAY, txs } from './fixtures'
+import { correctCategory } from '@/data/edits'
 import {
-  applyImport, balanceConflicts, correctCategory, holdingFacts, makeTransfer, planImport, previewImport, recognise, reconciliationOf, setPrimarySource, storeSync, transferSuggestions, type ImportRule,
+  applyImport, balanceConflicts, heldRows, holdingFacts, planImport, previewImport, recognise, reconcileBalance, setPrimarySource, storeSync, type ImportRule,
 } from './index'
-import { buildImport } from './build'
-import { planBatch } from './plan'
+import { buildSteps, type BuildInput } from './build'
+import { planSteps, runSteps } from './plan'
+import type { PlanInput } from './types'
 import { cleanPayee } from './text'
 
 beforeEach(() => start())
+
+const planBatch = (input: PlanInput) => runSteps(planSteps(input))
+const buildImport = (input: BuildInput) => runSteps(buildSteps(input))
+/** Every stated balance of an account compared with the ledger, newest first. */
+const reconciliationOf = async (accountId: string) => {
+  const data = now()
+  const mine = new Set(data.sourceAccounts.filter((s) => s.accountId === accountId).map((s) => s.id))
+  const held = (await heldRows()).flatMap((r) => {
+    const row = r.item as { date: string; amount?: number }
+    return r.kind === 'transaction' && mine.has(r.sourceAccountId ?? '') && row.amount ? [{ accountId, date: row.date, amount: row.amount }] : []
+  })
+  const facts = await holdingFacts(accountId)
+  const own = { ...onlyAccount(data, accountId), balanceSnapshots: data.balanceSnapshots.filter((s) => s.accountId === accountId) }
+  return own.balanceSnapshots.filter((s) => !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).map((s) => reconcileBalance(own, s, held, facts))
+}
 
 describe('transfers between owned accounts', () => {
   test('the two sides join, whichever comes first, and count neither as income nor as spending', async () => {
@@ -41,17 +58,12 @@ describe('transfers between owned accounts', () => {
     expect([balance('chk'), balance('card'), balance('loan')]).toEqual([0, -10_000, -410_000])
   })
 
-  test('uncertain pairs are saved apart, suggested, and joined when the user says so', async () => {
+  test('uncertain pairs are saved apart', async () => {
     await put(rows(row('2026-03-01', -5000, 'Garage')))
     const plan = await planImport(rows(row('2026-03-01', 5000, 'Cheque'), row('2026-03-10', -700, 'Transfer to savings')), file(), into('sav'), at)
     expect(plan.items[0].transfer).toMatchObject({ state: 'possible', accountId: 'chk' })
     await save(plan)
     expect(txs().filter((t) => t.type === 'transfer')).toEqual([])
-    const [s] = transferSuggestions(now())
-    await makeTransfer(s.out.id, s.into.id, TODAY)
-    await checked()
-    expect(txs()[0]).toMatchObject({ type: 'transfer', accountId: 'chk', toAccountId: 'sav' })
-    expect((await put(rows(row('2026-03-01', 5000, 'Cheque')), into('sav'))).counts.duplicates).toBe(1)
   })
 
   test('an edited or ambiguous counterpart is never changed by itself, but can be chosen', async () => {

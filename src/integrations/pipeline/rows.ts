@@ -1,6 +1,6 @@
 import { addDays, daysInMonth } from '@/core/dates'
 import type { Account, Activity, ActivityKind, Cents, ISODate, Split, Transaction } from '@/core/types'
-import { dec } from '@/engine'
+import { dec, recategorise, txEffect } from '@/engine'
 import type { SourceActivity, SourceTransaction } from '@/integrations/core'
 import type { Classified, Classifier } from './classify'
 import { same } from './equal'
@@ -113,22 +113,17 @@ const set = <T, K extends keyof T>(o: T, k: K, v: T[K] | undefined) => {
 
 export const applyEdits = (row: Transaction, e: Edits | undefined, accountId: string, rules: Classifier): Transaction => {
   if (!e) return row
-  const signed = row.type === 'transfer' ? (row.toAccountId === accountId ? row.amount : -row.amount) : row.type === 'income' ? row.amount : -row.amount
   const next: Transaction = {
     ...row, ...(e.payee !== undefined ? { payee: tidyText(e.payee) || row.payee } : {}), ...(isDate(e.date) ? { date: e.date } : {}),
     ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.tags ? { tags: e.tags } : {}), ...(e.classification ? { classification: e.classification } : {}),
   }
   if (e.transferAccountId && e.transferAccountId !== accountId) {
+    const signed = txEffect(row, accountId)
     const { categoryId: _c, splits: _s, ...rest } = next
     const [from, to] = signed < 0 ? [accountId, e.transferAccountId] : [e.transferAccountId, accountId]
     return { ...rest, type: 'transfer', amount: Math.abs(signed), accountId: from, toAccountId: to }
   }
-  if (e.categoryId !== undefined || (e.transferAccountId === null && row.type === 'transfer')) {
-    const { categoryId: _c, splits: _s, toAccountId: _t, ...rest } = next
-    const category = rules.category(e.categoryId ?? undefined)
-    const type = category?.kind ?? (signed > 0 ? 'income' : 'expense')
-    return { ...rest, type, amount: (type === 'income' ? signed : -signed) || 0, accountId, ...(category ? { categoryId: category.id } : {}) }
-  }
+  if (e.categoryId !== undefined || (e.transferAccountId === null && row.type === 'transfer')) return recategorise(next, accountId, rules.category(e.categoryId ?? undefined))
   return next
 }
 

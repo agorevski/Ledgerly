@@ -2,16 +2,18 @@ import { addDays } from '@/core/dates'
 import { newId, type Change, put } from '@/core/store'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, SourceRecord, Transaction, TxClass } from '@/core/types'
 import { knownBalanceId, openingChanges, planOpenings, type EntryChange, type Moved, type OpeningChoice } from '@/data/opening'
-import { balances, clearedBalance, Dec, dec, investmentBook, investmentEntries, positions, txEffect, type HoldingFact } from '@/engine'
+import {
+  balances, changedCounts, clearedBalance, Dec, dec, investmentBook, investmentEntries, keepsToday, onlyAccount, positions, pricedOn, ROUNDING, securityOf, startingCashError, txEffect,
+  type HoldingFact, type Stated,
+} from '@/engine'
 import type { SourceHolding, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { createClassifier } from './classify'
 import { same } from './equal'
 import { KnownRows, push, undecided } from './known'
-import { costOfPosition, isPosition, newPosition, ROUNDING, settleSteps, startingShares, statedCounts, withClosed, type StatedCount } from './positions'
-import { activityValues, runSteps, type Progress } from './plan'
-import { onlyAccount, pricedOn, startingCashError, reconcileBalance, type StatedBalance, type HeldAmount } from './reconcile'
+import { costOfPosition, isPosition, newPosition, settleSteps, startingShares, statedCounts, withClosed, type StatedCount } from './positions'
+import { activityValues, type Progress } from './plan'
+import { reconcileBalance, type StatedBalance, type HeldAmount } from './reconcile'
 import { applyEdits, balanceDate, isDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
-import { changedCounts, keepsToday, securityOf, type Stated } from './safe'
 import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
 import { bodyOf, securityKey } from './text'
 import { oneSide } from './sides'
@@ -914,7 +916,6 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
   return { changes, next, report, openings, missing, corrected }
 }
 const leftAlone = (name: string) => `The earlier history of ${name} was not corrected in full, because its total or share counts of today would have changed. Compare it with what the institution shows.`
-export const buildImport = (input: BuildInput): Built => runSteps(buildSteps(input))
 
 interface Anchor { date: ISODate; balance: Cents; /** Printed as the balance the statement starts with. */ opening?: true }
 /** Works the starting balance of a new account back from what was stated, or leaves it unknown. */

@@ -1,7 +1,7 @@
 import { addDays } from '@/core/dates'
 import type { Change } from '@/core/store'
 import type { Activity, Cents, ISODate, LedgerData, SourceRecord } from '@/core/types'
-import { Dec, dec, investmentBook, investmentEntries, isPosition, POSITION, toCents, type HoldingFact } from '@/engine'
+import { Dec, dec, investmentBook, investmentEntries, isPosition, knownBalanceId, POSITION, ROUNDING, toCents, type HoldingFact } from '@/engine'
 import { push } from './known'
 import { Work } from './work'
 
@@ -10,8 +10,6 @@ import { Work } from './work'
  * again whenever the real activity changes: the count a source stated for a day keeps holding.
  */
 export { isPosition }
-/** Share counts closer than this differ only by rounding. */
-export const ROUNDING = new Dec('0.0005')
 const ZERO = new Dec(0)
 
 export interface StatedCount extends HoldingFact {
@@ -352,7 +350,7 @@ export const withStatedShares = (data: LedgerData, changes: Change[], stated: St
   const last = new Map<string, ISODate>()
   for (const f of [...stated, ...data.activities.filter((a) => isPosition(a.id))]) if (f.holdingId && f.date > (last.get(f.holdingId) ?? '')) last.set(f.holdingId, f.date)
   for (const account of data.accounts) {
-    const known = data.balanceSnapshots.find((b) => b.id === `opening-${account.id}`)
+    const known = data.balanceSnapshots.find((b) => b.id === knownBalanceId(account.id))
     const since = known && addDays(known.date, 1) >= account.openingDate ? addDays(known.date, 1) : account.openingDate
     const cash = (a: Activity | undefined) => (a?.holdingId && a.accountId === account.id && moved.has(a.holdingId) && a.date >= since && a.date <= (last.get(a.holdingId) ?? '') ? a.cash : 0)
     const spent = rows.reduce((n, r) => n + cash(r.after) - cash(r.before), 0)

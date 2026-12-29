@@ -1,29 +1,13 @@
 import { addDays, diffDays, fmtDate } from '@/core/dates'
-import type { BalanceSnapshot, Cents, ISODate, ImportBatch, LedgerData, Transaction } from '@/core/types'
-import { clearedBalance, positions, quantityChecks, txEffect, type HoldingFact } from '@/engine'
+import type { BalanceSnapshot, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
+import { balanceOn, isKnownBalance, onlyAccount, positions, quantityChecks, txEffect, type HoldingFact } from '@/engine'
 import { moneyText } from '@/engine/text'
 import { similarText } from './text'
-import type { Settled } from './positions'
 import type { LikelyCause, Reconciliation } from './types'
 
 export interface StatedBalance { accountId: string; date: ISODate; balance: Cents; source: BalanceSnapshot['source']; currency?: string }
 /** Rows waiting for review, which are not in the ledger yet. */
 export interface HeldAmount { accountId: string; date: ISODate; amount: Cents }
-
-/** Only this account's rows, so that repeated balance calculations stay fast. */
-export const onlyAccount = (data: LedgerData, accountId: string): LedgerData => {
-  const holdings = data.holdings.filter((h) => h.accountId === accountId)
-  const ids = new Set(holdings.map((h) => h.id))
-  return {
-    ...data, accounts: data.accounts.filter((a) => a.id === accountId), holdings,
-    transactions: data.transactions.filter((t) => t.accountId === accountId || t.toAccountId === accountId),
-    activities: data.activities.filter((a) => a.accountId === accountId), trades: data.trades.filter((t) => ids.has(t.holdingId)),
-  }
-}
-
-/** What the ledger says at the end of a day. The opening balance is what the account held when its first day began, so it also holds for the day before. */
-const balanceOn = (data: LedgerData, accountId: string, date: ISODate): Cents =>
-  clearedBalance({ ...data, accounts: data.accounts.map((a) => (a.id === accountId && a.openingDate === addDays(date, 1) ? { ...a, openingDate: date } : a)) }, accountId, date)
 
 /** Whether swapping two neighbouring digits could explain a difference: such differences are 9 times a power of ten. */
 const swapped = (difference: Cents) => {
@@ -85,7 +69,7 @@ export const reconcileBalance = (all: LedgerData, stated: StatedBalance, held: H
     if (wrong.size) add({ kind: 'holdings', holdingIds: [...wrong] }, 'The shares or prices of some holdings differ from the statement, or there is no price for that day.')
   }
 
-  const checks = data.balanceSnapshots.filter((s) => s.accountId === accountId && s.date < date && !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 24)
+  const checks = data.balanceSnapshots.filter((s) => s.accountId === accountId && s.date < date && !isKnownBalance(s)).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 24)
   const off = checks.map((s) => ({ s, difference: s.balance - balanceOn(data, accountId, s.date) }))
   const good = off.find((x) => !x.difference)
   if (good) add({ kind: 'since', date: good.s.date }, `Both agreed on ${fmtDate(good.s.date)}, so look for something missing or extra after that day.`)
@@ -94,37 +78,3 @@ export const reconcileBalance = (all: LedgerData, stated: StatedBalance, held: H
   if (!causes.length) add({ kind: 'missing-row', amount: difference, held: 0 }, `One or more entries that total ${money(difference)} may be missing.`)
   return done()
 }
-
-/** Every stated balance of an account against the ledger, newest first. */
-export const reconcileAccount = (data: LedgerData, accountId: string, held?: HeldAmount[], facts?: HoldingFact[]): Reconciliation[] => {
-  const own = { ...onlyAccount(data, accountId), balanceSnapshots: data.balanceSnapshots.filter((s) => s.accountId === accountId) }
-  return own.balanceSnapshots.filter((s) => !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
-    .map((s) => reconcileBalance(own, s, held, facts))
-}
-
-export interface BalanceConflict { date: ISODate; preferred: BalanceSnapshot; others: BalanceSnapshot[] }
-const sourceOf = (s: BalanceSnapshot, batches: Map<string, ImportBatch>) => (s.source === 'user' ? 'manual' : (s.batchId ? batches.get(s.batchId)?.connectionId : undefined) ?? 'manual')
-
-/** Days on which sources disagree. The account's primary source is preferred, then a statement, then a provider. */
-export const balanceConflicts = (data: LedgerData, accountId: string): BalanceConflict[] => {
-  const primary = data.accounts.find((a) => a.id === accountId)?.primarySource
-  const batches = new Map(data.importBatches.map((b) => [b.id, b]))
-  const days = new Map<ISODate, BalanceSnapshot[]>()
-  for (const s of data.balanceSnapshots) if (s.accountId === accountId && !s.id.startsWith('opening-')) days.set(s.date, [...(days.get(s.date) ?? []), s])
-  const rank = (s: BalanceSnapshot) => (primary && sourceOf(s, batches) === primary ? 0 : s.source === 'statement' ? 1 : s.source === 'provider' ? 2 : 3)
-  return [...days].filter(([, list]) => new Set(list.map((s) => s.balance)).size > 1).sort(([a], [b]) => (a < b ? 1 : -1)).map(([date, list]) => {
-    const [preferred, ...others] = [...list].sort((a, b) => rank(a) - rank(b))
-    return { date, preferred, others }
-  })
-}
-
-/** Whether shares that were put right change what an account held on a day. */
-export const countsChanged = (before: LedgerData, after: LedgerData, { accountId, date }: Pick<StatedBalance, 'accountId' | 'date'>, moves: Settled[]): boolean => {
-  const count = (d: LedgerData, id: string) => positions(d, date, accountId).find((p) => p.holding.id === id)?.quantity ?? '0'
-  return moves.some((s) => s.accountId === accountId && count(before, s.holdingId) !== count(after, s.holdingId))
-}
-/** Whether everything held has a price of that very day, so that a stated total can be split into holdings and cash. */
-export const pricedOn = (data: LedgerData, accountId: string, date: ISODate): boolean => positions(data, date, accountId).every((p) => !p.shares || p.priceDate === date)
-/** What has to be added to the starting cash of an account for it to agree with the stated balance. */
-export const startingCashError = (data: LedgerData, { accountId, date, balance }: Pick<StatedBalance, 'accountId' | 'date' | 'balance'>): Cents =>
-  balance - balanceOn(onlyAccount(data, accountId), accountId, date)
