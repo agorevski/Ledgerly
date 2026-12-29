@@ -17,7 +17,8 @@ export function Header() {
   const mobile = useIsMobile()
   const { route } = useRoute()
   const title = useUI((s) => s.title) ?? PAGES[route].title
-  const { privacy, sidebarCollapsed } = useLedger((s) => s.settings)
+  const privacy = useLedger((s) => s.settings.privacy)
+  const sidebarCollapsed = useLedger((s) => s.settings.sidebarCollapsed)
   const theme = useResolvedTheme()
   return (
     <header className="app-header">

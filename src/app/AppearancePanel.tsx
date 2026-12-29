@@ -1,9 +1,8 @@
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { useLedger } from '@/core/store'
 import type { Accent } from '@/core/types'
 import { Segmented, useRovingRadio } from '@/ui'
-import { saveSettings } from './appearance'
+import { saveSettings, useAppearanceSettings } from './appearance'
 
 const ACCENTS: { value: Accent; color: string }[] = [
   { value: 'green', color: '#0f9a69' }, { value: 'blue', color: '#3b74d8' }, { value: 'purple', color: '#7f5bd6' },
@@ -12,7 +11,7 @@ const ACCENTS: { value: Accent; color: string }[] = [
 
 /** Theme, accent and density. Used by the header menu, the mobile drawer and Settings. */
 export function AppearancePanel() {
-  const { theme, accent, density } = useLedger((s) => s.settings)
+  const { theme, accent, density } = useAppearanceSettings()
   const swatches = useRovingRadio(accent, (v) => saveSettings({ accent: v }), ACCENTS)
   return (
     <div className="appearance">
