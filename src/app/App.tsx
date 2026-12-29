@@ -3,11 +3,10 @@ import { Component, lazy, Suspense, useEffect, useRef, type ComponentType, type 
 import { hasUnsavedChanges, useLedger } from '@/core/store'
 import { Button, EmptyState, toast, UIHost } from '@/ui'
 import { useAppearance } from './appearance'
-import { CommandPalette } from './CommandPalette'
-import { Header } from './Header'
-import { useToday } from './hooks'
 import { postDueAutopay } from './autopay'
-import { PAGES } from './nav'
+import { CommandPalette } from './CommandPalette'
+import { Header, usePageHeading } from './Header'
+import { useToday } from './hooks'
 import { Onboarding } from './Onboarding'
 import { requestPersistence } from './pwa'
 import { ROUTES, useRoute, type RouteId } from './router'
@@ -65,7 +64,7 @@ export function App() {
 
 function Shell() {
   const { route } = useRoute()
-  const title = useUI((s) => s.title) ?? PAGES[route].title
+  const title = usePageHeading()
   const saveError = useLedger((s) => s.saveError)
   const today = useToday()
   const main = useRef<HTMLElement>(null)

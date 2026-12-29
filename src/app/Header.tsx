@@ -18,10 +18,15 @@ export const NOTIFICATION_ICONS: Record<NotificationKind, string> = {
 }
 const TONES = { critical: 'negative', warning: 'warning', positive: 'positive', neutral: 'info' } as const
 
+/** The page's own title if it set one with usePageTitle, otherwise the route's. */
+export const usePageHeading = () => {
+  const { route } = useRoute()
+  return useUI((s) => s.title) ?? PAGES[route].title
+}
+
 export function Header() {
   const mobile = useIsMobile()
-  const { route } = useRoute()
-  const title = useUI((s) => s.title) ?? PAGES[route].title
+  const title = usePageHeading()
   const privacy = useLedger((s) => s.settings.privacy)
   const sidebarCollapsed = useLedger((s) => s.settings.sidebarCollapsed)
   const theme = useResolvedTheme()

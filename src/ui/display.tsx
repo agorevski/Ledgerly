@@ -96,10 +96,16 @@ export function EmptyState({ icon, title, children, action, compact }: {
 
 export const usePrivacy = () => useLedger((s) => s.settings.privacy)
 
+/**
+ * The money formatters in core/money read a currency and locale that the store sets globally (configureMoney), so nothing
+ * re-renders by itself when they change. Components that format money call this to re-render then.
+ */
+export const useMoneyConfig = () => useLedger((s) => s.settings.currency + s.settings.locale)
+
 /** Money formatters for sentences, chart axes and aria text. In privacy mode they return a marker that Masked blurs. */
 export function useMoneyText() {
   const hidden = usePrivacy()
-  useLedger((s) => s.settings.currency + s.settings.locale)
+  useMoneyConfig()
   const wrap = (f: (c: Cents) => string) => (c: Cents) => (hidden ? HIDDEN_AMOUNT : f(c))
   return { money: wrap(money), money0: wrap(money0), moneyK: wrap(moneyK), moneySigned: wrap(moneySigned) }
 }
@@ -114,7 +120,7 @@ export function Money({ value, tone, sign = 'auto', precision = 'cents', classNa
   className?: string
 }) {
   const hidden = usePrivacy()
-  useLedger((s) => s.settings.currency + s.settings.locale)
+  useMoneyConfig()
   const v = sign === 'never' ? Math.abs(value) : value
   const color =
     tone === 'auto' ? (value > 0 ? 'positive' : value < 0 ? 'negative' : '')
@@ -134,9 +140,9 @@ const hash = (s: string) => {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
   return (h ^ (h >>> 15)) >>> 0
 }
-export const merchantColor = (name: string) => TILES[hash(name.trim().toLowerCase()) % TILES.length]
+const merchantColor = (name: string) => TILES[hash(name.trim().toLowerCase()) % TILES.length]
 /** "Corner Coffee Cart" gives "Cc", "Amazon" gives "A". */
-export const monogram = (name: string) => {
+const monogram = (name: string) => {
   const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
   const first = (w = '') => [...w][0] ?? ''
   return first(words[0]).toUpperCase() + first(words[1]).toLowerCase() || '?'
@@ -170,8 +176,4 @@ export function AccountIcon({ account, size = 'md' }: { account?: Pick<Account, 
       {letter ? letter.toUpperCase() : <Icon name={account ? ACCOUNT_KIND_ICON[account.kind] : 'circle-help'} size={PX[size]} />}
     </span>
   )
-}
-
-export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd>{children}</kbd>
 }

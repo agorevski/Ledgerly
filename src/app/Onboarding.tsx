@@ -1,5 +1,5 @@
 import { ArrowLeft, ArchiveRestore, ChevronRight, LoaderCircle, Lock, NotebookPen, Sparkles } from 'lucide-react'
-import { lazy, Suspense, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { todayISO } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { LedgerData } from '@/core/types'
@@ -92,7 +92,7 @@ export function Onboarding() {
 }
 
 function Option({ icon, tone, title, text, busy, disabled, onClick }: {
-  icon: React.ReactNode; tone: string; title: string; text: string; busy?: boolean; disabled: boolean; onClick: () => void
+  icon: ReactNode; tone: string; title: string; text: string; busy?: boolean; disabled: boolean; onClick: () => void
 }) {
   return (
     <button type="button" className="onboarding-option" disabled={disabled} aria-busy={busy} onClick={onClick}>

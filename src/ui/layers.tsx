@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import {
   cloneElement, useEffect, useId, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject, type SyntheticEvent,
@@ -22,7 +23,7 @@ export const hasOpenModal = () => layers.some((l) => l.modal)
 
 const FOCUSABLE =
   'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
-export const focusables = (el: HTMLElement) =>
+const focusables = (el: HTMLElement) =>
   [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.tabIndex >= 0 && n.getClientRects().length > 0)
 
 const syncInert = () => {
@@ -142,7 +143,7 @@ function DialogPanel({
           {header ?? <h2 className="dialog-title">{title}</h2>}
           {description && <p id={`${id}d`} className="dialog-desc"><Masked>{description}</Masked></p>}
         </div>
-        <button type="button" className="icon-btn" aria-label="Close" data-close onClick={onClose}><CloseGlyph /></button>
+        <button type="button" className="icon-btn" aria-label="Close" data-close onClick={onClose}><X size={18} strokeWidth={1.75} aria-hidden /></button>
       </header>
       <div className="dialog-body">{children}</div>
       {footer && <footer className="dialog-foot">{footer}</footer>}
@@ -169,12 +170,6 @@ function DialogPanel({
     document.body,
   )
 }
-
-const CloseGlyph = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-    <path d="M6 6l12 12M18 6L6 18" />
-  </svg>
-)
 
 export interface PopoverProps {
   open: boolean
@@ -376,7 +371,7 @@ export function Tooltip({ label, side = 'bottom', describe = true, disabled, chi
         onPointerDown: (e) => { p.onPointerDown?.(e); hide() },
         onFocus: (e) => { p.onFocus?.(e); if (e.currentTarget.matches(':focus-visible')) show(e.currentTarget, 150) },
         onBlur: (e) => { p.onBlur?.(e); hide() },
-        ...(describe && at ? { 'aria-describedby': id } : {}),
+        ...(describe && at && !disabled ? { 'aria-describedby': id } : {}),
       })}
       {at && !disabled && createPortal(<Tip id={id} at={at} side={side}><Masked>{label}</Masked></Tip>, document.body)}
     </>

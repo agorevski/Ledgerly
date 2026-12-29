@@ -3,7 +3,7 @@ import { useLedger } from '@/core/store'
 import { hasOpenLayer, hasOpenModal, toast } from '@/ui'
 import { openPalette, openTransaction } from './ui-store'
 
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
+const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 /** keys('K') gives "⌘ K" on Apple devices and "Ctrl K" elsewhere. */
 export const keys = (key: string) => `${isMac ? '⌘' : 'Ctrl'} ${key}`
 

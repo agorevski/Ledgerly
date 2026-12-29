@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type CSSProperties, type ComponentPropsWithRef, type ReactNode } from 'react'
 import { currencySymbol, parseMoney } from '@/core/money'
-import { useLedger } from '@/core/store'
 import type { Cents } from '@/core/types'
+import { useMoneyConfig, usePrivacy } from './display'
 import { useRovingRadio } from './keyboard'
 import { Tooltip } from './layers'
 import { Masked } from './masked'
@@ -226,8 +226,8 @@ export function MoneyInput({
 }: MoneyInputProps) {
   // The raw text is kept only while editing, so typing is never reformatted under the caret.
   const [draft, setDraft] = useState<string | null>(null)
-  const privacy = useLedger((s) => s.settings.privacy)
-  useLedger((s) => s.settings.currency)
+  const privacy = usePrivacy()
+  useMoneyConfig()
   const text = draft ?? centsText(value)
   const input = useRef<HTMLInputElement>(null)
   return (
