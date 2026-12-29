@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { addMonthsToMonth, fmtMonth, monthOf, monthRange, todayISO } from '@/core/dates'
+import { addMonthsToMonth, fmtMonth, monthOf, monthRange } from '@/core/dates'
 import { del, newId, put } from '@/core/store'
 import type { Budget, Cents, ISOMonth, LedgerData } from '@/core/types'
-import { href, save } from '@/app'
+import { href, save, useToday } from '@/app'
 import { monthlyAverages, toPeriod } from '@/engine'
 import { Button, CategoryIcon, Dialog, EmptyState, Masked, MoneyInput, Segmented, Select, Switch, useMoneyText } from '@/ui'
 
@@ -12,7 +12,7 @@ const UNIT = { weekly: 'week', monthly: 'month', yearly: 'year' }
 export function BudgetDialog({ item, categoryId: initial, month, data, onClose }: {
   item?: Budget; categoryId?: string; month: ISOMonth; data: LedgerData; onClose: () => void
 }) {
-  const today = todayISO()
+  const today = useToday()
   const { money0 } = useMoneyText()
   const taken = new Set(data.budgets.filter((b) => b.id !== item?.id).map((b) => b.categoryId))
   const options = data.categories.filter((c) => c.kind === 'expense' && (c.id === item?.categoryId || c.id === initial || (!c.archived && !taken.has(c.id))))

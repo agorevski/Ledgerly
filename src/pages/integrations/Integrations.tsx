@@ -13,7 +13,7 @@ import { accountsAt, ConnectDialog, LinkAccountsDialog, saveConnection, type Lin
 import { DisconnectDialog } from './Disconnect'
 import './integrations.css'
 import { failed, messageOf } from '@/app/errors'
-import { capabilityLabels, infoOf, plainError, runningElsewhere } from '@/app/sources'
+import { capabilityLabels, infoOf, plainError, runningElsewhere, stubConnection } from '@/app/sources'
 import { isEnabled, type Source, useProviders } from '@/app/providers'
 
 const importHref = (path: string[] = [], query = {}) => href('import', path, query)
@@ -316,7 +316,7 @@ function Orphans({ provider, list, onLink, onDone }: { provider: IntegrationProv
   })
   const remove = (r: Remote) => void run(async () => {
     if (!(await confirm({ title: `Disconnect ${r.name} at ${provider.name}?`, tone: 'danger', confirmLabel: 'Disconnect', message: `${provider.wording?.disconnect ?? ''} It will stop working in every browser that uses it.`.trim() }))) return
-    await endAtProvider({ id: r.id, name: r.name, providerId: provider.id, status: 'connected', createdAt: Date.now(), schedule: 'manual' })
+    await endAtProvider(stubConnection(provider.id, r))
     toast(`${r.name} is disconnected`)
     await onDone()
   })

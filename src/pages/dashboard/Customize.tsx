@@ -6,7 +6,7 @@ import type { WidgetId } from '@/core/types'
 import { Button, Dialog, IconButton, Switch, toast } from '@/ui'
 import { moveItem, type WidgetPrefs } from './layout'
 
-export const WIDGET_INFO: Record<WidgetId, { name: string; text: string }> = {
+const WIDGET_INFO: Record<WidgetId, { name: string; text: string }> = {
   'net-worth': { name: 'Net worth', text: 'Everything you own minus what you owe' },
   'month-summary': { name: 'Month summary', text: 'Income, expenses and savings rate' },
   spending: { name: 'Spending', text: 'Where the money went' },

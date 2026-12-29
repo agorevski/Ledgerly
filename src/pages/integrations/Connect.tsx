@@ -9,6 +9,7 @@ import { ProviderError, type ConnectAdvice, type IntegrationProvider, type Sourc
 import { connectAccounts, releaseHeld, suggestAccounts, type AccountChoice } from '@/integrations/pipeline'
 import { AccountIcon, Button, Checkbox, Dialog, KIND_LABEL, Money, Select, toast } from '@/ui'
 import { messageOf } from '@/app/errors'
+import { stubConnection } from '@/app/sources'
 import { synchronise } from './actions'
 
 const current = (id: string) => useLedger.getState().connections.find((c) => c.id === id)
@@ -38,7 +39,7 @@ export const connectWith = async (provider: IntegrationProvider, options: { sign
 }
 /** For a connection that the ledger may not hold yet. */
 export const accountsAt = async (provider: IntegrationProvider, { id, name }: Pick<Connection, 'id' | 'name'>) =>
-  (await provider.discoverAccounts?.({ connection: { id, name, providerId: provider.id, status: 'connected', createdAt: Date.now(), schedule: 'manual' } })) ?? []
+  (await provider.discoverAccounts?.({ connection: stubConnection(provider.id, { id, name }) })) ?? []
 
 export function ConnectDialog({ provider, advice, reconnect, onClose, onLinked }: {
   provider: IntegrationProvider

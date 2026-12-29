@@ -49,7 +49,7 @@ export const finish = (job: Job) => {
   if (last) navigate(r.activityIds.length > r.transactionIds.length ? href('investments') : href('transactions'))
 }
 
-export const useUncategorised = (r: Pick<ImportReport, 'transactionIds'>) => {
+const useUncategorised = (r: Pick<ImportReport, 'transactionIds'>) => {
   const transactions = useLedger((s) => s.transactions)
   const mine = new Set(r.transactionIds)
   return transactions.reduce((n, t) => n + Number(mine.has(t.id) && t.type !== 'transfer' && !t.categoryId && !t.splits?.length), 0)

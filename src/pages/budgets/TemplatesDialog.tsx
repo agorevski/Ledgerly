@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, ChevronRight, History, PieChart, Scissors } from 'lucide-react'
-import { todayISO } from '@/core/dates'
 import { del, newId, put, type Change } from '@/core/store'
 import type { Cents, ISOMonth, LedgerData } from '@/core/types'
 import { Button, CategoryIcon, Checkbox, Dialog, Money, MoneyInput } from '@/ui'
-import { save } from '@/app'
+import { save, useToday } from '@/app'
 import { incomeEstimate, isNeed, monthlyAverages, perMonth, planRows, templatePlan, type TemplateId } from '@/engine'
 
 export function TemplatesDialog({ data, month, onClose }: { data: LedgerData; month: ISOMonth; onClose: () => void }) {
-  const averages = useMemo(() => monthlyAverages(data, todayISO()), [data])
+  const today = useToday()
+  const averages = useMemo(() => monthlyAverages(data, today), [data, today])
   const [template, setTemplate] = useState<TemplateId | null>(null)
   const [income, setIncome] = useState<Cents | null>(() => incomeEstimate(data, averages) || null)
   const [edits, setEdits] = useState<Record<string, Cents | null>>({})

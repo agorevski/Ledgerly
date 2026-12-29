@@ -1,4 +1,4 @@
-import { isActive, loadSync, patchConnection } from '@/app/sync'
+import { loadSync, patchConnection } from '@/app/sync'
 import { put, snapshot, useLedger } from '@/core/store'
 import type { Connection, SourceAccount } from '@/core/types'
 import type { SyncResult } from '@/integrations/sync'
@@ -67,4 +67,3 @@ export const removeImported = async (connectionId: string, onProgress?: (done: n
 }
 
 export const unlinked = (sources: SourceAccount[], connectionId: string) => sources.filter((s) => s.connectionId === connectionId && !s.accountId)
-export const liveConnections = (connections: Connection[]) => connections.filter((c) => isActive(c))

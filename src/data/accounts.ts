@@ -3,7 +3,7 @@ import type { Account, ISODate, LedgerData, Recurring, Rule, ScenarioItem, Trans
 import { isDebt, knownBalanceId, type ReconcileItem } from '@/engine'
 
 /** A transfer with both sides in the ledger. */
-export const isTransfer = (t: { type: string; toAccountId?: string }) => t.type === 'transfer' && !!t.toAccountId
+const isTransfer = (t: { type: string; toAccountId?: string }) => t.type === 'transfer' && !!t.toAccountId
 
 export interface AccountUse {
   transactions: number
