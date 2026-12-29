@@ -1,11 +1,12 @@
 import type { ActivityKind, Cents, Decimal, Security } from '@/core/types'
 import { AMBIGUOUS_DATES, detectDateOrder, parseDate, tidy } from './dates'
 import type { DateOrder } from './dates'
+import { Doubts } from '../core/doubts'
 import type { SourceAccountInfo, SourceActivity, SourceSecurity, SourceTransaction } from '../core/types'
 import { emptyFileBatch, settlePrice } from './apply'
 import { checkCells, checkRows } from './errors'
 import type { Limits } from './errors'
-import { abs, detectDecimalMark, Exact, isZero, parseNumber, toCents } from './numbers'
+import { abs, detectDecimalMark, Exact, isZero, parseNumber, toCents } from '../core/numbers'
 import { securityKind } from './securities'
 import { countLines } from './text'
 import type { FileBatch } from './types'
@@ -210,9 +211,8 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
     const original = e.fields
     const location = { file, row: e.line }
     const reject = (message: string) => { batch.errors.push({ message, original, location }) }
-    const warnings: string[] = []
-    let confidence = mark.ambiguous ? 0.5 : 1
-    const doubt = (m: string, c = 1) => { warnings.push(m); confidence = Math.min(confidence, c) }
+    const doubts = new Doubts(mark.ambiguous ? 0.5 : 1)
+    const doubt = doubts.add
     const rawDate = field(e, 'D')
     const date = parseDate(rawDate, dateOrder)
     if (!date) { reject(rawDate ? `"${rawDate.slice(0, 40)}" is not a valid date` : 'The date is missing'); continue }
@@ -238,7 +238,7 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
       // A plain cash entry inside an investment account.
       const category = tidy(field(e, 'L'))
       const other = /^\[(.+)\]/.exec(category)?.[1]
-      batch.transactions.push({ account: accountFor(e.account), date, amount, description: payee || memo || 'Cash', original, location, ...(memo && payee ? { memo } : {}), ...(other ? { transferAccount: other } : category ? { category } : {}), ...(confidence < 1 ? { confidence } : {}), ...(warnings.length ? { warnings } : {}) })
+      batch.transactions.push({ account: accountFor(e.account), date, amount, description: payee || memo || 'Cash', original, location, ...(memo && payee ? { memo } : {}), ...(other ? { transferAccount: other } : category ? { category } : {}), ...doubts.fields })
       continue
     }
     if (!rule) { rule = { kind: 'other', cash: 0 }; doubt(`The action "${field(e, 'N').slice(0, 40)}" was not recognised.`, 0.5) }
@@ -282,14 +282,14 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
       ...(security ? { security } : {}), ...(quantity && !isZero(quantity) ? { quantity: abs(quantity) } : {}), ...(price ? { price } : {}),
       ...(fee ? { fee: Math.abs(fee) } : {}), ...(flow !== undefined ? { cash: flow } : {}), ...(ratio ? { ratio } : {}),
       ...(GAINS[crossing ? action.slice(0, -1) : action] ? { capitalGain: GAINS[crossing ? action.slice(0, -1) : action] } : {}),
-      ...(rule.kind === 'reinvest' && amount ? { costBasis: Math.abs(amount) } : {}), ...(confidence < 1 ? { confidence } : {}), ...(warnings.length ? { warnings } : {}),
+      ...(rule.kind === 'reinvest' && amount ? { costBasis: Math.abs(amount) } : {}), ...doubts.fields,
     }
     batch.activities.push(activity)
     if (crossing && flow && !['transfer-in', 'transfer-out', 'contribution', 'distribution'].includes(rule.kind)) {
       const other = /^\[(.+)\]/.exec(field(e, 'L'))?.[1] ?? 'another account'
       const moved = money('$') || flow
       // The cash never stayed here, so the other half of the movement is recorded as well.
-      batch.activities.push({ account: id, date, kind: flow > 0 ? 'transfer-out' : 'transfer-in', cash: flow > 0 ? -Math.abs(moved) : Math.abs(moved), description: `Transfer ${flow > 0 ? 'to' : 'from'} ${other}`, original, location, ...(confidence < 1 ? { confidence } : {}) })
+      batch.activities.push({ account: id, date, kind: flow > 0 ? 'transfer-out' : 'transfer-in', cash: flow > 0 ? -Math.abs(moved) : Math.abs(moved), description: `Transfer ${flow > 0 ? 'to' : 'from'} ${other}`, original, location, ...(doubts.confidence < 1 ? { confidence: doubts.confidence } : {}) })
     }
   }
 

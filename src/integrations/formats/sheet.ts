@@ -3,7 +3,7 @@ import { iso } from '@/core/dates'
 import { checkCells, ImportError } from './errors'
 import type { Limits } from './errors'
 import { GROUP } from './fields'
-import { Exact } from './numbers'
+import { Exact } from '../core/numbers'
 import { checkTable } from './table'
 import type { Table } from './table'
 

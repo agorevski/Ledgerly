@@ -1,12 +1,13 @@
 import type { ActivityKind, Cents, Decimal, ISODate, Security } from '@/core/types'
 import { detectDateOrder, parseDate, tidy } from './dates'
+import { Doubts } from '../core/doubts'
 import { emptyBatch } from '../core/types'
 import type { SourceAccountInfo, SourceActivity, SourceRetirement, SourceSecurity } from '../core/types'
 import { actionKey, readAction, readCapitalGain, readContributionSource, readSplit } from './actions'
 import { bodyRange, CREDIT_WORD, DEBIT_WORD, splitAsOf } from './analyze'
 import { FIELD_LABELS, WIDE_SOURCES } from './fields'
 import type { Field } from './fields'
-import { abs, checkTotal, currencyOf, Exact, isBlank, isCurrency, isNegative, isZero, parseNumber, toCents } from './numbers'
+import { abs, checkTotal, currencyOf, Exact, isBlank, isCurrency, isNegative, isZero, parseNumber, toCents } from '../core/numbers'
 import type { InstitutionPreset } from './presets'
 import { isCusip, isIsin, isOptionSymbol, securityKind } from './securities'
 import { cellText, isDateText, tableSignature } from './table'
@@ -31,19 +32,6 @@ export const CASH_SIGN: Partial<Record<ActivityKind, 1 | -1>> = {
 
 /** "Account Total" or "Total for January", but not "Total Stock Market Fund". */
 const TOTAL = /^(?:[\p{L}&]+[\s-]+){0,3}(?:sub)?totals?\s*:?$|^totals?\s+(?:for|of|value|amount|balance|assets|credits?|debits?)\b/iu
-
-/** Collects the doubts about one row. The lowest confidence stated wins. */
-class Doubts {
-  confidence = 1
-  warnings: string[] = []
-  add(message: string, confidence = 1) {
-    if (!this.warnings.includes(message)) this.warnings.push(message)
-    this.confidence = Math.min(this.confidence, confidence)
-  }
-  get fields() {
-    return { ...(this.confidence < 1 ? { confidence: this.confidence } : {}), ...(this.warnings.length ? { warnings: this.warnings } : {}) }
-  }
-}
 
 interface CashRow { date: ISODate; /** Undefined when the row does not say how it moved cash. */ amount?: Cents; balance?: Cents; currency?: string; original: unknown; row: number; confidence: number }
 
@@ -174,8 +162,7 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
     const original = Object.fromEntries(row.map((c, i) => [nameOf(i), c] as const).filter(([, c]) => c !== ''))
     const location = { file: context.file, row: table.lines[r] }
     const reject = (message: string) => { batch.errors.push({ message, original, location }) }
-    const doubts = new Doubts()
-    doubts.confidence = base
+    const doubts = new Doubts(base)
 
     const needDate = (...fields: Field[]): ISODate | null => {
       const raw = fields.map(get).find(Boolean)
@@ -359,7 +346,7 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
         else doubts.add(NO_QUANTITY)
       }
       let price = optional('price')
-      if (price) price = settlePrice(quantity, price, value, [], (m, c) => doubts.add(m, c))
+      if (price) price = settlePrice(quantity, price, value, [], doubts.add)
       let costBasis = optionalCents('costBasis')
       if (costBasis === undefined && has('averageCost')) {
         const average = optional('averageCost')
@@ -469,7 +456,7 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
 
     const extras = [...fee, ...(accrued ? [accrued] : [])]
     let price = optional('price')
-    if (kind !== 'split' && kind !== 'dividend' && price) price = settlePrice(quantity, price, stated, extras, (m, c) => doubts.add(m, c), multiplier)
+    if (kind !== 'split' && kind !== 'dividend' && price) price = settlePrice(quantity, price, stated, extras, doubts.add, multiplier)
     if ((kind === 'buy' || kind === 'sell' || kind === 'reinvest') && !moved) doubts.add('The quantity is missing.', 0.5)
     if ((kind === 'buy' || kind === 'sell') && stated === undefined && !price) doubts.add('The amount and the price are missing.', 0.5)
 

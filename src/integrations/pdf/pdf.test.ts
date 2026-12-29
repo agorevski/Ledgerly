@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { sectionOf } from './facts'
 import * as F from './fixtures'
-import { importPdf, PdfImportError, type PdfErrorCode, type PdfImportOptions } from './index'
+import { importPdf, ImportError, type PdfErrorCode, type PdfImportOptions } from './index'
 import type { PageText } from './layout'
 import { parseStatement } from './parse'
 import type { ReaderDeps } from './read'
@@ -13,7 +13,7 @@ const deps: ReaderDeps = {
   recogniser: () => Promise.reject(new Error('no OCR in unit tests')),
 }
 const read = (sheets: F.Sheet[], options?: PdfImportOptions) => importPdf(F.makePdf(sheets), options, deps)
-const code = (work: Promise<unknown>): Promise<PdfErrorCode | string> => work.then(() => 'no error', (e) => (e instanceof PdfImportError ? e.code : String(e)))
+const code = (work: Promise<unknown>): Promise<PdfErrorCode | string> => work.then(() => 'no error', (e) => (e instanceof ImportError ? e.code : String(e)))
 const swap = (sheets: F.Sheet[], from: string, to: string) => {
   expect(sheets.flat().filter((p) => p.text === from).length).toBeGreaterThan(0)
   return sheets.map((s) => s.map((p) => (p.text === from ? { ...p, text: to } : p)))

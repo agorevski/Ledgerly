@@ -1,10 +1,11 @@
 import type { Cents } from '@/core/types'
 import { parseDate } from './dates'
 import type { SourceAccountInfo } from '../core/types'
+import { Doubts } from '../core/doubts'
 import { emptyFileBatch } from './apply'
 import { checkCells, checkRows, ImportError } from './errors'
 import type { Limits } from './errors'
-import { isZero, parseNumber, toCents } from './numbers'
+import { isZero, parseNumber, toCents } from '../core/numbers'
 import { countOf } from './text'
 import type { FileBatch } from './types'
 
@@ -190,16 +191,16 @@ export const readJson = (text: string, file: string, limits: Limits): FileBatch 
   })
   each('activities', (v, common) => {
     const { rest, security } = securityOf(v)
-    const doubts: string[] = []
-    if (['buy', 'sell', 'reinvest', 'split'].includes(v.kind as string) && !security) doubts.push('The security is missing.')
-    if (['buy', 'sell', 'reinvest'].includes(v.kind as string) && (v.quantity === undefined || isZero(v.quantity as string))) doubts.push('The quantity is missing.')
-    if (v.capitalGain && v.kind !== 'dividend' && v.kind !== 'reinvest') doubts.push('Only dividends and reinvestments can be capital gain distributions.')
+    const doubts = new Doubts()
+    if (['buy', 'sell', 'reinvest', 'split'].includes(v.kind as string) && !security) doubts.add('The security is missing.', 0.5)
+    if (['buy', 'sell', 'reinvest'].includes(v.kind as string) && (v.quantity === undefined || isZero(v.quantity as string))) doubts.add('The quantity is missing.', 0.5)
+    if (v.capitalGain && v.kind !== 'dividend' && v.kind !== 'reinvest') doubts.add('Only dividends and reinvestments can be capital gain distributions.', 0.5)
     if (String(v.quantity ?? '').startsWith('-') || Number(v.fee ?? 0) < (0 as Cents)) {
       batch.errors.push({ message: `activities[${common.location.row - 1}]: quantity and fee must be positive`, original: common.original, location: common.location })
       return
     }
-    const warnings = [...(common.warnings ?? []), ...doubts]
-    batch.activities.push({ description: String(v.kind), ...rest, ...common, ...(security ? { security } : {}), ...(warnings.length ? { warnings } : {}), ...(doubts.length ? { confidence: 0.5 } : {}) } as (typeof batch.activities)[number])
+    const warnings = [...(common.warnings ?? []), ...doubts.warnings]
+    batch.activities.push({ description: String(v.kind), ...rest, ...common, ...(security ? { security } : {}), ...(warnings.length ? { warnings } : {}), ...(doubts.confidence < 1 ? { confidence: doubts.confidence } : {}) } as (typeof batch.activities)[number])
   })
   each('holdings', (v, common) => {
     const { rest, security, assetClass } = securityOf(v)

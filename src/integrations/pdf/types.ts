@@ -1,17 +1,12 @@
 import type { Cents, ISODate } from '@/core/types'
+import type { ImportErrorCode } from '../core/errors'
 import type { SourceBatch } from '../core/types'
 
-export type PdfErrorCode =
+export type PdfErrorCode = Extract<ImportErrorCode,
   | 'not-pdf' | 'corrupt' | 'password-required' | 'password-incorrect' | 'too-large' | 'too-many-pages'
-  | 'timeout' | 'cancelled' | 'tools-unavailable'
+  | 'timeout' | 'cancelled' | 'tools-unavailable'>
 
-/** The file could not be read at all. `message` is written for the user. */
-export class PdfImportError extends Error {
-  constructor(readonly code: PdfErrorCode, message: string) {
-    super(message)
-    this.name = 'PdfImportError'
-  }
-}
+export { ImportError } from '../core/errors'
 
 export interface PdfProgress {
   stage: 'loading' | 'reading' | 'recognising' | 'analysing'

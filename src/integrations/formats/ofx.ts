@@ -1,10 +1,11 @@
 import type { ActivityKind, Cents, ContributionSource, Decimal, ISODate, Security } from '@/core/types'
 import { parseDate, tidy } from './dates'
 import type { SourceAccountInfo, SourceActivity, SourceHolding, SourceRetirement, SourceSecurity, SourceTransaction } from '../core/types'
+import { Doubts } from '../core/doubts'
 import { emptyFileBatch, NO_QUANTITY, settlePrice } from './apply'
 import { checkCells, checkRows, ImportError } from './errors'
 import type { Limits } from './errors'
-import { detectDecimalMark, Exact, isNegative, isZero, parseNumber, toCents } from './numbers'
+import { detectDecimalMark, Exact, isNegative, isZero, parseNumber, toCents } from '../core/numbers'
 import { institutionIn } from './presets'
 import { OFX_ASSET_CLASS, securityKind } from './securities'
 import { countOf } from './text'
@@ -135,9 +136,8 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
 
   /** Reads the numbers of one record and gathers its doubts. */
   const reader = () => {
-    const warnings: string[] = []
-    let confidence = doubtful ? 0.5 : 1
-    const doubt = (message: string, level = 1) => { warnings.push(message); confidence = Math.min(confidence, level) }
+    const doubts = new Doubts(doubtful ? 0.5 : 1)
+    const doubt = doubts.add
     const number = (n: Node | undefined, name: string): Decimal | undefined => {
       const raw = val(n, name)
       if (!raw) return undefined
@@ -152,7 +152,7 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
       if (c && !c.exact) doubt(`${name} ${v} was rounded to whole cents.`)
       return c?.cents
     }
-    return { doubt, number, cents, fields: () => ({ ...(confidence < 1 ? { confidence } : {}), ...(warnings.length ? { warnings } : {}) }) }
+    return { doubt, number, cents, fields: () => doubts.fields }
   }
 
   const securities = new Map<string, SourceSecurity>()

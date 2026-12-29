@@ -1,6 +1,6 @@
 import { registerSW } from 'virtual:pwa-register'
 import * as fixtures from '../fixtures'
-import { importPdf, PdfImportError, type PdfImportOptions, type PdfProgress } from '../index'
+import { importPdf, ImportError, type PdfImportOptions, type PdfProgress } from '../index'
 
 registerSW({ immediate: true })
 
@@ -17,7 +17,7 @@ const api = {
       })
       return { ...result, stages: [...stages], ms: Math.round(performance.now() - started) }
     } catch (e) {
-      return { error: e instanceof PdfImportError ? e.code : String(e), stages: [...stages], ms: Math.round(performance.now() - started) }
+      return { error: e instanceof ImportError ? e.code : String(e), stages: [...stages], ms: Math.round(performance.now() - started) }
     }
   },
   /** Draws a text PDF and photographs it: grey, speckled, slightly tilted, JPEG compressed. */

@@ -1,3 +1,4 @@
+import { isPdf } from '../core/errors'
 import { analyzeTable } from './analyze'
 import type { TableAnalysis } from './analyze'
 import { applyMapping } from './apply'
@@ -28,7 +29,7 @@ export const detectFile = (file: ImportFile, options: ReadOptions, limits: Limit
   const extension = file.name.toLowerCase().split('.').pop() ?? ''
   const finding = (value: FileFormat, reason: string, confidence = 1): Finding<FileFormat> => ({ value, confidence, reason })
   checkBytes(bytes.length, Math.max(limits.textBytes, limits.sheetBytes))
-  if (ascii(bytes, 1024).includes('%PDF-')) return { kind: 'pdf', format: finding('pdf', 'The content is a PDF document.') }
+  if (isPdf(bytes)) return { kind: 'pdf', format: finding('pdf', 'The content is a PDF document.') }
   if (head.startsWith('PK\x03\x04')) {
     checkBytes(bytes.length, limits.sheetBytes)
     return { kind: 'sheet', content: bytes, format: finding('xlsx', 'The content is an Excel workbook.') }

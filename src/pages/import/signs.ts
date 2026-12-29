@@ -1,6 +1,6 @@
 import type { AccountKind, Cents } from '@/core/types'
 import type { ColumnMapping, Inspection } from '@/integrations/formats'
-import { parseNumber, toCents } from '@/integrations/formats/numbers'
+import { parseNumber, toCents } from '@/integrations/core/numbers'
 import { readSigns, type AmountSign, type SignRow } from '@/integrations/formats/signs'
 import type { ImportPlan } from '@/integrations/pipeline'
 

@@ -1,6 +1,8 @@
 import { Decimal } from 'decimal.js'
 import type { AccountKind, ActivityKind, Cents, ISODate, Security } from '@/core/types'
 import { fromDate } from '@/core/dates'
+import { Doubts } from '@/integrations/core/doubts'
+import { Exact, toCents } from '@/integrations/core/numbers'
 import {
   emptyBatch, type SourceAccountInfo, type SourceActivity, type SourceBatch, type SourceHolding, type SourceSecurity, type SourceTransaction,
 } from '@/integrations/core'
@@ -33,8 +35,6 @@ const required = <T>(v: T | undefined, what: string): T => {
   return v
 }
 
-/** Own copy, so the precision needed here does not change other users of the library. */
-const Exact = Decimal.clone({ precision: 60 })
 /** The service sends numbers a float cannot hold as text, so both forms are exact. */
 const decimal = (v: unknown): Decimal | undefined => {
   if (typeof v !== 'number' && (typeof v !== 'string' || !/^-?\d{1,30}(\.\d{1,30})?(e[+-]?\d{1,3})?$/i.test(v))) return undefined
@@ -44,12 +44,12 @@ const decimal = (v: unknown): Decimal | undefined => {
 const plain = (d: Decimal | undefined) => d?.toFixed()
 
 const cents = (v: unknown, what: string, warnings?: string[]): Cents | undefined => {
-  const d = decimal(v)?.times(100)
+  const d = decimal(v)
   if (!d) return undefined
-  const whole = d.toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
-  if (!whole.eq(d)) warnings?.push(`The ${what} had fractions of a cent and was rounded.`)
-  if (whole.abs().gt(Number.MAX_SAFE_INTEGER)) throw new BadRow(`The ${what} is too large.`)
-  return whole.toNumber() || 0
+  const c = toCents(d)
+  if (!c) throw new BadRow(`The ${what} is too large.`)
+  if (!c.exact) warnings?.push(`The ${what} had fractions of a cent and was rounded.`)
+  return c.cents
 }
 const negate = (c: Cents | undefined) => (c === undefined ? undefined : -c || 0)
 
@@ -210,23 +210,20 @@ const activityKind = (t: Row, quantity: Decimal | undefined, amount: Decimal | u
 
 const mapActivity = (t: Row, securities: Map<string, SourceSecurity>): SourceActivity => {
   needsCents(t)
-  const warnings: string[] = []
-  let confidence: number | undefined
-  const doubt = (level: number, warning: string) => {
-    confidence = Math.min(confidence ?? 1, level)
-    warnings.push(warning)
-  }
+  const doubts = new Doubts()
+  const { warnings } = doubts
+  const doubt = doubts.add
   const quantity = decimal(t.quantity)
   const amount = decimal(t.amount)
   const kind = activityKind(t, quantity, amount)
   const id = text(t.security_id)
   const security = id ? securities.get(id) : undefined
-  if (id && !security) doubt(0.5, 'The source did not describe this security.')
+  if (id && !security) doubt('The source did not describe this security.', 0.5)
 
   let cash = negate(cents(t.amount, 'amount', warnings))
   let costBasis: Cents | undefined
   const units = !!quantity && !quantity.isZero() && security?.kind !== 'cash'
-  if (cash === undefined) doubt(0.7, 'The institution did not report the amount.')
+  if (cash === undefined) doubt('The institution did not report the amount.', 0.7)
   if (t.type === 'buy' && kind === 'contribution') {
     // Documented as a cash contribution and a purchase at once, so the account's cash does not change.
     costBasis = cash === undefined ? undefined : negate(cash)
@@ -234,20 +231,20 @@ const mapActivity = (t: Row, securities: Map<string, SourceSecurity>): SourceAct
     warnings.push('Contributed money was invested directly.')
   } else if (t.type === 'sell' && kind === 'distribution' && cash !== undefined) {
     cash = undefined
-    doubt(0.5, 'Units were sold for a withdrawal. The source does not say whether the money stayed in the account.')
+    doubt('Units were sold for a withdrawal. The source does not say whether the money stayed in the account.', 0.5)
   } else if (units && t.type === 'transfer' && cash) {
     cash = kind === 'transfer-in' || kind === 'transfer-out' || kind === 'split' ? 0 : undefined
-    if (cash === undefined) doubt(0.5, 'The source reports a value but does not say whether cash moved.')
+    if (cash === undefined) doubt('The source reports a value but does not say whether cash moved.', 0.5)
   }
   // Units are positive when they arrive and negative when they leave. The kind says the same for most, but not for these.
   const direction = units && (kind === 'merger' || kind === 'spin-off' || kind === 'split') ? quantity.isNegative() ? 'out' as const : 'in' as const : undefined
   const arriving = kind === 'buy' || kind === 'reinvest' || kind === 'transfer-in' || kind === 'contribution' || kind === 'spin-off'
   const leaving = kind === 'transfer-out' || kind === 'distribution'
-  if (units && (quantity.isNegative() ? arriving : leaving)) doubt(0.5, 'The kind of activity and the direction of the shares do not agree.')
-  if (kind === 'merger' && security && !units) doubt(0.5, 'The source did not say how many shares this merger moved.')
-  if (kind === 'split') doubt(0.5, 'The source did not give the split ratio.')
-  if (kind === 'other') doubt(0.6, `This activity has no direct equivalent${t.subtype || t.type ? ` (${text(t.type, 40) ?? 'unknown'}, ${text(t.subtype, 60) ?? 'no detail'})` : ''}.`)
-  if (String(t.subtype).startsWith('pending ')) doubt(0.5, 'This cash movement is still pending.')
+  if (units && (quantity.isNegative() ? arriving : leaving)) doubt('The kind of activity and the direction of the shares do not agree.', 0.5)
+  if (kind === 'merger' && security && !units) doubt('The source did not say how many shares this merger moved.', 0.5)
+  if (kind === 'split') doubt('The source did not give the split ratio.', 0.5)
+  if (kind === 'other') doubt(`This activity has no direct equivalent${t.subtype || t.type ? ` (${text(t.type, 40) ?? 'unknown'}, ${text(t.subtype, 60) ?? 'no detail'})` : ''}.`, 0.6)
+  if (String(t.subtype).startsWith('pending ')) doubt('This cash movement is still pending.', 0.5)
 
   const posted = required(date(t.date), 'date')
   const traded = dayOf(t.transaction_datetime)
@@ -264,7 +261,7 @@ const mapActivity = (t: Row, securities: Map<string, SourceSecurity>): SourceAct
     cash, costBasis,
     description: text(t.name) ?? 'No description',
     original: t,
-    ...(warnings.length && { warnings }), ...(confidence !== undefined && { confidence }),
+    ...doubts.fields,
   }
 }
 
