@@ -4,20 +4,15 @@ import { BarChart, Legend, LineChart } from '@/charts'
 import { addDays, diffDays, fmtDate, fmtMonth, monthEnd, monthOf, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import { byCategory, investmentReturn, investmentSeries, netWorthSeries, portfolio, summary, type Step, type Summary } from '@/engine'
-import { AccountIcon, Button, Card, CategoryIcon, EmptyState, Money, Segmented, usePrivacy } from '@/ui'
-import {
-  buckets, cashFlowReport, categoryChanges, fmtSpan, investmentMonths, netWorthReport, summariseBuckets, yearOverYear,
-  type CategoryChange, type Flow, type Span, type YearRow,
-} from './logic'
+import { AccountIcon, Button, Card, CategoryIcon, EmptyState, EstimateNote, Money, Segmented, TrackedNote } from '@/ui'
+import { buckets, cashFlowReport, categoryChanges, fmtSpan, investmentMonths, netWorthReport, summariseBuckets, yearOverYear, type CategoryChange, type CashFlowLine, type Span, type YearRow } from '@/engine'
 import { categoryParam, CompareNote, defineTable, Delta, Figure, Figures, NoActivity, Report, type ReportContext } from './parts'
-import { EstimateNote, TrackedNote } from '../accounts/shared'
 import { EXPENSES, INCOME } from './spending'
 
 const stepFor = ({ from, to }: Span): Step => (diffDays(from, to) <= 120 ? 'day' : diffDays(from, to) <= 1100 ? 'week' : 'month')
 
 export function SavingsTrend({ ctx }: { ctx: ReportContext }) {
   const { data, filter, before, span } = ctx
-  const hide = usePrivacy()
   const [view, setView] = useState<'rate' | 'amount'>('rate')
   const { rows, now, prev } = useMemo(() => {
     let running = 0
@@ -56,7 +51,7 @@ export function SavingsTrend({ ctx }: { ctx: ReportContext }) {
             reference={now.savingsRate === null ? undefined : { value: now.savingsRate * 100, label: 'Whole period', color: 'var(--text-3)' }}
           />
         ) : (
-          <BarChart label="Amount kept by month" height={320} hideValues={hide} onSelect={(r) => navigate(ctx.drill({ from: r.from, to: r.to }))} data={rows.map((r) => ({ ...r, values: { kept: r.net } }))} series={[{ key: 'kept', name: 'Kept', color: INCOME.color }]} />
+          <BarChart label="Amount kept by month" height={320} onSelect={(r) => navigate(ctx.drill({ from: r.from, to: r.to }))} data={rows.map((r) => ({ ...r, values: { kept: r.net } }))} series={[{ key: 'kept', name: 'Kept', color: INCOME.color }]} />
         )}
       </Card>
     </Report>
@@ -66,7 +61,6 @@ export function SavingsTrend({ ctx }: { ctx: ReportContext }) {
 const METRICS = { expenses: 'Expenses', income: 'Income', net: 'Kept' }
 export function YearOverYear({ ctx }: { ctx: ReportContext }) {
   const { data, span, filter, compare } = ctx
-  const hide = usePrivacy()
   const [metric, setMetric] = useState<keyof typeof METRICS>('expenses')
   const { yoy, cats } = useMemo(() => {
     const yoy = yearOverYear(data, span, filter.accountIds, compare.first)
@@ -125,7 +119,7 @@ export function YearOverYear({ ctx }: { ctx: ReportContext }) {
           </Figures>
         )}
         <BarChart
-          label={`${name} by month, beside a year earlier`} height={320} hideValues={hide} onSelect={(d) => navigate(ctx.drill({ ...d.now }))}
+          label={`${name} by month, beside a year earlier`} height={320} onSelect={(d) => navigate(ctx.drill({ ...d.now }))}
           data={rows.map((r) => ({ key: r.month, now: r.now, label: fmtMonth(r.month).slice(0, 3), title: fmtMonth(r.month), values: { before: get(r.previous) ?? 0, now: get(r.current) ?? 0 } }))}
           series={[{ key: 'before', name: 'Year earlier', color: 'var(--border-strong)' }, { key: 'now', name: 'This period', color: 'var(--accent)' }]}
         />
@@ -136,7 +130,6 @@ export function YearOverYear({ ctx }: { ctx: ReportContext }) {
 
 export function CashFlow({ ctx }: { ctx: ReportContext }) {
   const { data, span, before, accountId } = ctx
-  const hide = usePrivacy()
   const weekStart = data.settings.weekStart
   const { unit, now, prev } = useMemo(() => {
     const b = buckets(span, weekStart)
@@ -159,7 +152,7 @@ export function CashFlow({ ctx }: { ctx: ReportContext }) {
           ],
           total: ['Total', now.moneyIn, now.moneyOut, now.moneyIn - now.moneyOut, now.closing],
         }),
-        defineTable<Flow>({
+        defineTable<CashFlowLine>({
           id: 'sources', title: 'Where it came from and went', rows: now.flows, rowKey: (f) => f.key,
           columns: [
             { key: 'label', label: 'Kind', value: (f) => f.label },
@@ -178,7 +171,7 @@ export function CashFlow({ ctx }: { ctx: ReportContext }) {
           <Figure label="Ended with" value={now.closing} sub={<><Money value={now.closing - now.opening - now.tracked} precision="whole" tone="auto" sign="always" /> overall</>} />
         </Figures>
         <BarChart
-          label={`Money in and out by ${unit.toLowerCase()}`} height={320} hideValues={hide} onSelect={(r) => navigate(ctx.drill({ from: r.from, to: r.to }))}
+          label={`Money in and out by ${unit.toLowerCase()}`} height={320} onSelect={(r) => navigate(ctx.drill({ from: r.from, to: r.to }))}
           data={now.periods.map((r) => ({ ...r, values: { in: r.moneyIn, out: r.moneyOut } }))}
           series={[{ key: 'in', name: 'Money in', color: INCOME.color }, { key: 'out', name: 'Money out', color: EXPENSES.color }]}
         />
@@ -189,7 +182,6 @@ export function CashFlow({ ctx }: { ctx: ReportContext }) {
 
 export function NetWorthGrowth({ ctx }: { ctx: ReportContext }) {
   const { data, span, accountId, compare } = ctx
-  const hide = usePrivacy()
   const r = useMemo(() => {
     const scoped = accountId ? { ...data, accounts: data.accounts.filter((a) => a.id === accountId) } : data
     const report = netWorthReport(data, span, accountId)
@@ -236,7 +228,7 @@ export function NetWorthGrowth({ ctx }: { ctx: ReportContext }) {
           {r.earlier !== null && <Figure label="Change in the earlier period" value={r.earlier} sub={<Delta now={change} before={r.earlier} text="difference" />} />}
         </Figures>
         <LineChart
-          label={single ? 'Balance over time' : 'Net worth over time'} height={340} hideValues={hide}
+          label={single ? 'Balance over time' : 'Net worth over time'} height={340}
           series={[
             { key: 'net', name: single ? 'Balance' : 'Net worth', color: 'var(--accent)', area: true, endDot: true, points: line('net') },
             ...(single ? [] : [
@@ -253,7 +245,6 @@ export function NetWorthGrowth({ ctx }: { ctx: ReportContext }) {
 
 export function Investments({ ctx }: { ctx: ReportContext }) {
   const { data, span, accountId, compare } = ctx
-  const hide = usePrivacy()
   const r = useMemo(() => {
     const at = portfolio(data, span.to, accountId)
     const result = investmentReturn(data, span.from, span.to, accountId)
@@ -316,7 +307,7 @@ export function Investments({ ctx }: { ctx: ReportContext }) {
           />
         </Figures>
         <LineChart
-          label="Investment value and contributions" height={320} hideValues={hide}
+          label="Investment value and contributions" height={320}
           series={[
             { key: 'value', name: 'Value', color: 'var(--accent)', area: true, endDot: true, points: r.series.map((p) => ({ date: p.date, value: p.value, estimated: p.estimated })) },
             { key: 'contributed', name: result.tracked ? 'Put in or newly tracked' : 'Net contributions', color: 'var(--text-3)', dashed: true, points: r.series.map((p) => ({ date: p.date, value: p.contributed })) },

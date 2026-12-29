@@ -17,7 +17,6 @@ import { Failed, FileList, Password, Start, Working } from './Start'
 import { Signs } from './SignsStep'
 import { Statement } from './Statement'
 import { Waiting } from './Waiting'
-import '../transactions/transactions.css'
 
 export default function ImportPage() {
   const { path, query } = useRoute()

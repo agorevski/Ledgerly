@@ -1,13 +1,10 @@
 import { useMemo, useState } from 'react'
-import { save, useLedgerData, useToday } from '@/app'
-import { openingChanges, planOpenings } from '@/data/opening'
+import { OpeningNote, save, useLedgerData, useToday } from '@/app'
+import { openingChanges, type OpeningChoices, planOpenings, undecided } from '@/data/opening'
 import { newId, put, snapshot } from '@/core/store'
 import type { Account, Cents, ISODate, Transaction } from '@/core/types'
 import { balanceAt, isDebt, portfolio } from '@/engine'
 import { Button, CategoryIcon, confirm, DatePicker, Dialog, Money, MoneyInput, Segmented, Select } from '@/ui'
-import '../transactions/transactions.css'
-import { undecided, type OpeningChoices } from '../transactions/opening'
-import { OpeningNote } from '../transactions/OpeningNote'
 import { signed } from './logic'
 
 /** Income or expense that moves a balance by `change`. */

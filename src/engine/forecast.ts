@@ -1,11 +1,12 @@
 import { addDays, addMonths, diffDays, fmtDay, monthEnd, monthOf } from '@/core/dates'
 import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, Recurring, ScenarioItem, Transaction } from '@/core/types'
-import { plural } from '@/core/text'
-import { payeeKey, savingsRate } from './aggregate'
+import { merchantKey, plural } from '@/core/text'
+import { median, savingsRate } from './aggregate'
 import { amortize, loanPayment } from './debt'
 import { goalSaved, MAX_GOAL_MONTHS } from './goals'
 import { balances, isDebt, isLiquid } from './ledger'
-import { isFinished, monthlyEquivalent, occurrences } from './recurring'
+import { isSpendable, liquidFlow, type KindOf } from './flows'
+import { isFinished, monthlyEquivalent, outstanding } from './recurring'
 import { moneyText } from './text'
 
 export interface ForecastPoint {
@@ -84,6 +85,7 @@ interface Context {
   end: ISODate
   months: number
   kind: Map<string, AccountKind>
+  kindOf: KindOf
   start: { spendable: Cents; savings: Cents }
   /** Amount owed today per credit card or loan. */
   owed: Map<string, number>
@@ -99,14 +101,9 @@ interface Context {
 
 const HISTORY_BUCKETS = 6
 const cashLike = (k: AccountKind | undefined) => isLiquid(k) || k === 'credit'
-const median = (v: number[]) => {
-  const s = [...v].sort((a, b) => a - b)
-  const m = s.length >> 1
-  return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0
-}
 
 const history = (data: LedgerData, today: ISODate, kind: Context['kind']) => {
-  const recurringNames = new Set(data.recurring.filter((r) => r.type === 'expense').map((r) => payeeKey(r.name)))
+  const recurringNames = new Set(data.recurring.filter((r) => r.type === 'expense').map((r) => merchantKey(r.name)))
   let first = today
   for (const t of data.transactions) if (t.type !== 'transfer' && t.date < first) first = t.date
   const span = Math.min(HISTORY_BUCKETS * 30, diffDays(first, today) + 1)
@@ -118,7 +115,7 @@ const history = (data: LedgerData, today: ISODate, kind: Context['kind']) => {
   for (const t of data.transactions) {
     const age = diffDays(t.date, today)
     if (t.type !== 'expense' || age < 0 || age >= days || !cashLike(kind.get(t.accountId))) continue
-    if (t.recurringId || recurringNames.has(payeeKey(t.payee))) continue
+    if (t.recurringId || recurringNames.has(merchantKey(t.payee))) continue
     totals[Math.floor(age / 30)] += t.amount
     all += t.amount
     if (kind.get(t.accountId) === 'credit') perCard.set(t.accountId, (perCard.get(t.accountId) ?? 0) + t.amount)
@@ -149,12 +146,12 @@ const context = (data: LedgerData, today: ISODate, months: number): Context => {
   }
   const end = addMonths(today, months)
   return {
-    data, today, end, months, kind,
-    start: { spendable: sum((k) => k === 'checking' || k === 'cash'), savings: sum((k) => k === 'savings') },
+    data, today, end, months, kind, kindOf: (id) => (id ? kind.get(id) : undefined),
+    start: { spendable: sum(isSpendable), savings: sum((k) => k === 'savings') },
     owed: new Map(data.accounts.filter((a) => isDebt(a.kind) && b[a.id] < 0).map((a) => [a.id, -b[a.id]])),
     apr: new Map(data.accounts.filter((a) => a.kind === 'loan').map((a) => [a.id, a.apr ?? 0])),
     thirtyDays: h.thirtyDays, typical: h.typical, cards,
-    due: occurrences(data, '0001-01-01', end),
+    due: outstanding(data, end),
     planned: data.transactions.filter((t) => t.date > today && t.date <= end),
     periodEnds: Array.from({ length: months }, (_, i) => addMonths(today, i + 1)),
   }
@@ -162,30 +159,18 @@ const context = (data: LedgerData, today: ISODate, months: number): Context => {
 
 /** How a recurring item or future transaction moves liquid cash. */
 const toFlow = (ctx: Context, m: Money, recurring: boolean): Flow | null => {
-  const from = ctx.kind.get(m.accountId)
-  if (m.type !== 'transfer') {
-    if (!cashLike(from)) return null
-    const amount = m.type === 'income' ? m.amount : -m.amount
-    return { kind: m.type, amount, savings: from === 'savings' ? amount : 0 }
-  }
-  const to = m.toAccountId ? ctx.kind.get(m.toAccountId) : undefined
-  if (!from || !to || m.accountId === m.toAccountId) return null
-  const savings = (to === 'savings' ? m.amount : 0) - (from === 'savings' ? m.amount : 0)
-  if (isLiquid(from) && isLiquid(to)) return { kind: 'internal', amount: 0, savings }
-  if (isLiquid(from) && to === 'credit') {
-    // New card purchases already left cash on the day they were made, so only the excess is a real outflow.
-    const c = ctx.cards.get(m.toAccountId!) ?? { charges: 0, payments: 0 }
-    const excess = recurring
-      ? c.payments > 0 ? m.amount * Math.max(0, 1 - c.charges / c.payments) : 0
-      : Math.max(0, m.amount - c.charges)
-    const amount = -Math.round(excess)
-    return { kind: 'debt', amount, savings: from === 'savings' ? amount : 0, debtId: m.toAccountId }
-  }
-  if (cashLike(from) && to === 'loan')
-    return { kind: 'debt', amount: -m.amount, savings, debtId: ctx.owed.has(m.toAccountId!) ? m.toAccountId : undefined }
-  if (cashLike(from) && !cashLike(to)) return { kind: 'transfer', amount: -m.amount, savings }
-  if (isLiquid(to)) return { kind: 'transfer', amount: m.amount, savings }
-  return null
+  const f = liquidFlow(ctx.kindOf, m)
+  if (!f) return null
+  if (f.kind !== 'debt') return { kind: f.kind, amount: f.amount, savings: f.savings }
+  const to = m.toAccountId!
+  if (!f.cardPayment) return { kind: 'debt', amount: f.amount, savings: f.savings, debtId: ctx.owed.has(to) ? to : undefined }
+  // New card purchases already left cash on the day they were made, so only the excess is a real outflow.
+  const c = ctx.cards.get(to) ?? { charges: 0, payments: 0 }
+  const excess = recurring
+    ? c.payments > 0 ? m.amount * Math.max(0, 1 - c.charges / c.payments) : 0
+    : Math.max(0, m.amount - c.charges)
+  const amount = -Math.round(excess)
+  return { kind: 'debt', amount, savings: f.savings ? amount : 0, debtId: to }
 }
 
 interface Result { forecast: Forecast; /** Liquid change per forecast month, ignoring chosen savings. */ periodNet: number[] }

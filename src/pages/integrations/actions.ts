@@ -1,14 +1,13 @@
-import { isActive, loadSync, patchConnection } from '@/app/sync'
+import { loadSync, patchConnection } from '@/app/sync'
 import { put, snapshot, useLedger } from '@/core/store'
 import type { Connection, SourceAccount } from '@/core/types'
 import type { SyncResult } from '@/integrations/sync'
 import { getProvider, ProviderError } from '@/integrations/core'
-import { applyImport, applyRollback, heldRows, planReview } from '@/integrations/pipeline'
+import { applyRollback } from '@/integrations/pipeline'
 import { toast } from '@/ui'
-import { MANUAL, plainError } from './sources'
+import { failed } from '@/app/errors'
+import { MANUAL, plainError } from '@/app/sources'
 
-export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
-export const failed = (e: unknown) => void toast({ tone: 'error', message: messageOf(e) })
 
 export const synchronise = async (c: Connection, refresh = false): Promise<SyncResult | undefined> => {
   try {
@@ -28,27 +27,6 @@ export const synchronise = async (c: Connection, refresh = false): Promise<SyncR
   }
 }
 
-/**
- * Brings in rows that waited only because their account was not linked. Returns how many still wait. Starting balances are
- * settled as in any unattended synchronisation: with the balance the institution stated, when one reading agrees with it.
- */
-export const releaseHeld = async (sourceIds: string[]): Promise<number> => {
-  const mine = async () => (await heldRows()).filter((r) => r.sourceAccountId && sourceIds.includes(r.sourceAccountId))
-  const waiting = await mine()
-  if (!waiting.length) return 0
-  for (const plan of await planReview(waiting.map((r) => r.id))) {
-    let current = plan
-    let openings: Record<string, 'added' | 'included'> = {}
-    for (let i = 0; i < 4; i++) {
-      const result = await applyImport(current, { openings })
-      if (result.status === 'applied') break
-      if (result.status === 'changed') { current = result.plan; openings = {}; continue }
-      if (result.missing.accounts.length || result.missing.items.length) break
-      openings = Object.fromEntries(result.openings.map((o) => [o.account.id, o.recommended ?? (o.doubt === 'zero' ? 'added' : 'included')]))
-    }
-  }
-  return (await mine()).length
-}
 
 /** Ends a connection at its own provider. Throws when that failed, so that nobody believes it has ended. */
 export const endAtProvider = async (c: Connection) => {
@@ -89,4 +67,3 @@ export const removeImported = async (connectionId: string, onProgress?: (done: n
 }
 
 export const unlinked = (sources: SourceAccount[], connectionId: string) => sources.filter((s) => s.connectionId === connectionId && !s.accountId)
-export const liveConnections = (connections: Connection[]) => connections.filter((c) => isActive(c))

@@ -6,11 +6,11 @@ import { createTemplate, LIMITS, type ColumnMapping, type ImportError, type Insp
 import type { AmountSign } from '@/integrations/formats/signs'
 import type { PdfProgress, PdfReview } from '@/integrations/pdf/types'
 import {
-  applyImport, MANUAL, planImport, planReview, type AccountChoice, type Decision, type Decisions, type ImportPlan, type ImportReport, type ImportSource,
+  applyImport, isUnnamed, MANUAL, nameAccounts, planImport, planReview, type AccountChoice, type Decision, type Decisions, type ImportPlan, type ImportReport, type ImportSource,
 } from '@/integrations/pipeline'
 import type { ManualImportProvider } from '@/integrations/providers/manual'
 import { save } from '@/app'
-import { dateOrderOf, isUnnamed, nameAccounts, needsMapping, settleStatement, type Fixes, type Mark } from './logic'
+import { dateOrderOf, needsMapping, settleStatement, type Fixes, type Mark } from './logic'
 import { signDoubt, type SignQuestion } from './signs'
 
 export type Stage =
@@ -66,7 +66,7 @@ export interface Job {
 interface Flow { jobs: Job[]; currentId: string | null; presetId: string | null; note: string | null }
 export const useFlow = create<Flow>(() => ({ jobs: [], currentId: null, presetId: null, note: null }))
 
-export const jobById = (id: string) => useFlow.getState().jobs.find((j) => j.id === id)
+const jobById = (id: string) => useFlow.getState().jobs.find((j) => j.id === id)
 export const patchJob = (id: string, patch: Partial<Job> | ((j: Job) => Partial<Job>)) =>
   useFlow.setState((s) => ({ jobs: s.jobs.map((j) => (j.id === id ? { ...j, ...(typeof patch === 'function' ? patch(j) : patch) } : j)) }))
 

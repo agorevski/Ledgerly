@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
-import { fmtDate, parts, todayISO } from '@/core/dates'
+import { fmtDate, parts } from '@/core/dates'
 import { newId, useLedger } from '@/core/store'
 import type { Frequency, ISODate, Recurring, TxType } from '@/core/types'
-import { href } from '@/app'
-import { isDebt } from '@/engine'
-import { AccountIcon, Button, CategoryIcon, DatePicker, Dialog, EmptyState, LinkButton, MoneyInput, Segmented, Select, Switch, TextArea, TextField } from '@/ui'
-import { saveRecurring } from './actions'
-import { FREQUENCY_LABELS, otherDayOf, postedDates, previewDates, resolveSchedule } from './logic'
+import { useToday } from './hooks'
+import { saveRecurring } from './recurring'
+import { href } from './router'
+import { isDebt, otherDayOf, postedDates, previewDates, resolveSchedule } from '@/engine'
+import { AccountIcon, Button, CategoryIcon, DatePicker, Dialog, EmptyState, FREQUENCY_LABELS, LinkButton, MoneyInput, Segmented, Select, Switch, TextArea, TextField } from '@/ui'
+import './recurring-dialog.css'
 
 const ordinal = (n: number) => `${n}${n > 3 && n < 21 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
 const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: i === 30 ? 'Last day (31st)' : ordinal(i + 1) }))
@@ -25,7 +26,7 @@ export function RecurringDialog({ item, defaults, linkIds, onClose }: RecurringD
   const accounts = useLedger((s) => s.accounts)
   const categories = useLedger((s) => s.categories)
   const transactions = useLedger((s) => s.transactions)
-  const today = todayISO()
+  const today = useToday()
   const usable = useMemo(() => accounts.filter((a) => !a.archived || a.id === item?.accountId || a.id === item?.toAccountId).sort((a, b) => a.order - b.order), [accounts, item])
   const [seed] = useState<Partial<Recurring>>(() => ({
     type: 'expense', frequency: 'monthly', nextDate: today, accountId: (usable.find((a) => a.kind === 'checking') ?? usable.find((a) => !isDebt(a.kind)) ?? usable[0])?.id,
@@ -67,7 +68,7 @@ export function RecurringDialog({ item, defaults, linkIds, onClose }: RecurringD
     name: name.trim() ? null : 'Enter a name.',
     account: accountId ? null : 'Choose an account.',
     to: type !== 'transfer' ? null : !toAccountId ? 'Choose where the money goes.' : toAccountId === accountId ? 'Choose a different account.' : null,
-    next: item && postedDates(transactions, item.id).has(nextDate) ? `${fmtDate(nextDate)} is already recorded. Choose another date.` : null,
+    next: item && postedDates({ transactions }, item.id).has(nextDate) ? `${fmtDate(nextDate)} is already recorded. Choose another date.` : null,
     other: frequency === 'semimonthly' && parts(nextDate).d === otherDay ? 'Choose a different day from the next date.' : null,
     end: endDate && endDate < nextDate && (endDate !== item?.endDate || nextDate !== item?.nextDate) ? 'The end date must be on or after the next date.' : null,
   }

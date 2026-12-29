@@ -1,8 +1,8 @@
 import { addDays } from '@/core/dates'
-import type { BalanceSnapshot, Cents, Holding, ISODate, ImportBatch, LedgerData } from '@/core/types'
+import type { BalanceSnapshot, Cents, Holding, ISODate, ImportBatch, LedgerData, Transaction } from '@/core/types'
 import { Dec, dec } from './accounting'
 import { positions } from './investments'
-import { balances, clearedBalance } from './ledger'
+import { balances, clearedBalance, register, type RegisterRow } from './ledger'
 import type { HoldingFact } from './retirement'
 
 /*
@@ -97,4 +97,34 @@ export const keepsToday = (without: LedgerData, corrected: LedgerData, stated: S
     const f = says.get(id)
     return !!f && near(countOn(corrected, accountId, f.date).get(id) ?? new Dec(0), dec(f.quantity)!)
   })
+}
+
+export interface ReconcileItem { row: RegisterRow; tx: Transaction; ticked: boolean }
+export interface ReconcileState {
+  /** Opening balance, items reconciled earlier, and investment activity, which has no status of their own. */
+  base: Cents
+  items: ReconcileItem[]
+  cleared: Cents
+  /** Statement balance minus cleared balance. Zero when everything matches. */
+  difference: Cents
+}
+
+/**
+ * Compares ticked items with a statement. Balances are signed, and for investments they are the cash part.
+ * A transfer has one status shared by two accounts, so one that the other account reconciled is still offered
+ * here until this account's own statements have reached its date.
+ */
+export const reconcile = (data: LedgerData, accountId: string, statement: { date: ISODate; ending: Cents }, ticks: Record<string, boolean>): ReconcileState => {
+  const account = data.accounts.find((a) => a.id === accountId)
+  let base = account && account.openingDate <= statement.date ? account.openingBalance : 0
+  const items: ReconcileItem[] = []
+  for (const row of register(data, accountId)) {
+    if (row.date > statement.date) break
+    const { tx } = row
+    const settled = !tx || (tx.status === 'reconciled' && !(tx.type === 'transfer' && !!tx.toAccountId && row.date > (account?.reconciledThrough ?? '')))
+    if (settled) base += row.effect
+    else items.push({ row, tx, ticked: ticks[tx.id] ?? tx.status !== 'pending' })
+  }
+  const cleared = items.reduce((s, i) => s + (i.ticked ? i.row.effect : 0), base)
+  return { base, items, cleared, difference: statement.ending - cleared }
 }

@@ -65,3 +65,6 @@ export const fmtRelative = (d: ISODate, today: ISODate) => {
   if (n === -1) return 'Yesterday'
   return n > 0 ? `In ${n} days` : `${-n} days ago`
 }
+
+/** Sorts anything with a date, oldest first. ISO dates compare as text. */
+export const byDate = (a: { date: ISODate }, b: { date: ISODate }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)

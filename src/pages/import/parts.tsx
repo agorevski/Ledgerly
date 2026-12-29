@@ -5,13 +5,12 @@ import { fmtDate } from '@/core/dates'
 import { plural } from '@/core/text'
 import type { SourceActivity } from '@/integrations/core'
 import type { ItemKind } from '@/integrations/pipeline'
-import { Masked, Money } from '@/ui'
+import { Masked, Money, useWindowed } from '@/ui'
 import { KINDS, SOURCES } from '../investments/parts'
-import { useWindowed } from '../transactions/useWindowed'
 import { describe, originalFields, type Described, type SourceRow } from './logic'
 
 
-export const activityLabel = (a: Pick<SourceActivity, 'kind' | 'quantity' | 'contribution'>) =>
+const activityLabel = (a: Pick<SourceActivity, 'kind' | 'quantity' | 'contribution'>) =>
   a.contribution ? `Contribution: ${SOURCES[a.contribution]}` : a.kind === 'transfer-in' && !a.quantity ? 'Transfer in' : a.kind === 'transfer-out' && !a.quantity ? 'Transfer out' : KINDS[a.kind].label
 export const described = (kind: ItemKind, row: SourceRow): Described => describe(kind, row, activityLabel)
 

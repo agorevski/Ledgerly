@@ -2,10 +2,9 @@ import { addDays, fmtDate, todayISO } from '@/core/dates'
 import { del, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { ISODate, LedgerData, Recurring, Reminder, Transaction } from '@/core/types'
 import { unattendedOpenings } from '@/data/opening'
-import { autopayDue, postOccurrence, skipNext } from '@/engine'
+import { autopayDue, postOccurrence, realign, skipNext, suggestionKey, type Suggestion } from '@/engine'
 import { toast } from '@/ui'
-import { save } from '@/app'
-import { realign, suggestionKey, type Suggestion } from './logic'
+import { save } from './save'
 
 const find = (id: string) => useLedger.getState().recurring.find((r) => r.id === id)
 
@@ -58,7 +57,7 @@ export const saveRecurring = (r: Recurring, isNew: boolean, linkIds: string[] = 
   const links = data.transactions.filter((t) => linked.has(t.id) && !t.recurringId).map((t) => ({ ...t, recurringId: r.id }))
   const byId = new Map(links.map((t) => [t.id, t]))
   const merged = { ...data, transactions: data.transactions.map((t) => byId.get(t.id) ?? t) }
-  const { changes, posted } = withAutopay(merged, realign(merged.transactions, r, r.nextDate), todayISO())
+  const { changes, posted } = withAutopay(merged, realign(merged, r, r.nextDate), todayISO())
   save(isNew ? `Add ${r.name}` : `Edit ${r.name}`, [...links.map((t) => put('transactions', t)), ...changes],
     { undo: `${r.name} ${isNew ? 'added' : 'saved'}${posted ? `, ${posted} earlier ${posted === 1 ? 'payment' : 'payments'} posted` : ''}` })
 }
@@ -76,10 +75,10 @@ export const resumeRecurring = (id: string) => {
   const data = snapshot()
   const active: Recurring = { ...r, paused: false }
   if (active.endDate && active.endDate < today) delete active.endDate
-  let next = realign(data.transactions, active, active.nextDate > today ? active.nextDate : today)
+  let next = realign(data, active, active.nextDate > today ? active.nextDate : today)
   if (next.endDate && next.nextDate > next.endDate) {
     delete next.endDate
-    next = realign(data.transactions, next, next.nextDate)
+    next = realign(data, next, next.nextDate)
   }
   save(`Resume ${r.name}`, withAutopay(data, next, today).changes, { undo: `${r.name} resumed. Next due ${fmtDate(next.nextDate)}.` })
 }

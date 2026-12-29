@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { Plus } from 'lucide-react'
-import { fmtDate, todayISO, toDate } from '@/core/dates'
+import { fmtDate, toDate } from '@/core/dates'
 import type { ISODate, LedgerData, Transaction } from '@/core/types'
 import { signedAmount } from '@/core/text'
-import { openTransaction } from '@/app'
+import { openTransaction, useToday } from '@/app'
 import { summary } from '@/engine'
 import { Button, CategoryIcon, Dialog, EmptyState, Money } from '@/ui'
 
@@ -15,7 +15,7 @@ export function DayDialog({ date, data, onClose }: { date: ISODate; data: Ledger
   const accounts = new Map(data.accounts.map((a) => [a.id, a.name]))
   const spending = rows.filter((t) => t.type === 'expense')
   const other = rows.filter((t) => t.type !== 'expense')
-  const upcoming = date > todayISO()
+  const upcoming = date > useToday()
   const row = (t: Transaction) => {
     const names = t.splits?.length ? t.splits.map((s) => categories.get(s.categoryId)?.name ?? 'Deleted category').join(', ')
       : t.type === 'transfer' ? `${accounts.get(t.accountId) ?? ''} to ${accounts.get(t.toAccountId ?? '') ?? ''}` : categories.get(t.categoryId ?? '')?.name ?? 'Uncategorised'

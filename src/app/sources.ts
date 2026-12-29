@@ -1,4 +1,4 @@
-import { isActive } from '@/app/sync'
+import { isActive } from './sync'
 import type { BalanceSnapshot, Connection, LedgerData, SourceAccount, SyncRun } from '@/core/types'
 import type { Capability, SourceAccountInfo } from '@/integrations/core'
 
@@ -70,3 +70,7 @@ export const plainError = (error: { code: string; message: string }): string => 
 /** Entries left behind by a closed tab stay 'running', so only recent ones count. */
 export const runningElsewhere = (runs: SyncRun[], connectionId: string, now: number) =>
   runs.some((r) => r.connectionId === connectionId && r.status === 'running' && now - r.startedAt < 15 * 60_000)
+
+/** A connection that is not stored, for asking a provider about one it knows by id. */
+export const stubConnection = (providerId: string, { id, name }: Pick<Connection, 'id' | 'name'>): Connection =>
+  ({ id, name, providerId, status: 'connected', createdAt: Date.now(), schedule: 'manual' })

@@ -1,5 +1,5 @@
-import { addDays, monthEnd, monthOf, monthRange } from '@/core/dates'
-import type { Account, AccountKind, Category, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
+import { addDays, byDate, diffDays, monthEnd, monthOf, monthRange } from '@/core/dates'
+import type { Account, AccountKind, Category, Cents, ISODate, ISOMonth, LedgerData, Transaction } from '@/core/types'
 import { investmentBook, isPosition, toCents, valueAt, valueSteps, type Book, type Entry } from './accounting'
 
 export type Step = 'day' | 'week' | 'month'
@@ -45,7 +45,6 @@ export const trackedFrom = (data: LedgerData, match: (a: Account) => boolean = (
   return dates.length ? dates.reduce((m, d) => (d < m ? d : m)) : undefined
 }
 
-const byDate = <T extends { date: ISODate }>(rows: T[]) => [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
 
 export interface Worth {
   /** In data.accounts order. */
@@ -77,8 +76,8 @@ export const worthAt = (data: LedgerData, dates: ISODate[]): Worth[] => {
     return i === undefined ? [] : [{ i, steps: valueSteps(s), n: 0 }]
   })
   const assets = data.accounts.flatMap((a, i) =>
-    a.kind === 'asset' && a.valuations?.length ? [{ i, rows: byDate(a.valuations), n: 0 }] : [])
-  events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    a.kind === 'asset' && a.valuations?.length ? [{ i, rows: [...a.valuations].sort(byDate), n: 0 }] : [])
+  events.sort(byDate)
   let e = 0
   return dates.map((d) => {
     for (; e < events.length && events[e].date <= d; e++) cash[events[e].i] += events[e].v
@@ -108,7 +107,7 @@ export interface Tracked { date: ISODate; accountId: string; amount: Cents }
  */
 export const trackedValues = (data: LedgerData): Tracked[] => {
   const openings = data.accounts.flatMap((a): Tracked[] => {
-    const [first] = a.kind === 'asset' ? byDate(a.valuations ?? []) : []
+    const [first] = a.kind === 'asset' ? [...(a.valuations ?? [])].sort(byDate) : []
     if (first && (first.date <= a.openingDate || !a.openingBalance)) return [{ date: first.date, accountId: a.id, amount: first.value }]
     return [{ date: a.openingDate, accountId: a.id, amount: a.openingBalance }]
   })
@@ -199,7 +198,7 @@ export const register = (data: LedgerData, accountId: string): RegisterRow[] => 
   const entries = bookRows(investmentBook(data)).filter((e) => e.accountId === accountId)
   if (entries.length) {
     rows.push(...entries.map((entry) => ({ id: entry.id, date: entry.date, entry, effect: entry.cash })))
-    rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    rows.sort(byDate)
   }
   let sum = 0
   return rows.map((r) => {
@@ -247,6 +246,55 @@ export const netWorth = (data: LedgerData, date: ISODate): NetWorthPoint => toPo
 export const netWorthSeries = (data: LedgerData, from: ISODate, to: ISODate, step: Step = 'day'): NetWorthPoint[] => {
   const dates = sampleDates(from, to, step)
   return worthAt(data, dates).map((w, i) => toPoint(dates[i], w))
+}
+
+/** Days for short ranges, weeks up to two years or so, then months. */
+export const stepFor = (from: ISODate, to: ISODate): Step => {
+  const days = diffDays(from, to)
+  return days <= 120 ? 'day' : days <= 800 ? 'week' : 'month'
+}
+
+/**
+ * First date to chart and compare from: the close of the day before the range, so that the first day's
+ * activity counts as change, but never before the accounts have any history.
+ */
+export const baseDate = (data: LedgerData, start: ISODate, end: ISODate, match: (a: Account) => boolean = () => true): ISODate => {
+  const ids = new Set(data.accounts.filter(match).map((a) => a.id))
+  let first = end
+  const tracked = trackedFrom(data, match)
+  if (tracked && tracked < first) first = tracked
+  for (const t of data.transactions) if (t.date < first && (ids.has(t.accountId) || (t.toAccountId && ids.has(t.toAccountId)))) first = t.date
+  const before = addDays(start, -1)
+  return before > first ? before : first
+}
+
+export interface WorthMonth extends NetWorthPoint {
+  month: ISOMonth
+  /** Came into view during the month, which is not growth. */
+  tracked: Cents
+  /** net − the previous month's net − tracked. The first month is measured from `start`. */
+  change: Cents
+}
+/**
+ * Net worth at the end of each month from `from` to `to`, the last one ending on `to`, and how it changed.
+ * Measuring starts on baseDate, so months before there is any history are left out and opening balances are not growth.
+ */
+export const netWorthMonths = (data: LedgerData, from: ISODate, to: ISODate): { start: NetWorthPoint; months: WorthMonth[] } => {
+  const startDate = baseDate(data, from, to)
+  const ends = monthRange(monthOf(from), monthOf(to)).map((m) => [m, monthEnd(m) < to ? monthEnd(m) : to] as const).filter(([, d]) => d >= startDate)
+  const [first, ...worths] = worthAt(data, [startDate, ...ends.map(([, d]) => d)])
+  const start = toPoint(startDate, first)
+  const ids = new Set(data.accounts.map((a) => a.id))
+  const entered = trackedValues(data).filter((t) => ids.has(t.accountId))
+  let before = start
+  const months = ends.map(([month, date], i): WorthMonth => {
+    const p = toPoint(date, worths[i])
+    const tracked = entered.reduce((s, t) => s + (t.date > before.date && t.date <= p.date ? t.amount : 0), 0)
+    const row = { ...p, month, tracked, change: p.net - before.net - tracked }
+    before = p
+    return row
+  })
+  return { start, months }
 }
 
 /** Combined value over time of the accounts that match, e.g. one account or one kind. */

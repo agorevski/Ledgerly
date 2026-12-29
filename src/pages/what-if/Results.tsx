@@ -5,8 +5,7 @@ import { fmtDate } from '@/core/dates'
 import { money0, pct } from '@/core/money'
 import type { ISODate } from '@/core/types'
 import type { WhatIf } from '@/engine'
-import { Badge, Card, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
-import { Callout } from '../cash-flow/Callout'
+import { Badge, Callout, Card, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import type { Horizon } from './draft'
 
 const months = (n: number | null) => (n === null ? 'Not known' : `${n.toFixed(1)} months`)
@@ -63,7 +62,7 @@ export const Results = memo(function Results({ result, today, horizon, onHorizon
             </div>
             <Segmented<Horizon> label="Period" value={horizon} onChange={onHorizon} options={[{ value: '6', label: '6 months' }, { value: '12', label: '1 year' }, { value: '24', label: '2 years' }]} />
           </div>
-          <LineChart series={series} label="Cash and savings, with this plan and if nothing changes" height={340} zero={false} hideValues={hidden} formatValue={money0} />
+          <LineChart series={series} label="Cash and savings, with this plan and if nothing changes" height={340} zero={false} formatValue={money0} />
           <Legend items={LEGEND} />
         </div>
         <div className="wi-metrics">

@@ -5,7 +5,7 @@ import { diffDays, fmtMonth, monthOf, monthRange } from '@/core/dates'
 import { pct } from '@/core/money'
 import { byCategory, byDay, byMerchant, isFinished, lines, monthlyEquivalent, recurringTotals, summary, type Line } from '@/engine'
 import { Badge, Button, CategoryIcon, EmptyState, MerchantAvatar, Segmented, usePrivacy, Card } from '@/ui'
-import { buckets, elapsedDays, subscriptionCharges, summariseBuckets, weekdayPattern, type BucketSummary } from './logic'
+import { buckets, elapsedDays, subscriptionCharges, summariseBuckets, weekdayPattern, type BucketSummary } from '@/engine'
 import { categoryParam, CompareNote, defineTable, Delta, Figure, Figures, NoActivity, RankedBars, Report, type ReportContext } from './parts'
 
 export const INCOME = { key: 'income', label: 'Income', color: 'var(--income)' }
@@ -13,7 +13,6 @@ export const EXPENSES = { key: 'expenses', label: 'Expenses', color: 'var(--expe
 
 export function IncomeExpenses({ ctx }: { ctx: ReportContext }) {
   const { data, filter, before, span, compare } = ctx
-  const hide = usePrivacy()
   const weekStart = data.settings.weekStart
   const { unit, rows, now, prev } = useMemo(() => {
     const b = buckets(span, weekStart)
@@ -40,7 +39,7 @@ export function IncomeExpenses({ ctx }: { ctx: ReportContext }) {
           <Figure label="Kept" value={now.net} tone="auto" sub={now.savingsRate === null ? 'No income to compare with' : `${pct(now.savingsRate, 1)} of income`} />
         </Figures>
         <BarChart
-          label={`Income and expenses by ${unit.toLowerCase()}`} height={360} hideValues={hide} onSelect={(d) => navigate(open(d))}
+          label={`Income and expenses by ${unit.toLowerCase()}`} height={360} onSelect={(d) => navigate(open(d))}
           data={rows.map((r) => ({ ...r, values: { income: r.income, expenses: r.expenses } }))}
           series={[{ key: 'income', name: 'Income', color: INCOME.color }, { key: 'expenses', name: 'Expenses', color: EXPENSES.color }]}
         />
@@ -56,7 +55,6 @@ function TypeSwitch({ value, onChange }: { value: Line['type']; onChange: (v: Li
 const OTHER = '#88868f'
 export function ByCategory({ ctx }: { ctx: ReportContext }) {
   const { data, filter, before } = ctx
-  const hide = usePrivacy()
   const [type, setType] = useState<Line['type']>('expense')
   const [active, setActive] = useState<string | null>(null)
   const { rows, prev, cats, total } = useMemo(() => {
@@ -98,7 +96,7 @@ export function ByCategory({ ctx }: { ctx: ReportContext }) {
         </div>
         {rows.length ? (
           <div className="rp-split">
-            <Donut items={items} label="Share by category" size={260} hideValues={hide} centerLabel={type === 'expense' ? 'Spent' : 'Received'} total={total} activeKey={active} onActiveChange={setActive} onSelect={(i) => { if (i.href) navigate(i.href) }} />
+            <Donut items={items} label="Share by category" size={260} centerLabel={type === 'expense' ? 'Spent' : 'Received'} total={total} activeKey={active} onActiveChange={setActive} onSelect={(i) => { if (i.href) navigate(i.href) }} />
             <RankedBars label="Largest categories" rows={items} />
           </div>
         ) : <NoActivity />}
@@ -216,7 +214,6 @@ export function SpendingHeatmap({ ctx }: { ctx: ReportContext }) {
 const FREQUENCY = { weekly: 'Weekly', biweekly: 'Every 2 weeks', semimonthly: 'Twice a month', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' }
 export function Subscriptions({ ctx }: { ctx: ReportContext }) {
   const { data, accountId, span, before } = ctx
-  const hide = usePrivacy()
   const r = useMemo(() => {
     const charges = subscriptionCharges(data, span, accountId)
     const paid = new Map<string, { amount: number; count: number; payee: string }>()
@@ -264,7 +261,7 @@ export function Subscriptions({ ctx }: { ctx: ReportContext }) {
           <Figure label="Yearly cost now" value={r.monthly * 12} />
           <Figure label="Paid in this period" value={r.total} sub={<Delta now={r.total} before={r.prev} good="down" />} />
         </Figures>
-        <BarChart label="Subscription payments by month" height={260} hideValues={hide} data={r.list} series={[{ key: 'paid', name: 'Paid', color: 'var(--accent)' }]} />
+        <BarChart label="Subscription payments by month" height={260} data={r.list} series={[{ key: 'paid', name: 'Paid', color: 'var(--accent)' }]} />
       </Card>
     </Report>
   )

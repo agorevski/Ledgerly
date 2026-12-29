@@ -17,6 +17,28 @@ export const fmtStamp = (at: number, today: ISODate = todayISO()): string => {
   return `${fromDate(d) === today ? 'Today' : fmtDate(fromDate(d))}, ${time}`
 }
 
+/** Lower case, without punctuation, accents, store numbers or reference codes. */
+const normalizePayee = (payee: string): string =>
+  payee.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/['’]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter((w) => w && !/\d/.test(w)).join(' ')
+  || payee.toLowerCase().trim()
+
+const merchants = new Map<string, string>()
+/** Who was paid, without store numbers and codes, so that "NETFLIX.COM 1234" and "Netflix" match. Cached because ledgers repeat names. */
+export const merchantKey = (payee: string): string => {
+  let k = merchants.get(payee)
+  if (k === undefined) {
+    if (merchants.size > 50_000) merchants.clear()
+    merchants.set(payee, (k = normalizePayee(payee)))
+  }
+  return k
+}
+
+/** Words of a search, each of which must appear for a match. */
+export const searchTerms = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean)
+/** `text` must already be lower case. */
+export const matchesTerms = (text: string, terms: string[]) => terms.every((w) => text.includes(w))
+
 /** Money in is positive and spending negative. Transfers show their size. */
 export const signedAmount = (t: Pick<Transaction, 'type' | 'amount'>): Cents => (t.type === 'expense' ? -t.amount : t.amount)
 

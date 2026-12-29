@@ -9,12 +9,11 @@ import { fmtStamp, fmtStampDate, plural } from '@/core/text'
 import { isDebt } from '@/engine'
 import { balanceConflicts, linkSource, setPrimarySource } from '@/integrations/pipeline'
 import { Badge, Button, Card, confirm, IconButton, Menu, Money, toast } from '@/ui'
-import { failed } from '../integrations/actions'
-import { MoveSourceDialog } from '../integrations/Connect'
-import { SourceRowsDialog } from '../integrations/Provenance'
-import { balanceSource, entriesBySource, MANUAL } from '../integrations/sources'
-import { useProvidersOf } from '../settings/providers'
-import '../integrations/integrations.css'
+import { failed } from '@/app/errors'
+import { balanceSource, entriesBySource, MANUAL } from '@/app/sources'
+import { useProvidersOf } from '@/app/providers'
+import { SourceRowsDialog } from '@/app/Provenance'
+import { MoveSourceDialog } from '@/app/MoveSourceDialog'
 
 /** Where an account's data comes from, which source leads, and days on which they disagree. */
 export function Sources({ account, data, onMerge }: { account: Account; data: LedgerData; onMerge: () => void }) {

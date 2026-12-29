@@ -3,8 +3,9 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import { del, newId, put, snapshot, useLedger } from '@/core/store'
 import type { Category } from '@/core/types'
 import { Badge, Button, Card, CategoryIcon, confirm, Dialog, EmptyState, Field, Icon, ICON_KEYS, IconButton, Menu, Segmented, Select, TextField } from '@/ui'
+import { mergeCategory } from '@/data/categories'
 import { save } from '@/app'
-import { budgetOutcome, categoryUsage, isUsed, mergeCategory, nameError, usageOf, usageText, type Usage } from './logic'
+import { budgetOutcome, categoryUsage, isUsed, nameError, usageOf, usageText, type Usage } from './logic'
 
 const COLORS = ['#3b74d8', '#2f8fd0', '#1b95a8', '#109c6c', '#6b9440', '#b98d14', '#d67b2a', '#e0685a', '#d9534f', '#d4557d', '#c653b5', '#8a5fd3', '#6673d6', '#5b7fa6', '#a9743f', '#88868f']
 const COLOR_NAMES = ['Blue', 'Sky', 'Teal', 'Green', 'Olive', 'Gold', 'Orange', 'Coral', 'Red', 'Rose', 'Magenta', 'Purple', 'Indigo', 'Slate', 'Brown', 'Grey']

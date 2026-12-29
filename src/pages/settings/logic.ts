@@ -1,9 +1,9 @@
-import { del, put, TABLES, type Change } from '@/core/store'
-import type { Cents, Category, ColdTable, Connection, LedgerData, Rule, RuleConditions, TextTest, Transaction, TxClass } from '@/core/types'
+import { TABLES } from '@/core/store'
+import type { Cents, Category, ColdTable, Connection, LedgerData, Rule, RuleConditions, TextTest, TxClass } from '@/core/types'
 import { plural } from '@/core/text'
 import { isActive, PAIRING_KEY } from '@/app/sync'
 import type { IntegrationProvider } from '@/integrations/core'
-import { orderRules, ruleApplies } from '@/integrations/pipeline'
+import { orderRules, ruleKey } from '@/integrations/pipeline'
 
 /** What the privacy text may claim: a bank that was connected once has already shared data. */
 export const bankState = (connections: Connection[]): 'connected' | 'past' | 'never' =>
@@ -73,36 +73,6 @@ export const budgetOutcome = (data: Pick<LedgerData, 'budgets'>, from: string, t
   return !source ? 'none' : !target ? 'moved' : source.period === target.period ? 'added' : 'removed'
 }
 
-/** Moves everything from one category to another and deletes the first, as one batch. */
-export const mergeCategory = (data: LedgerData, from: string, to: string): Change[] => {
-  const out: Change[] = []
-  for (const t of data.transactions) {
-    const inSplits = t.splits?.some((s) => s.categoryId === from)
-    if (t.categoryId !== from && !inSplits) continue
-    out.push(put('transactions', {
-      ...t, ...(t.categoryId === from ? { categoryId: to } : {}),
-      ...(inSplits ? { splits: t.splits!.map((s) => (s.categoryId === from ? { ...s, categoryId: to } : s)) } : {}),
-    }))
-  }
-  for (const r of data.recurring) if (r.categoryId === from) out.push(put('recurring', { ...r, categoryId: to }))
-  let target = data.budgets.find((b) => b.categoryId === to)
-  for (const b of data.budgets.filter((x) => x.categoryId === from)) {
-    if (!target) out.push(put('budgets', (target = { ...b, categoryId: to })))
-    else {
-      if (target.period === b.period) out.push(put('budgets', (target = { ...target, amount: target.amount + b.amount })))
-      out.push(del('budgets', b.id))
-    }
-  }
-  const kept = new Set(data.rules.filter((r) => r.categoryId === to).map((r) => ruleKey(r)))
-  for (const r of data.rules) {
-    if (r.categoryId !== from) continue
-    out.push(kept.has(ruleKey(r)) ? del('rules', r.id) : put('rules', { ...r, categoryId: to }))
-    kept.add(ruleKey(r))
-  }
-  out.push(del('categories', from))
-  return out
-}
-
 export const nameError = (categories: Category[], name: string, kind: Category['kind'], id?: string): string | null => {
   const key = name.trim().toLowerCase()
   if (!key) return 'Enter a name.'
@@ -144,12 +114,6 @@ export const buildRule = (f: RuleForm, id: string, order?: number): Rule => {
   }
 }
 
-/** Two rules with the same key look for exactly the same entries. */
-export const ruleKey = (r: Pick<Rule, 'match' | 'when'>) => {
-  const text = (t?: TextTest) => (t ? [t.op, t.value.trim().toLowerCase()] : null)
-  const w = r.when ?? {}
-  return JSON.stringify([w.payee ? null : r.match.trim().toLowerCase(), text(w.payee), text(w.description), w.amount?.min ?? null, w.amount?.max ?? null, [...(w.accountIds ?? [])].sort(), w.direction ?? null])
-}
 export const ruleErrors = (rules: Rule[], f: RuleForm, id?: string): { text?: string; amount?: string; category?: string } => {
   const rule = buildRule(f, '')
   return {
@@ -167,18 +131,6 @@ export const moveRule = (rules: Rule[], id: string, step: -1 | 1): Rule[] => {
   if (at < 0 || to < 0 || to >= mine.length) return []
   ;[mine[at], mine[to]] = [mine[to], mine[at]]
   return mine.flatMap((r, order) => (r.order === order ? [] : [{ ...r, order }]))
-}
-
-/** Uncategorised transactions a rule would fill in, by the same order and tests as an import. */
-export const ruleMatches = (data: Pick<LedgerData, 'transactions' | 'rules' | 'categories'>): { tx: Transaction; rule: Rule }[] => {
-  const kinds = new Map(data.categories.map((c) => [c.id, c.kind]))
-  const rules = orderRules(data.rules)
-  return data.transactions.flatMap((tx) => {
-    if (tx.type === 'transfer' || tx.categoryId || tx.splits?.length) return []
-    const subject = { payee: tx.payee, description: tx.payee, ...(tx.notes ? { memo: tx.notes } : {}), amount: tx.type === 'income' ? tx.amount : -tx.amount, accountId: tx.accountId }
-    const rule = rules.find((r) => kinds.get(r.categoryId) === tx.type && ruleApplies(r, subject))
-    return rule ? [{ tx, rule }] : []
-  })
 }
 
 export const TABLE_LABELS: Record<(typeof TABLES)[number], string> = {

@@ -5,12 +5,12 @@ import type { Connection } from '@/core/types'
 import { validateLedger } from '@/data/export'
 import { account, ledger, tx } from '@/engine/fixtures'
 import { emptyBatch, type SourceBatch } from '@/integrations/core'
-import { connectAccounts, heldRows, storeSync } from '@/integrations/pipeline'
+import { connectAccounts, heldRows, releaseHeld, storeSync } from '@/integrations/pipeline'
 import { startCommand } from '@/integrations/providers/plaid/setup'
-import { planDelete } from '../accounts/logic'
-import { endConnection, releaseHeld, removeImported } from './actions'
-import { flatten } from './Provenance'
-import { accountOrigins, entriesBySource } from './sources'
+import { planDelete } from '@/data/accounts'
+import { endConnection, removeImported } from './actions'
+import { accountOrigins, entriesBySource } from '@/app/sources'
+import { flatten } from '@/app/Provenance'
 
 const connection: Connection = { id: 'c', providerId: 'plaid', name: 'Bank', status: 'connected', createdAt: 1, schedule: 'daily', checkpoint: 'x' }
 const batch = (more: Partial<SourceBatch>): SourceBatch => ({

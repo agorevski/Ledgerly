@@ -24,7 +24,6 @@
 .rec-check:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong) }
 .is-stopped .tile { opacity: .6 }
 
-.rec-preview { margin-top: -6px }
 .rec-detail-name { font-size: 18px }
 .rec-figures { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 32px; margin-bottom: 20px }
 .rec-detail .field-row { align-items: baseline }

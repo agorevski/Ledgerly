@@ -1,16 +1,15 @@
 import { ArrowUpDown, BookOpen, CalendarRange, ChartColumn, ChartPie, Coins, Flame, Lightbulb, PiggyBank, Repeat, Scale, Store, TrendingUp } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
-import { HeaderControls, href, RangePicker, setQuery, useLedgerData, useRange, useRoute, useToday } from '@/app'
+import { HeaderControls, href, RangePicker, setQuery, SubNav, useLedgerData, useRange, useRoute, useToday } from '@/app'
 import type { Account } from '@/core/types'
 import { isLiquid, trackedFrom } from '@/engine'
 import { AccountIcon, Select } from '@/ui'
 import { AnnualReview, Insights } from './highlights'
-import { comparison, firstActivity, reviewYears } from './logic'
+import { comparison, firstActivity, reviewYears } from '@/engine'
 import { drillTo, usePrintLayout, type ReportContext } from './parts'
 import { Gains } from './gains'
 import { CashFlow, Investments, NetWorthGrowth, SavingsTrend, YearOverYear } from './progress'
 import { ByCategory, ByMerchant, IncomeExpenses, SpendingHeatmap, Subscriptions } from './spending'
-import { SubNav } from './SubNav'
 import './reports.css'
 
 const GROUPS = [

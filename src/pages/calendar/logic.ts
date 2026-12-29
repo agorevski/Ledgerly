@@ -1,6 +1,6 @@
 import { addDays, addMonths, diffDays, monthEnd, monthStart, weekday } from '@/core/dates'
-import type { Account, Cents, ISODate, ISOMonth, LedgerData, Recurring, Reminder, Transaction } from '@/core/types'
-import { balances, isDebt, isLiquid, occurrences, txEffect } from '@/engine'
+import type { Cents, ISODate, ISOMonth, LedgerData, Recurring, Reminder, Transaction } from '@/core/types'
+import { balances, classifyFlow, isBill, kindLookup, occurrences, outstanding, txEffect, type KindOf } from '@/engine'
 
 /** Colour group in the legend. */
 export type Tone = 'income' | 'bill' | 'saving' | 'overdue' | 'reminder'
@@ -19,19 +19,13 @@ export interface CalendarEvent {
 }
 
 type Flow = Pick<Transaction, 'type' | 'amount' | 'accountId' | 'toAccountId'>
-const kindOf = (accounts: Map<string, Account>, id?: string) => (id ? accounts.get(id)?.kind : undefined)
 
-/** Card and loan payments count as bills. Other transfers are saving and investing. */
-export const describeFlow = (accounts: Map<string, Account>, f: Flow): { tone: 'income' | 'bill' | 'saving'; amount: Cents } => {
-  if (f.type === 'income') return { tone: 'income', amount: f.amount }
-  if (f.type === 'expense') return { tone: 'bill', amount: -f.amount }
-  const from = kindOf(accounts, f.accountId)
-  const to = kindOf(accounts, f.toAccountId)
-  if (isDebt(to)) return { tone: 'bill', amount: -f.amount }
-  const everyday = (k: typeof from) => k === 'checking' || k === 'cash'
-  // Money coming back from savings or investments adds to what can be spent.
-  const returns = (everyday(to) && !everyday(from)) || (isLiquid(to) && !isLiquid(from))
-  return { tone: 'saving', amount: returns ? f.amount : -f.amount }
+/** Card and loan payments count as bills. Other transfers are saving and investing; money coming back adds to what can be spent. */
+const describeFlow = (kindOf: KindOf, f: Flow): { tone: 'income' | 'bill' | 'saving'; amount: Cents } => {
+  const c = classifyFlow(kindOf, f)
+  if (c === 'income') return { tone: 'income', amount: f.amount }
+  if (isBill(c)) return { tone: 'bill', amount: -f.amount }
+  return { tone: 'saving', amount: c === 'withdrawal' ? f.amount : -f.amount }
 }
 
 const order = { overdue: 0, expected: 1, done: 1 }
@@ -44,7 +38,7 @@ const byDate = (a: CalendarEvent, b: CalendarEvent) =>
  * Ordinary past purchases are left out, since the register and the day panel show those.
  */
 export const calendarEvents = (data: LedgerData, from: ISODate, to: ISODate, today: ISODate): CalendarEvent[] => {
-  const accounts = new Map(data.accounts.map((a) => [a.id, a]))
+  const accounts = kindLookup(data.accounts)
   const out: CalendarEvent[] = []
   for (const t of data.transactions) {
     if (t.date < from || t.date > to || (!t.recurringId && t.date <= today)) continue
@@ -75,7 +69,7 @@ export const groupByDate = (events: CalendarEvent[]) => {
 
 /** Income and bills shown in a period, done and expected. Saving is not money out, as in the rest of the app. */
 export const periodTotals = (data: LedgerData, events: CalendarEvent[]): { in: Cents; out: Cents } => {
-  const accounts = new Map(data.accounts.map((a) => [a.id, a]))
+  const accounts = kindLookup(data.accounts)
   let into = 0
   let out = 0
   for (const e of events) {
@@ -107,7 +101,7 @@ export const checkingBalance = (data: LedgerData, date: ISODate, today: ISODate)
   if (!ids.length) return null
   const at = balances(data, date)
   let value = ids.reduce((s, id) => s + at[id], 0)
-  if (date > today) for (const { recurring } of occurrences(data, '0001-01-01', date)) for (const id of ids) value += txEffect(recurring, id)
+  if (date > today) for (const { recurring } of outstanding(data, date)) for (const id of ids) value += txEffect(recurring, id)
   return { value, projected: date > today, accounts: ids.length }
 }
 

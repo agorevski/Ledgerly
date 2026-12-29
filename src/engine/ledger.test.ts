@@ -3,7 +3,7 @@ import type { Holding, Trade } from '@/core/types'
 import { byCategory, byMerchant, monthToDate, previousRange, summary } from './aggregate'
 import { account, ledger, tx } from './fixtures'
 import { investmentReturn, investmentSeries, portfolio, positions } from './investments'
-import { balances, netWorth, netWorthSeries, register, trackedFrom } from './ledger'
+import { balances, baseDate, netWorth, netWorthMonths, netWorthSeries, register, trackedFrom } from './ledger'
 
 test('a card payment moves money but is neither income nor expense', () => {
   const d = ledger({ transactions: [
@@ -85,4 +85,30 @@ test('assets use the latest valuation, and the series matches single dates', () 
   for (const p of netWorthSeries(d, '2026-01-01', '2026-02-20')) expect(p).toEqual(netWorth(d, p.date))
   expect(balances(d, '2026-01-31').home).toBe(500)
   expect(balances(d, '2026-02-01').home).toBe(900)
+})
+
+test('comparisons start the day before the range, but not before any history', () => {
+  const d = ledger({
+    accounts: [account({ id: 'chk', kind: 'checking', openingDate: '2025-01-01' }), account({ id: 'sav', kind: 'savings', openingDate: '2024-01-01' })],
+    transactions: [tx({ date: '2023-06-01', amount: 100, accountId: 'sav' })],
+  })
+  expect(baseDate(d, '2026-02-01', '2026-06-30')).toBe('2026-01-31')
+  // A transaction dated before the account was added still counts as history.
+  expect(baseDate(d, '2020-01-01', '2026-06-30')).toBe('2023-06-01')
+  expect(baseDate(d, '2020-01-01', '2026-06-30', (a) => a.id === 'chk')).toBe('2025-01-01')
+})
+
+test('net worth months start where history starts, and add up to the change', () => {
+  const d = ledger({
+    accounts: [account({ id: 'chk', kind: 'checking', openingBalance: 50000, openingDate: '2026-02-10' }), account({ id: 'sav', kind: 'savings', openingBalance: 9000, openingDate: '2026-03-15' })],
+    transactions: [tx({ date: '2026-02-20', amount: 1000 }), tx({ date: '2026-03-05', amount: 4000, type: 'income' })],
+  })
+  const { start, months } = netWorthMonths(d, '2026-01-01', '2026-04-10')
+  expect(start).toMatchObject({ date: '2026-02-10', net: 50000 })
+  expect(months.map((m) => [m.month, m.date, m.change, m.tracked])).toEqual([
+    ['2026-02', '2026-02-28', -1000, 0], ['2026-03', '2026-03-31', 4000, 9000], ['2026-04', '2026-04-10', 0, 0],
+  ])
+  expect(months.reduce((s, m) => s + m.change + m.tracked, 0)).toBe(netWorth(d, '2026-04-10').net - start.net)
+  // A range that starts later measures its first month from the day before it.
+  expect(netWorthMonths(d, '2026-03-01', '2026-03-31').start.date).toBe('2026-02-28')
 })

@@ -165,3 +165,22 @@ export const learnedRule = (t: Pick<Transaction, 'payee' | 'type'>, categoryId: 
   const same = (rules as ImportRule[]).find((r) => r.learned && r.when?.payee?.op === 'merchant' && merchantKey(r.when.payee.value) === key)
   return { id: same?.id ?? createId(), match: t.payee.trim(), categoryId, learned: true, when: { payee: { op: 'merchant', value: t.payee.trim() } } }
 }
+
+/** Two rules with the same key look for exactly the same entries. */
+export const ruleKey = (r: Pick<Rule, 'match' | 'when'>) => {
+  const text = (t?: TextTest) => (t ? [t.op, t.value.trim().toLowerCase()] : null)
+  const w = r.when ?? {}
+  return JSON.stringify([w.payee ? null : r.match.trim().toLowerCase(), text(w.payee), text(w.description), w.amount?.min ?? null, w.amount?.max ?? null, [...(w.accountIds ?? [])].sort(), w.direction ?? null])
+}
+
+/** Uncategorised transactions a rule would fill in, by the same order and tests as an import. */
+export const ruleMatches = (data: Pick<LedgerData, 'transactions' | 'rules' | 'categories'>): { tx: Transaction; rule: Rule }[] => {
+  const kinds = new Map(data.categories.map((c) => [c.id, c.kind]))
+  const rules = orderRules(data.rules)
+  return data.transactions.flatMap((tx) => {
+    if (tx.type === 'transfer' || tx.categoryId || tx.splits?.length) return []
+    const subject = { payee: tx.payee, description: tx.payee, ...(tx.notes ? { memo: tx.notes } : {}), amount: tx.type === 'income' ? tx.amount : -tx.amount, accountId: tx.accountId }
+    const rule = rules.find((r) => kinds.get(r.categoryId) === tx.type && ruleApplies(r, subject))
+    return rule ? [{ tx, rule }] : []
+  })
+}

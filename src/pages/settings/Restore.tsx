@@ -5,8 +5,9 @@ import type { ColdTable } from '@/core/types'
 import type { BackupContents, RepairStep } from '@/data/export'
 import { Button, Dialog, toast } from '@/ui'
 import { useLedgerData } from '@/app'
-import { failed, RepairSteps } from './Backup'
+import { RepairSteps } from './Backup'
 import { COLD_LABELS, TABLE_LABELS } from './logic'
+import { failed } from '@/app/backup'
 
 export interface Restore {
   name: string

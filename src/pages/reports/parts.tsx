@@ -8,7 +8,8 @@ import type { Account, Cents, ISODate, LedgerData } from '@/core/types'
 import { download } from '@/core/text'
 import type { Filter } from '@/engine'
 import { Button, Card, EmptyState, Menu, Money, Stat, toast, usePrivacy } from '@/ui'
-import { fmtSpan, sortRows, tableCsv, type Column, type Comparison, type Sort, type Span, type Value } from './logic'
+import { fmtSpan, type Comparison, type Span } from '@/engine'
+import { sortRows, tableCsv, type Column, type Sort, type Value } from '@/data/export/table'
 
 export interface ReportContext {
   data: LedgerData

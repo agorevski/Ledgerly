@@ -3,12 +3,12 @@ import { useMemo, useState } from 'react'
 import { save, useToday } from '@/app'
 import { put, type Change } from '@/core/store'
 import type { Transaction, TxStatus } from '@/core/types'
-import { Button, confirm, IconButton, Menu, PopoverTrigger, Select, toast } from '@/ui'
+import { Button, categoryOption, confirm, IconButton, Menu, PopoverTrigger, Select, STATUS_OPTIONS, toast } from '@/ui'
 import { categorisable } from './filters'
 import { mergeTags } from './form'
-import { openingResult, sentences } from './opening'
-import { categoryOption, confirmReconciled, count, deleteTransactions, STATUS_OPTIONS, useLookup } from './shared'
+import { confirmReconciled, count, deleteTransactions, useLookup } from './shared'
 import { TagInput } from './TagInput'
+import { openingResult, sentences } from '@/data/opening'
 
 export function BulkBar({ selected, tags, onClear }: { selected: Transaction[]; tags: string[]; onClear: () => void }) {
   const today = useToday()

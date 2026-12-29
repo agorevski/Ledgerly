@@ -6,12 +6,12 @@ import type { Budget, Category, Cents, ISODate, ISOMonth } from '@/core/types'
 import { monthName } from '@/core/text'
 import { HeaderControls, href, MonthSwitcher, setQuery, useLedgerData, useMedia, useMonth, useRoute, useToday } from '@/app'
 import { DayHeatmap, Gauge, Legend, LineChart } from '@/charts'
-import { budgetOverview, budgetPace, byCategory, byDay, type BudgetStatus, type BudgetTotal, type CategoryGroup } from '@/engine'
-import { Badge, Button, Card, CategoryIcon, EmptyState, LinkButton, Masked, Money, ProgressBar, Segmented, useMoneyText, usePrivacy } from '@/ui'
+import { budgetOverview, budgetPace, byCategory, byDay, lastMonthSpending, type BudgetStatus, type BudgetTotal, type CategoryGroup } from '@/engine'
+import { Badge, Button, Card, CategoryIcon, EmptyState, LinkButton, Masked, Money, ProgressBar, Segmented, useMoneyText } from '@/ui'
 import { BudgetDialog } from './BudgetDialog'
 import { DayDialog } from './DayDialog'
 import { TemplatesDialog } from './TemplatesDialog'
-import { cardWords, gaugeText, lastMonthSpending } from './logic'
+import { cardWords, gaugeText } from './logic'
 import './budgets.css'
 
 const PERIOD = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
@@ -22,7 +22,6 @@ export default function BudgetsPage() {
   const { budgets, categories, settings: { weekStart } } = data
   const [month] = useMonth()
   const today = useToday()
-  const hidden = usePrivacy()
   const view = useRoute().query.get('view') === 'compare' ? 'compare' : 'cards'
   const [day, setDay] = useState<ISODate | null>(null)
   const [form, setForm] = useState<{ item?: Budget; categoryId?: string } | null>(null)
@@ -63,7 +62,7 @@ export default function BudgetsPage() {
           </header>
           {list.length ? (
             <LineChart
-              label={`Budgeted spending in ${fmtMonth(month)} against ${previous}`} height={262} hideValues={hidden} zero formatDate={(d) => `By ${fmtDay(d)}`}
+              label={`Budgeted spending in ${fmtMonth(month)} against ${previous}`} height={262} zero formatDate={(d) => `By ${fmtDay(d)}`}
               reference={total.limit > 0 ? { value: total.limit, label: 'Budget' } : undefined}
               series={[
                 { key: 'now', name, color: 'var(--accent)', area: true, points: pace.flatMap((p) => (p.actual === null ? [] : [{ date: p.date, value: p.actual }])) },
@@ -74,7 +73,7 @@ export default function BudgetsPage() {
         </section>
         <section className="bud-days">
           <header className="card-head"><h2 className="card-title">Daily spending</h2></header>
-          <DayHeatmap month={month} values={days} today={today} weekStart={weekStart} hideValues={hidden} selected={day} onSelect={setDay} />
+          <DayHeatmap month={month} values={days} today={today} weekStart={weekStart} selected={day} onSelect={setDay} />
         </section>
       </Card>
 
@@ -113,7 +112,6 @@ export default function BudgetsPage() {
 }
 
 function GaugePanel({ total, count, today }: { total: BudgetTotal; count: number; today: ISODate }) {
-  const hidden = usePrivacy()
   const { money } = useMoneyText()
   const name = monthName(total.month, today)
   const text = gaugeText(total, today, money)
@@ -122,7 +120,7 @@ function GaugePanel({ total, count, today }: { total: BudgetTotal; count: number
       <header className="card-head"><h2 className="card-title">{name} budget</h2></header>
       {count ? (
         <>
-          <Gauge value={total.spent} max={Math.max(0, total.limit)} label={`${name} budget used`} marker={total.month < monthOf(today) ? undefined : total.elapsed} hideValues={hidden}>
+          <Gauge value={total.spent} max={Math.max(0, total.limit)} label={`${name} budget used`} marker={total.month < monthOf(today) ? undefined : total.elapsed}>
             <div className={`bud-left ${total.left < 0 ? 'text-negative' : ''}`}><Money value={total.left} sign="never" precision="whole" /></div>
             <div className="text-3">{total.left < 0 ? 'over' : 'left of'} <Money value={total.limit} precision="whole" /></div>
           </Gauge>

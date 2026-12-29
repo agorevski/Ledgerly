@@ -1,8 +1,8 @@
 import { addDays, addMonths, addMonthsToMonth, diffDays, fmtDate, fmtDay, fmtMonth, fromDate, monthEnd, monthOf, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import type { ISODate, LedgerData } from '@/core/types'
-import { plural } from '@/core/text'
-import { byCategory, byMonth, changeRatio, monthToDate, payeeKey } from './aggregate'
+import { merchantKey, plural } from '@/core/text'
+import { byCategory, byMonth, changeRatio, monthToDate } from './aggregate'
 import { budgetOverview } from './budgets'
 import { forecast, type Forecast } from './forecast'
 import { goalStatus } from './goals'
@@ -72,9 +72,9 @@ export const insights = (data: LedgerData, today: ISODate, options: InsightOptio
 
   for (const r of data.recurring) {
     if (!r.isSubscription || r.paused) continue
-    const key = payeeKey(r.name)
+    const key = merchantKey(r.name)
     const paid = data.transactions
-      .filter((t) => t.type === 'expense' && t.amount > 0 && t.date <= today && (t.recurringId === r.id || (!t.recurringId && payeeKey(t.payee) === key)))
+      .filter((t) => t.type === 'expense' && t.amount > 0 && t.date <= today && (t.recurringId === r.id || (!t.recurringId && merchantKey(t.payee) === key)))
       .sort((a, b) => (a.date < b.date ? -1 : 1))
     const now = paid[paid.length - 1]
     const i = paid.findLastIndex((t) => t.amount !== now?.amount)

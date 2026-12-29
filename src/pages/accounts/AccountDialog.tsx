@@ -3,9 +3,9 @@ import { href, navigate, save, useToday } from '@/app'
 import { newId, put, useLedger } from '@/core/store'
 import type { Account, AccountKind, Cents } from '@/core/types'
 import { isDebt } from '@/engine'
-import { ACCOUNT_KIND_ICON, Button, DatePicker, Dialog, Icon, MoneyInput, Select, TextArea, TextField, toast } from '@/ui'
-import { numberText, parseNumber, signed, toAccount } from './logic'
-import { ColorField, KIND_LABEL } from './shared'
+import { ACCOUNT_KIND_ICON, Button, ColorField, DatePicker, Dialog, Icon, KIND_LABEL, MoneyInput, Select, TextArea, TextField, toast } from '@/ui'
+import { numberText, parseNumber } from '@/app'
+import { signed, toAccount } from './logic'
 
 const KINDS = Object.keys(KIND_LABEL) as AccountKind[]
 const DESCRIPTION: Record<AccountKind, string> = {

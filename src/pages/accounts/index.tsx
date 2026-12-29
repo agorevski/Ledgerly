@@ -7,15 +7,14 @@ import { money, pct } from '@/core/money'
 import type { Account, AccountKind, Cents } from '@/core/types'
 import { plural } from '@/core/text'
 import { isDebt, netWorth, sampleDates, worthAt, worthChange } from '@/engine'
-import { AccountIcon, Button, Card, EmptyState, IconButton, Menu, Money, ProgressBar, Stat, usePrivacy } from '@/ui'
+import { AccountIcon, Button, Card, Change, EmptyState, GROUPS, IconButton, inOrder, KIND_LABEL, Menu, Money, ProgressBar, Stat, TrackedNote } from '@/ui'
 import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
 import { AccountDetail, usedTone, utilization } from './Detail'
 import { ReconcilePage } from './Reconcile'
-import { SourceBadge } from '../integrations/SourceBadge'
-import { accountOrigins, type AccountOrigin } from '../integrations/sources'
-import { Change, TrackedNote, GROUPS, inOrder, KIND_LABEL } from './shared'
 import './accounts.css'
+import { type AccountOrigin, accountOrigins } from '@/app/sources'
+import { SourceBadge } from '@/app/SourceBadge'
 
 export default function AccountsPage() {
   const { path } = useRoute()
@@ -101,7 +100,6 @@ function AccountList() {
 }
 
 function Row({ item: { account: a, balance, change, tracked, history, estimated }, origin, today, onEdit, onDelete }: { item: Item; origin?: AccountOrigin; today: string; onEdit: () => void; onDelete: () => void }) {
-  const privacy = usePrivacy()
   const used = utilization(a, balance)
   const debt = isDebt(a.kind)
   return (
@@ -117,7 +115,7 @@ function Row({ item: { account: a, balance, change, tracked, history, estimated 
             <span className="acc-used"><ProgressBar value={used} label={`${a.name} credit used`} tone={usedTone(used)} size="sm" /><span className="hint">{pct(used)} of <Money value={a.creditLimit!} precision="whole" /> used</span></span>
           ) : a.apr !== undefined && <span className="hint">{a.apr}% {debt ? 'APR' : 'APY'}</span>}
         </span>
-        <span className="acc-row-spark"><Sparkline values={history} estimated={estimated} label={`${a.name}, last 90 days`} height={34} color={debt ? 'var(--expense)' : 'var(--accent)'} endDot={false} formatValue={money} hideValues={privacy} /></span>
+        <span className="acc-row-spark"><Sparkline values={history} estimated={estimated} label={`${a.name}, last 90 days`} height={34} color={debt ? 'var(--expense)' : 'var(--accent)'} endDot={false} formatValue={money} /></span>
         <span className="acc-row-end"><Money value={balance} className="strong" /><Change value={debt ? -change : change} goodWhen={debt ? 'down' : 'up'}>30 days</Change><TrackedNote value={tracked}>{''}</TrackedNote></span>
       </a>
       <Menu

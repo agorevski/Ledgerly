@@ -7,10 +7,11 @@ import { emptyData, snapshot, TABLES, useLedger } from '@/core/store'
 import { download } from '@/core/text'
 import { forgetPublished } from '@/data/exposure-live'
 import { Button, Card, confirm, Dialog, TextField, toast } from '@/ui'
-import { BackupProblemDialog, failed, saveBackup, type BackupProblem } from './Backup'
+import { BackupProblemDialog } from './Backup'
 import { forgetPairing, formatBytes, providerNames } from './logic'
-import { useProvidersOf } from './providers'
 import { readBackup, RestoreDialog, type Restore } from './Restore'
+import { useProvidersOf } from '@/app/providers'
+import { type BackupProblem, failed, saveBackup } from '@/app/backup'
 
 
 export const useBackupAge = () => {

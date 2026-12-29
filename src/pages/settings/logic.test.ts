@@ -7,7 +7,9 @@ import { createSampleData } from '@/data/sample'
 import { budget, ledger, tx } from '@/engine/fixtures'
 import { orderRules } from '@/integrations/pipeline'
 import { createKeyStore } from '@/integrations/providers/plaid/keys'
-import { bankState, budgetOutcome, forgetPairing, privacyText, buildRule, categoryUsage, mergeCategory, moveRule, ruleErrors, ruleForm, ruleMatches } from './logic'
+import { mergeCategory } from '@/data/categories'
+import { ruleMatches } from '@/integrations/pipeline'
+import { bankState, budgetOutcome, forgetPairing, privacyText, buildRule, categoryUsage, moveRule, ruleErrors, ruleForm } from './logic'
 
 const apply = (data: LedgerData, changes: Change[]): LedgerData => {
   const next = { ...data } as Record<string, unknown>

@@ -1,8 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { isActive, loadSync } from '@/app/sync'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLedger } from '@/core/store'
+import type { Connection } from '@/core/types'
 import type { IntegrationProvider, SetupView } from '@/integrations/core'
-import { messageOf } from './actions'
+import { messageOf } from './errors'
+import { isActive, loadSync } from './sync'
+
+/** The providers behind these connections. Loads their code when there are any, and contacts nothing. */
+export const useProvidersOf = (connections: Connection[]): IntegrationProvider[] => {
+  const ids = [...new Set(connections.map((c) => c.providerId))].sort().join('|')
+  const [all, setAll] = useState<IntegrationProvider[]>([])
+  useEffect(() => {
+    let gone = false
+    if (ids) loadSync().then((s) => s.providers()).then((list) => { if (!gone) setAll(list) }, () => undefined)
+    return () => { gone = true }
+  }, [ids])
+  return useMemo(() => all.filter((p) => ids.split('|').includes(p.id)), [all, ids])
+}
 
 /** `view` is missing while the provider is being asked for the first time. */
 export interface Source { provider: IntegrationProvider; view?: SetupView }

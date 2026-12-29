@@ -8,7 +8,7 @@ import { FORMAT_LABEL, ROW_KINDS, rowsOf, type RowKind } from './logic'
 import { described, FileGlyph, Line, Notes, Notice, WindowList } from './parts'
 import { Found, foundText } from './Start'
 
-export const KIND_TABS: Record<RowKind, string> = { transaction: 'Transactions', activity: 'Investment activity', holding: 'Holdings', balance: 'Balances', retirement: 'Plan details' }
+const KIND_TABS: Record<RowKind, string> = { transaction: 'Transactions', activity: 'Investment activity', holding: 'Holdings', balance: 'Balances', retirement: 'Plan details' }
 
 export function Preview({ job }: { job: Job }) {
   const batch = job.batch!

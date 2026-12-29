@@ -4,7 +4,7 @@ import { type DateRange, href, navigate, openTransaction, save, useMedia, useTod
 import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
 import type { Account, LedgerData, Transaction } from '@/core/types'
-import { plural } from '@/core/text'
+import { matchesTerms, plural, searchTerms } from '@/core/text'
 import { register, type RegisterRow } from '@/engine'
 import { Button, CategoryIcon, EmptyState, IconButton, MerchantAvatar, Money, TextField } from '@/ui'
 import { detailOf, kindLabel, shareText } from '../investments/parts'
@@ -58,17 +58,18 @@ export function Register({ account, data, range }: { account: Account; data: Led
   const [query, setQuery] = useState('')
   const [oldest, setOldest] = useState(false)
   const [limit, setLimit] = useState(PAGE)
-  const search = useDeferredValue(query.trim().toLowerCase())
+  const search = useDeferredValue(query)
   const describe = useDescribe(data, account)
   const all = useMemo(() => register(data, account.id), [data, account.id])
   // A running range also shows what is scheduled after today.
   const last = range.end === today ? '9999' : range.end
+  const terms = useMemo(() => searchTerms(search), [search])
   const rows = useMemo(() => all.filter((r) => {
     if (r.date < range.start || r.date > last) return false
-    if (!search) return true
+    if (!terms.length) return true
     const d = describe(r)
-    return `${d.payee} ${d.detail} ${r.tx?.notes ?? ''} ${r.tx?.tags.join(' ') ?? ''} ${(Math.abs(r.effect) / 100).toFixed(2)}`.toLowerCase().includes(search)
-  }), [all, range.start, last, search, describe])
+    return matchesTerms(`${d.payee} ${d.detail} ${r.tx?.notes ?? ''} ${r.tx?.tags.join(' ') ?? ''} ${(Math.abs(r.effect) / 100).toFixed(2)}`.toLowerCase(), terms)
+  }), [all, range.start, last, terms, describe])
   const shown = useMemo(() => (oldest ? rows.slice(0, limit) : rows.slice(-limit).reverse()), [rows, limit, oldest])
   const totals = useMemo(() => rows.reduce((s, r) => ({ in: s.in + Math.max(0, r.effect), out: s.out + Math.max(0, -r.effect) }), { in: 0, out: 0 }), [rows])
 
@@ -76,7 +77,7 @@ export function Register({ account, data, range }: { account: Account; data: Led
   const [outLabel, inLabel, balanceLabel] = HEADINGS[account.kind] ?? ['Payment', 'Deposit', 'Balance']
   // A valued asset does not follow its transactions, so a running balance would mislead.
   const valued = !!account.valuations?.length
-  const opening = !search && !valued && account.openingDate >= range.start && account.openingDate <= last && shown.length === rows.length
+  const opening = !terms.length && !valued && account.openingDate >= range.start && account.openingDate <= last && shown.length === rows.length
 
   const add = <Button size="sm" icon={<Plus size={16} />} onClick={() => openTransaction({ defaults: { accountId: account.id } })}>Add</Button>
   return (
@@ -94,8 +95,8 @@ export function Register({ account, data, range }: { account: Account; data: Led
         {add}
       </div>
       {!rows.length && !opening ? (
-        <EmptyState compact icon={<ReceiptText size={20} />} title={search ? 'Nothing matches' : all.length ? 'Nothing in this period' : 'No entries yet'}>
-          {search ? 'Try a different name, category or amount.' : all.length ? 'Pick a longer date range to see older entries.' : 'Entries you add to this account show up here with a running balance.'}
+        <EmptyState compact icon={<ReceiptText size={20} />} title={terms.length ? 'Nothing matches' : all.length ? 'Nothing in this period' : 'No entries yet'}>
+          {terms.length ? 'Try a different name, category or amount.' : all.length ? 'Pick a longer date range to see older entries.' : 'Entries you add to this account show up here with a running balance.'}
         </EmptyState>
       ) : narrow ? (
         <ul className="acc-list list-lined">

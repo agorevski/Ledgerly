@@ -7,13 +7,12 @@ import { fmtStampDate, plural } from '@/core/text'
 import { dec } from '@/engine'
 import { messageOf, previewImport, type Decision, type ImportPlan, type ImportPreview, type PlanItem, type Reason, type Reconciliation } from '@/integrations/pipeline'
 import { Badge, Button, Checkbox, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
-import { useLedgerData } from '@/app'
-import { OpeningNote } from '../transactions/OpeningNote'
-import { undecided } from '../transactions/opening'
+import { OpeningNote, useLedgerData } from '@/app'
 import { Compare, useTarget } from './Compare'
 import { decide, patchJob, removeJob, saveJob, type Job } from './flow'
 import { groupItems, needsCash, needsDirection, outcomeOf, possibleTransfers, sourceRow, type Group } from './logic'
 import { described, Line, Notes, Notice, WindowList } from './parts'
+import { undecided } from '@/data/opening'
 
 const REASON: Partial<Record<Reason, string>> = {
   uncertain: 'not read with certainty', possible: 'possibly the same as an entry you have', 'transfer-side': 'possibly part of a transfer you have', 'pending-posted': 'possibly the final version of a pending entry', future: 'dated in the future',

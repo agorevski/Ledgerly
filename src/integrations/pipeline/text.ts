@@ -1,5 +1,5 @@
 import type { Cents, ISODate } from '@/core/types'
-import { normalizePayee } from '@/integrations/formats/text'
+import { merchantKey } from '@/core/text'
 import type { SourceSecurity } from '@/integrations/core'
 
 /** One space between words, no control characters, bounded length. Safe to show; React escapes it. */
@@ -17,16 +17,7 @@ export const cleanPayee = (merchant: string | undefined, description: string): s
   return /\p{L}{2}/u.test(short) ? short : all || 'No description'
 }
 
-const cache = new Map<string, string>()
-/** Who was paid, without store numbers and codes. Cached because ledgers repeat the same names. */
-export const merchantKey = (payee: string): string => {
-  let k = cache.get(payee)
-  if (k === undefined) {
-    if (cache.size > 50_000) cache.clear()
-    cache.set(payee, (k = normalizePayee(payee)))
-  }
-  return k
-}
+export { merchantKey }
 export const similarText = (a: string, b: string): boolean => {
   const x = merchantKey(a)
   const y = merchantKey(b)

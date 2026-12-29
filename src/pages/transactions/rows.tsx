@@ -2,9 +2,9 @@ import { ArrowRight, CircleCheck, CircleDashed, LockKeyhole, MessageSquareText, 
 import { memo } from 'react'
 import { fmtDate, fmtDay } from '@/core/dates'
 import type { Transaction, TxStatus } from '@/core/types'
-import { AccountIcon, CategoryIcon, Checkbox, IconButton, MerchantAvatar, Money } from '@/ui'
+import { AccountIcon, CategoryIcon, Checkbox, IconButton, MerchantAvatar, Money, STATUS_LABEL } from '@/ui'
 import { shownAmount, type Lookup } from './filters'
-import { STATUS_LABEL, TRANSFER_ICON } from './shared'
+import { TRANSFER_ICON } from './shared'
 
 const GLYPH = { pending: CircleDashed, cleared: CircleCheck, reconciled: LockKeyhole }
 const NEXT: Record<TxStatus, string> = { pending: 'mark as cleared', cleared: 'mark as pending', reconciled: 'mark as cleared' }
