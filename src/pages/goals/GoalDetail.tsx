@@ -7,7 +7,7 @@ import { money0 } from '@/core/money'
 import { put } from '@/core/store'
 import type { Goal } from '@/core/types'
 import { balances, forecast, goalSeries, type GoalStatus } from '@/engine'
-import { Badge, Button, Card, EmptyState, IconButton, Money, Stat, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, Card, EmptyState, IconButton, LinkButton, Money, Stat, useMoneyText, usePrivacy } from '@/ui'
 import { Callout } from '../cash-flow/Callout'
 import { setArchived, type OpenDialog } from './actions'
 import { lowestSaved, statusText, type Contribution, type Overcommitted } from './logic'
@@ -45,7 +45,7 @@ export function GoalDetail({ status, over, open }: { status: GoalStatus; over?: 
   return (
     <div className="stack">
       <div className="between gl-bar">
-        <a className="btn btn-ghost btn-md gl-back" href={href('goals')}><ArrowLeft size={17} aria-hidden />All goals</a>
+        <LinkButton variant="ghost" className="gl-back" href={href('goals')} icon={<ArrowLeft size={17} aria-hidden />}>All goals</LinkButton>
         <div className="row-wrap">
           {goal.archived ? <Button onClick={() => setArchived(goal, false)}>Restore</Button> : (
             <>

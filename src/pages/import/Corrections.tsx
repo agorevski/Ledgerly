@@ -6,7 +6,7 @@ import type { Category, Transaction } from '@/core/types'
 import { txEffect } from '@/engine'
 import { correctCategory } from '@/integrations/pipeline'
 import { merchantKey } from '@/integrations/pipeline/text'
-import { Button, CategoryIcon, EmptyState, Money, Segmented, Select, Switch, toast, toastUndo, type SelectOption } from '@/ui'
+import { Button, CategoryIcon, EmptyState, LinkButton, Money, Segmented, Select, Switch, toast, toastUndo, type SelectOption } from '@/ui'
 import { KINDS } from '../investments/parts'
 import { categoryOption } from '../transactions/shared'
 import { nextJob, patchJob, type Job } from './flow'
@@ -89,7 +89,7 @@ export function Corrections({ job }: { job: Job }) {
             rows={moves} height={56} tall={62} label="Imported investment activity" keyOf={(a) => a.id}
             render={(a) => (
               <Line d={{ date: a.date, title: `${KINDS[a.kind].label} ${symbol(a.holdingId)}`, detail: [a.quantity ? `${a.quantity} shares` : '', a.kind === 'transfer-in' && a.quantity && a.costBasis === undefined ? 'Cost unknown' : '', a.description ?? ''].filter(Boolean), ...(a.cash || !a.quantity ? { amount: a.cash } : {}) }}>
-                <a className="btn btn-ghost btn-sm" href={a.holdingId ? href('investments', a.holdingId) : href('investments', ['activity'])} aria-label={`Open ${KINDS[a.kind].label} ${symbol(a.holdingId)} to correct it`}>Open</a>
+                <LinkButton variant="ghost" size="sm" href={a.holdingId ? href('investments', a.holdingId) : href('investments', ['activity'])} aria-label={`Open ${KINDS[a.kind].label} ${symbol(a.holdingId)} to correct it`}>Open</LinkButton>
               </Line>
             )}
           />

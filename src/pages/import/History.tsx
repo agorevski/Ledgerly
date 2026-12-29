@@ -6,7 +6,7 @@ import { useLedger } from '@/core/store'
 import type { ImportBatch, SourceRecord } from '@/core/types'
 import type { FileFormat } from '@/integrations/formats'
 import { applyRollback, auditTrail, batchRecords, MANUAL, previewRollback, type ImportAudit, type KeepReason, type RollbackDecision, type RollbackPlan } from '@/integrations/pipeline'
-import { Badge, Button, Checkbox, Dialog, EmptyState, Segmented, Select, toast, usePrivacy, type Tone } from '@/ui'
+import { Badge, Button, Checkbox, Dialog, EmptyState, LinkButton, Segmented, Select, toast, usePrivacy, type Tone } from '@/ui'
 import { FORMAT_LABEL, type SourceRow } from './logic'
 import { described, Facts, FileGlyph, Line, Notes, Notice, Original, plural, WindowList } from './parts'
 import { Differences, Outcome } from './Report'
@@ -83,7 +83,7 @@ export function BatchDetail({ id }: { id: string }) {
     // A rollback changes the status, and with it the records.
   }, [id, batch?.status])
   const counts = useMemo(() => { const m = new Map<string, number>(); for (const r of records ?? []) m.set(r.outcome, (m.get(r.outcome) ?? 0) + 1); return m }, [records])
-  const back = <a className="btn btn-ghost btn-md im-back" href={href('import', ['history'])}><ArrowLeft size={17} aria-hidden /><span>All imports</span></a>
+  const back = <LinkButton variant="ghost" className="im-back" href={href('import', ['history'])} icon={<ArrowLeft size={17} aria-hidden />}>All imports</LinkButton>
   if (!batch) return <>{back}<section className="card"><EmptyState title="This import is not in the history">It may belong to another ledger, or a backup from before it was restored.</EmptyState></section></>
   const shown = filter ? records?.filter((r) => r.outcome === filter) : records
   const report = (audit.find((a) => a.action === 'import.applied')?.detail as ImportAudit | undefined)?.report
@@ -154,7 +154,7 @@ function RecordDialog({ record: r, onClose }: { record: SourceRecord; onClose: (
   return (
     <Dialog
       open onClose={onClose} title={summary(r).title} description={r.message} size="lg"
-      footer={<>{t && <a className="btn btn-ghost btn-md" href={href('transactions', [], { q: t.payee, from: t.date, to: t.date, account: t.accountId })}>Find it in transactions</a>}{(a?.holdingId || h) && <a className="btn btn-ghost btn-md" href={href('investments', a?.holdingId ?? h!.id)}>Open the holding</a>}<span className="grow" /><Button variant="primary" onClick={onClose}>Close</Button></>}
+      footer={<>{t && <LinkButton variant="ghost" href={href('transactions', [], { q: t.payee, from: t.date, to: t.date, account: t.accountId })}>Find it in transactions</LinkButton>}{(a?.holdingId || h) && <LinkButton variant="ghost" href={href('investments', a?.holdingId ?? h!.id)}>Open the holding</LinkButton>}<span className="grow" /><Button variant="primary" onClick={onClose}>Close</Button></>}
     >
       <div className="stack-sm">
         <Facts items={[['Result', text], !!from && ['Source account', from.name], ['Place', r.location?.page ? `Page ${r.location.page}` : r.location?.row ? `Line ${r.location.row}` : 'Not known'], !!r.externalId && ['Reference', r.externalId]]} />

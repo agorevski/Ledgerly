@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Search } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Field, type FieldProps } from './controls'
+import { useListNav, useTypeahead } from './keyboard'
 import { Popover } from './layers'
 import { Masked } from './masked'
 
@@ -64,39 +65,24 @@ function Options<T extends string>({ id, name, options, value, searchable, onPic
   onPick: (v: T) => void; onTab: () => void
 }) {
   const [query, setQuery] = useState('')
-  const typed = useRef({ text: '', at: 0 })
-  const list = useRef<HTMLDivElement>(null)
+  const typed = useTypeahead()
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q ? options.filter((o) => `${o.label} ${o.group ?? ''} ${o.keywords ?? ''}`.toLowerCase().includes(q)) : options
   }, [options, query])
-  const [active, setActive] = useState(() => Math.max(0, options.findIndex((o) => o.value === value)))
-  const at = Math.min(active, shown.length - 1)
-  useEffect(() => {
-    list.current?.querySelector(`[data-i="${at}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [at, shown])
+  const { list, at, setActive, onKeyDown: navigate } = useListNav(shown, () => Math.max(0, options.findIndex((o) => o.value === value)))
 
-  const move = (from: number, dir: 1 | -1) => {
-    for (let n = 0, i = from; n < shown.length; n++, i += dir) {
-      const j = (i + shown.length) % shown.length
-      if (!shown[j].disabled) return setActive(j)
-    }
-  }
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return
-    if (e.key === 'ArrowDown') { e.preventDefault(); move(at + 1, 1) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); move(at - 1, -1) }
-    else if (e.key === 'Home' && !searchable) { e.preventDefault(); move(0, 1) }
-    else if (e.key === 'End' && !searchable) { e.preventDefault(); move(shown.length - 1, -1) }
-    else if (e.key === 'Enter' || (e.key === ' ' && !searchable)) {
+    if (e.nativeEvent.isComposing || navigate(e, !searchable)) return
+    if (e.key === 'Enter' || (e.key === ' ' && !searchable)) {
       e.preventDefault()
       const o = shown[at]
       if (o && !o.disabled) onPick(o.value)
     }
     else if (e.key === 'Tab') { e.preventDefault(); onTab() }
-    else if (!searchable && e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-      typed.current = { text: (e.timeStamp - typed.current.at < 600 ? typed.current.text : '') + e.key.toLowerCase(), at: e.timeStamp }
-      const i = shown.findIndex((o) => !o.disabled && o.label.toLowerCase().startsWith(typed.current.text))
+    else if (!searchable) {
+      const text = typed(e)
+      const i = text === null ? -1 : shown.findIndex((o) => !o.disabled && o.label.toLowerCase().startsWith(text))
       if (i >= 0) setActive(i)
     }
   }

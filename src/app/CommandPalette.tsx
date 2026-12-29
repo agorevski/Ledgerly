@@ -1,9 +1,9 @@
 import { Contrast, CornerDownLeft, Download, Eye, History, Plus, Redo2, Search, Undo2 } from 'lucide-react'
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useDeferredValue, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { fmtDate } from '@/core/dates'
 import { parseMoney } from '@/core/money'
 import { useLedger } from '@/core/store'
-import { AccountIcon, Dialog, MerchantAvatar, Money } from '@/ui'
+import { AccountIcon, Dialog, MerchantAvatar, Money, useListNav } from '@/ui'
 import { saveSettings, useResolvedTheme } from './appearance'
 import { PAGES } from './nav'
 import { href, navigate, ROUTES } from './router'
@@ -86,19 +86,14 @@ function useItems(query: string): Item[] {
 
 function Palette() {
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
   const items = useItems(useDeferredValue(query))
-  const at = Math.min(active, items.length - 1)
-  const list = useRef<HTMLDivElement>(null)
-  useEffect(() => { list.current?.querySelector(`#cmd-${at}`)?.scrollIntoView({ block: 'nearest' }) }, [at, items])
+  const { list, at, setActive, onKeyDown: navigate } = useListNav(items)
 
   // Run after the palette has unmounted, so that focus returns first and a dialog can then take it.
   const run = (item: Item) => { close(); setTimeout(item.run) }
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return
-    const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key]
-    if (to !== undefined && items.length) { e.preventDefault(); setActive((to + items.length) % items.length) }
-    else if (e.key === 'Enter' && items[at]) { e.preventDefault(); run(items[at]) }
+    if (e.nativeEvent.isComposing || navigate(e)) return
+    if (e.key === 'Enter' && items[at]) { e.preventDefault(); run(items[at]) }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); close() }
   }
   return (
@@ -116,7 +111,7 @@ function Palette() {
         {items.map((it, i) => (
           <div key={it.id} role="presentation">
             {it.group !== items[i - 1]?.group && <div className="options-group" role="presentation">{it.group}</div>}
-            <div id={`cmd-${i}`} role="option" aria-selected={i === at} className={`option ${i === at ? 'is-active' : ''}`} onPointerMove={() => { if (i !== at) setActive(i) }} onClick={() => run(it)}>
+            <div id={`cmd-${i}`} data-i={i} role="option" aria-selected={i === at} className={`option ${i === at ? 'is-active' : ''}`} onPointerMove={() => { if (i !== at) setActive(i) }} onClick={() => run(it)}>
               {it.icon}
               <span className="grow truncate">{it.label}{it.sub && <span className="option-sub">{it.sub}</span>}</span>
               {it.right}

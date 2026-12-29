@@ -3,6 +3,7 @@ import {
   type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject, type SyntheticEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useTypeahead } from './keyboard'
 import { Masked } from './masked'
 
 interface Layer {
@@ -246,18 +247,24 @@ type TriggerProps = {
   'aria-expanded'?: boolean
 }
 
+/** Open state for a popup, and `trigger` (a Button or IconButton) cloned to toggle it. */
+function useTrigger(trigger: ReactElement, popup: 'dialog' | 'menu') {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLElement>(null)
+  const element = cloneElement(trigger as ReactElement<TriggerProps>, { ref: anchor, onClick: () => setOpen((o) => !o), 'aria-haspopup': popup, 'aria-expanded': open })
+  return { open, close: () => setOpen(false), anchor, element }
+}
+
 /** Uncontrolled popover: clones `trigger` (a Button or IconButton) with the needed props. */
 export function PopoverTrigger({ trigger, children, ...rest }: Omit<PopoverProps, 'open' | 'onClose' | 'anchor' | 'children' | 'role'> & {
   trigger: ReactElement
   children: ReactNode | ((close: () => void) => ReactNode)
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLElement>(null)
-  const close = () => setOpen(false)
+  const { open, close, anchor, element } = useTrigger(trigger, 'dialog')
   return (
     <>
-      {cloneElement(trigger as ReactElement<TriggerProps>, { ref, onClick: () => setOpen((o) => !o), 'aria-haspopup': 'dialog', 'aria-expanded': open })}
-      <Popover {...rest} open={open} onClose={close} anchor={ref}>{typeof children === 'function' ? children(close) : children}</Popover>
+      {element}
+      <Popover {...rest} open={open} onClose={close} anchor={anchor}>{typeof children === 'function' ? children(close) : children}</Popover>
     </>
   )
 }
@@ -281,9 +288,8 @@ export function Menu({ trigger, items, label, align = 'end' }: {
   label: string
   align?: 'start' | 'end'
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLElement>(null)
-  const typed = useRef({ text: '', at: 0 })
+  const { open, close, anchor, element } = useTrigger(trigger, 'menu')
+  const typed = useTypeahead()
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const nodes = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)')]
     const i = nodes.indexOf(document.activeElement as HTMLElement)
@@ -292,16 +298,16 @@ export function Menu({ trigger, items, label, align = 'end' }: {
     else if (e.key === 'ArrowUp') go(i < 0 ? -1 : i - 1)
     else if (e.key === 'Home') go(0)
     else if (e.key === 'End') go(-1)
-    else if (e.key === 'Tab') { e.preventDefault(); setOpen(false) }
-    else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey) {
-      typed.current = { text: (e.timeStamp - typed.current.at < 600 ? typed.current.text : '') + e.key.toLowerCase(), at: e.timeStamp }
-      nodes.find((n) => n.textContent?.trim().toLowerCase().startsWith(typed.current.text))?.focus()
+    else if (e.key === 'Tab') { e.preventDefault(); close() }
+    else {
+      const text = typed(e)
+      if (text !== null) nodes.find((n) => n.textContent?.trim().toLowerCase().startsWith(text))?.focus()
     }
   }
   return (
     <>
-      {cloneElement(trigger as ReactElement<TriggerProps>, { ref, onClick: () => setOpen((o) => !o), 'aria-haspopup': 'menu', 'aria-expanded': open })}
-      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} label={label} role="menu" align={align} className="menu">
+      {element}
+      <Popover open={open} onClose={close} anchor={anchor} label={label} role="menu" align={align} className="menu">
         <div role="none" onKeyDown={onKeyDown}>
           {items.map((it, i) => {
             if (!it) return null
@@ -310,7 +316,7 @@ export function Menu({ trigger, items, label, align = 'end' }: {
               <button
                 key={i} type="button" className={`menu-item ${it.tone === 'danger' ? 'is-danger' : ''}`} disabled={it.disabled}
                 role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.checked}
-                onClick={() => { setOpen(false); it.onSelect() }}
+                onClick={() => { close(); it.onSelect() }}
               >
                 {it.icon && <span className="menu-icon">{it.icon}</span>}
                 <span className="grow"><Masked>{it.label}</Masked></span>

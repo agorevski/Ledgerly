@@ -5,7 +5,7 @@ import { fmtDate } from '@/core/dates'
 import { money0, pct } from '@/core/money'
 import type { ISODate } from '@/core/types'
 import type { WhatIf } from '@/engine'
-import { Card, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Card, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import { Callout } from '../cash-flow/Callout'
 import type { Horizon } from './draft'
 
@@ -57,7 +57,7 @@ export const Results = memo(function Results({ result, today, horizon, onHorizon
               <div className="stat-label">Cash and savings on {fmtDate(scenario.end)}</div>
               <div className="row-wrap wi-figure">
                 <span className="figure figure-xl"><Money value={end.balance} precision="whole" /></span>
-                {delta !== 0 && <span className={`badge tone-${delta > 0 ? 'positive' : 'negative'}`}>{delta > 0 && !hidden ? '+' : ''}<Masked>{text.money0(delta)}</Masked></span>}
+                {delta !== 0 && <Badge tone={delta > 0 ? 'positive' : 'negative'}>{delta > 0 && !hidden ? '+' : ''}{text.money0(delta)}</Badge>}
               </div>
               <div className="text-2"><Masked>Compared with {text.money0(was.balance)} if nothing changes.</Masked></div>
             </div>
