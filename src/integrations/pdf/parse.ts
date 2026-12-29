@@ -5,7 +5,7 @@ import { checkTotal, Exact, isNegative, isZero } from '../core/numbers'
 import { isCusip, securityKind } from '../formats/securities'
 import { CASH_SIGN, readAction, readContributionSource, UNCLEAR_DIRECTION, type ActionContext } from '../formats/actions'
 import { readSigns } from '../formats/signs'
-import { emptyBatch, type SourceAccountInfo, type SourceActivity, type SourceBalance, type SourceSecurity, type SourceTransaction } from '../core/types'
+import { emptyBatch, type SourceAccountInfo, type SourceBatch, type SourceActivity, type SourceBalance, type SourceSecurity, type SourceTransaction } from '../core/types'
 import {
   AVAILABLE, CARDHOLDER, CASH_CLOSING, CASH_OPENING, classify, CLOSING, CONTRIBUTION, CREDIT_LIMIT, FEES, findInstitution, GAIN,
   headerAt, isSummary, NET_CHANGE, NUMERIC, OPENING, readStyle, RETURN, sectionOf, VESTED, WITHDRAWAL, type Column, type Header, type Role, type Section,
@@ -13,7 +13,7 @@ import {
 import { boxOf, linesOf, type PageText } from './layout'
 import { cellsOf, tokenise, type Cell, type Style, type TLine, type Token } from './tokens'
 import type { PdfImportResult, PdfReview, ReviewItem, StatementCheck, StatementFact, StatementKind, StatementReview } from './types'
-import { normal, parseColumnMoney, parseNumber, resolveDate, type Money, type PrintedDate } from './values'
+import { normal, parseColumnMoney, parseNumber, resolveDate, type Money, type Period, type PrintedDate } from './values'
 
 interface Row {
   lines: TLine[]
@@ -71,6 +71,20 @@ const abs = Math.abs
 /** Brokers write "YOU BOUGHT ACME INC"; the action is not part of the name. */
 const ACTION = /^(?:you )?(?:bought|sold|buy|sell|purchased?|dividend(?: received)?|reinvest(?:ed|ment)?(?: dividend)?)\b[: ]*/i
 
+/** What every account in one document shares. */
+interface Doc {
+  batch: SourceBatch
+  review: PdfReview
+  pageReview: Map<number, PdfReview['pages'][number]>
+  options: { fileName?: string }
+  kind: StatementKind
+  text: string
+  institution: ReturnType<typeof findInstitution>
+  period: Period
+  style: Style
+  unread: Map<TLine, string>
+}
+
 export const parseStatement = (pages: PageText[], options: { fileName?: string } = {}): PdfImportResult => {
   const batch = emptyBatch()
   const review: PdfReview = {
@@ -106,7 +120,8 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
 
   if (review.recognised) {
     const ids = new Set<string>()
-    for (const s of segments) build(s, ids)
+    const doc: Doc = { batch, review, pageReview, options, kind, text, institution, period, style, unread }
+    for (const s of segments) buildAccount(doc, s, ids)
     if (ambiguous) batch.warnings.push('Some dates could be read as month first or day first. Check them before importing.')
     if (!period.to) batch.warnings.push('No statement date was found.')
   } else {
@@ -117,448 +132,463 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
   for (const [l, reason] of unread) pageReview.get(l.page)?.unread.push({ text: l.text, box: boxOf(l), reason, ocr: l.ocr })
   for (const p of review.pages) p.unread.sort((a, b) => a.box.y - b.box.y)
   return { batch, review }
+}
 
-  function build(s: Segment, ids: Set<string>) {
-    const own: StatementKind = kind
-    const accountKind = kindOf(own, s.title ?? '', text)
-    const mask = s.number ? digits(s.number).slice(-4) : undefined
-    const base = ['pdf', institution?.name ?? 'unknown', accountKind ?? own, mask ?? 'unnumbered'].join(':').toLowerCase().replace(/\s+/g, '-')
-    let account = base
-    for (let n = 2; ids.has(account); n++) account = `${base}:${n}`
-    ids.add(account)
+const openBook = (doc: Doc, s: Segment, ids: Set<string>) => {
+  const { batch, review, options, kind, text, institution, period, style, unread } = doc
+  const own: StatementKind = kind
+  const accountKind = kindOf(own, s.title ?? '', text)
+  const mask = s.number ? digits(s.number).slice(-4) : undefined
+  const base = ['pdf', institution?.name ?? 'unknown', accountKind ?? own, mask ?? 'unnumbered'].join(':').toLowerCase().replace(/\s+/g, '-')
+  let account = base
+  for (let n = 2; ids.has(account); n++) account = `${base}:${n}`
+  ids.add(account)
 
-    const owed = own === 'card'
-    const signed = (b: NonNullable<Segment['opening']>): Cents => (owed ? (b.sign === 'CR' ? abs(b.cents) : -b.cents || 0) : b.cents)
-    const opening = s.opening && signed(s.opening)
-    const closing = s.closing && signed(s.closing)
-    const info: SourceAccountInfo = { externalId: account, name: s.title ?? (institution ? `${institution.name} ${LABEL[own].toLowerCase()}` : LABEL[own]) }
-    if (mask) info.mask = mask
-    if (accountKind) info.kind = accountKind
-    if (institution) info.institution = institution
-    if (closing !== undefined) info.balance = closing
-    if (s.limit !== undefined) info.creditLimit = s.limit
-    if (s.available !== undefined) info.available = s.available
-    batch.accounts.push(info)
-    if (!mask) batch.warnings.push('No account number was found. Check which account this statement belongs to.')
+  const owed = own === 'card'
+  const signed = (b: NonNullable<Segment['opening']>): Cents => (owed ? (b.sign === 'CR' ? abs(b.cents) : -b.cents || 0) : b.cents)
+  const opening = s.opening && signed(s.opening)
+  const closing = s.closing && signed(s.closing)
+  const info: SourceAccountInfo = { externalId: account, name: s.title ?? (institution ? `${institution.name} ${LABEL[own].toLowerCase()}` : LABEL[own]) }
+  if (mask) info.mask = mask
+  if (accountKind) info.kind = accountKind
+  if (institution) info.institution = institution
+  if (closing !== undefined) info.balance = closing
+  if (s.limit !== undefined) info.creditLimit = s.limit
+  if (s.available !== undefined) info.available = s.available
+  batch.accounts.push(info)
+  if (!mask) batch.warnings.push('No account number was found. Check which account this statement belongs to.')
 
-    const statement: StatementReview = { account, kind: own, ...period, checks: [], facts: s.facts }
-    if (opening !== undefined) statement.opening = opening
-    if (closing !== undefined) statement.closing = closing
-    review.statements.push(statement)
-    const check = (c: Omit<StatementCheck, 'account' | 'difference' | 'agrees'>) => {
-      const full = { ...c, account, difference: c.actual - c.expected, agrees: c.actual === c.expected }
-      statement.checks.push(full)
-      return full.agrees
+  const statement: StatementReview = { account, kind: own, ...period, checks: [], facts: s.facts }
+  if (opening !== undefined) statement.opening = opening
+  if (closing !== undefined) statement.closing = closing
+  review.statements.push(statement)
+  const check = (c: Omit<StatementCheck, 'account' | 'difference' | 'agrees'>) => {
+    const full = { ...c, account, difference: c.actual - c.expected, agrees: c.actual === c.expected }
+    statement.checks.push(full)
+    return full.agrees
+  }
+
+  const drafts: Draft[] = []
+  const add = <T extends Draft['item']>(kindOfItem: Draft['kind'], list: T[], item: T, from: TLine[]): Draft => {
+    const draft = { kind: kindOfItem, index: list.push(item) - 1, item, lines: from, verified: false, failed: false }
+    drafts.push(draft)
+    return draft
+  }
+  const source = (from: TLine[]) => ({
+    account,
+    original: { text: from.map((l) => l.text), page: from[0].page, ...(from[0].ocr ? { recognisedFromImage: true } : {}) },
+    location: { ...(options.fileName ? { file: options.fileName } : {}), page: from[0].page, row: from[0].row },
+  })
+  const reject = (row: { lines: TLine[] }, message: string) => {
+    for (const l of row.lines) unread.set(l, message)
+    batch.errors.push({ message, original: row.lines.map((l) => l.text), location: source(row.lines).location })
+  }
+  const dateOf = (p: PrintedDate, warnings: string[]): ISODate | null => {
+    const d = resolveDate(p, style.order, period)
+    if (d && (period.from && d < addDays(period.from, -60) || period.to && d > addDays(period.to, 5))) warnings.push('The date is outside the statement period.')
+    return d
+  }
+
+  const balances: { draft: Draft; role: 'opening' | 'closing' }[] = []
+  const balance = (role: 'opening' | 'closing', at: Segment['opening'], cents: Cents | undefined, date: ISODate | undefined) => {
+    if (!at || cents === undefined) return
+    if (!date) { batch.warnings.push(`The ${role} balance was used to check the transactions but not recorded, because its date is not stated.`); return }
+    const item: SourceBalance = { ...source([at.line]), date, balance: cents, role }
+    balances.push({ role, draft: add('balances', batch.balances, item, [at.line]) })
+  }
+  balance('opening', s.opening, opening, period.from)
+  balance('closing', s.closing, closing, period.to)
+  const settle = (agrees: boolean) => { for (const b of balances) { b.draft.verified = agrees; b.draft.failed = !agrees } }
+  return { ...doc, s, own, owed, opening, closing, drafts, balances, add, source, reject, dateOf, check, settle }
+}
+type Book = ReturnType<typeof openBook>
+
+const buildAccount = (doc: Doc, s: Segment, ids: Set<string>) => {
+  const b = openBook(doc, s, ids)
+  if (b.own === 'bank' || b.own === 'card') buildTransactions(b)
+  else buildInvestments(b)
+  buildHoldings(b)
+  finishBook(b)
+}
+
+function buildTransactions(b: Book) {
+  const { batch, style, unread, s, own, owed, opening, closing, add, source, reject, dateOf, check, settle } = b
+  const listed = new Set(s.rows.filter((r) => r.table?.type !== 'checks' && r.check).map((r) => r.check))
+  const rows = s.rows.filter((r) => {
+    // Some banks list checks twice: in the activity and again in number order.
+    if (r.table?.type !== 'checks' || !r.check || !listed.has(r.check)) return true
+    const twin = s.rows.find((o) => o !== r && o.check === r.check && amountOf(style, o) !== undefined && abs(amountOf(style, o)!) === abs(amountOf(style, r) ?? NaN))
+    if (!twin) return true
+    batch.warnings.push(`Check ${r.check} is listed twice on the statement and was read once.`)
+    return false
+  })
+  const styles = signStyles(style, rows)
+  const money = rows.flatMap((r): { row: Row; cents?: Cents; balance?: Cents }[] => {
+    const cents = directed(style, r, styles, own)
+    const b = r.values.get('balance')?.money
+    return [{ row: r, cents, balance: b && (owed ? -b.cents || 0 : b.cents) }]
+  })
+  directFromBalances(money, opening)
+  if (owed) settleCardSigns(money, opening, closing)
+
+  const txs: TxDraft[] = []
+  let undirected = 0
+  for (const m of money) {
+    const { row } = m
+    const printed = amountOf(style, row)
+    const warnings: string[] = []
+    const date = row.date && dateOf(row.second?.role === 'posted' ? row.second.date : row.date, warnings)
+    const authorized = row.second?.role === 'posted' ? dateOf(row.date!, []) : null
+    const description = clean(row.desc.join(' ')) || (row.check ? `Check ${row.check}` : '')
+    if (printed === undefined) { reject(row, 'No amount could be read on this line.'); undirected++; continue }
+    if (printed === 0) { for (const l of row.lines) unread.set(l, 'The amount is zero.'); continue }
+    if (!date) { reject(row, 'The year of this date is not stated.'); undirected++; continue }
+    if (m.cents === undefined) { reject(row, 'The statement does not show whether this is money in or out.'); undirected++; continue }
+    if (!description) warnings.push('No description was found.')
+    if (row.carried) warnings.push('The date was printed once for several lines; this line uses the one above.')
+    if (row.unclearColumn) warnings.push('The amount sits between two columns.')
+    const tx: SourceTransaction = { ...source(row.lines), date, amount: m.cents, description }
+    if (authorized && authorized !== date) tx.authorizedDate = authorized
+    if (row.type) {
+      if (row.table?.columns.some((c) => c.role === 'type' && /category/i.test(c.text))) tx.category = row.type
+      else tx.memo = row.type
     }
+    if (row.check) tx.checkNumber = row.check
+    if (row.section?.pending) tx.pending = true
+    if (warnings.length) tx.warnings = warnings
+    txs.push({ row, tx, draft: add('transactions', batch.transactions, tx, row.lines), balance: m.balance })
+  }
+  const posted = txs.filter((t) => !t.tx.pending)
 
-    const drafts: Draft[] = []
-    const add = <T extends Draft['item']>(kindOfItem: Draft['kind'], list: T[], item: T, from: TLine[]): Draft => {
-      const draft = { kind: kindOfItem, index: list.push(item) - 1, item, lines: from, verified: false, failed: false }
-      drafts.push(draft)
-      return draft
-    }
-    const source = (from: TLine[]) => ({
-      account,
-      original: { text: from.map((l) => l.text), page: from[0].page, ...(from[0].ocr ? { recognisedFromImage: true } : {}) },
-      location: { ...(options.fileName ? { file: options.fileName } : {}), page: from[0].page, row: from[0].row },
+  const bySection = new Map<Section | null, TxDraft[]>()
+  for (const x of posted) { const same = bySection.get(x.row.section); if (same) same.push(x); else bySection.set(x.row.section, [x]) }
+  const unreadable = new Set(rows.filter((r) => amountOf(style, r) === undefined).map((r) => r.section))
+  for (const t of s.totals.filter((x) => x.role === 'rows' && x.count > 0)) {
+    const mine = bySection.get(t.section) ?? []
+    if (!t.section || !mine.length || unreadable.has(t.section)) continue
+    const agrees = check({
+      kind: 'section-total', expected: abs(t.cents), actual: abs(mine.reduce((n, x) => n + x.tx.amount, 0)), box: boxOf(t.line),
+      message: `Lines under "${t.section.title}" against its printed total.`,
     })
-    const reject = (row: { lines: TLine[] }, message: string) => {
-      for (const l of row.lines) unread.set(l, message)
-      batch.errors.push({ message, original: row.lines.map((l) => l.text), location: source(row.lines).location })
-    }
-    const dateOf = (p: PrintedDate, warnings: string[]): ISODate | null => {
-      const d = resolveDate(p, style.order, period)
-      if (d && (period.from && d < addDays(period.from, -60) || period.to && d > addDays(period.to, 5))) warnings.push('The date is outside the statement period.')
-      return d
-    }
+    // A total proves the amounts, but only the balances prove their direction.
+    for (const x of mine) { if (agrees) x.draft.verified = true; else x.draft.failed = true }
+  }
 
-    const balances: { draft: Draft; role: 'opening' | 'closing' }[] = []
-    const balance = (role: 'opening' | 'closing', at: Segment['opening'], cents: Cents | undefined, date: ISODate | undefined) => {
-      if (!at || cents === undefined) return
-      if (!date) { batch.warnings.push(`The ${role} balance was used to check the transactions but not recorded, because its date is not stated.`); return }
-      const item: SourceBalance = { ...source([at.line]), date, balance: cents, role }
-      balances.push({ role, draft: add('balances', batch.balances, item, [at.line]) })
-    }
-    balance('opening', s.opening, opening, period.from)
-    balance('closing', s.closing, closing, period.to)
-    const settle = (agrees: boolean) => { for (const b of balances) { b.draft.verified = agrees; b.draft.failed = !agrees } }
-
-    if (own === 'bank' || own === 'card') buildTransactions()
-    else buildInvestments()
-    buildHoldings()
-    if (s.vested) {
-      if (!period.to) reject({ lines: [s.vested.line] }, 'The vested amount has no date.')
+  const running = runningBalance(posted, opening)
+  if (running) {
+    for (const r of running) {
+      if (r.difference === 0) for (const x of r.rows) { x.draft.verified = true; x.draft.failed = false }
       else {
-        add('retirement', batch.retirement, {
-          ...source([s.vested.line]), asOf: period.to,
-          ...(s.vested.cents === undefined ? {} : { vestedBalance: s.vested.cents }), ...(s.vested.ratio === undefined ? {} : { vestedRatio: s.vested.ratio }),
-        }, [s.vested.line])
+        const at = r.rows.at(-1)!
+        check({ kind: 'running-balance', expected: r.expected, actual: r.expected + r.difference, box: boxOf(at.row.lines[0]), message: 'Running balance against the lines before it.' })
+        for (const x of r.rows) x.draft.failed = true
       }
     }
-
-    for (const d of drafts) {
-      const ocr = d.lines.some((l) => l.ocr)
-      const warned = (d.item.warnings?.length ?? 0) > 0
-      d.item.confidence = ocr ? (d.failed ? 0.25 : d.verified && !warned ? 0.7 : 0.4) : d.failed ? 0.4 : d.verified ? (warned ? 0.75 : 0.95) : warned ? 0.5 : 0.6
-      pageReview.get(d.lines[0].page)?.items.push({
-        kind: d.kind, index: d.index, text: d.lines.map((l) => l.text).join('\n'), boxes: d.lines.map(boxOf), confidence: d.item.confidence, ocr,
-      })
-    }
-
-    function buildTransactions() {
-      const listed = new Set(s.rows.filter((r) => r.table?.type !== 'checks' && r.check).map((r) => r.check))
-      const rows = s.rows.filter((r) => {
-        // Some banks list checks twice: in the activity and again in number order.
-        if (r.table?.type !== 'checks' || !r.check || !listed.has(r.check)) return true
-        const twin = s.rows.find((o) => o !== r && o.check === r.check && amountOf(o) !== undefined && abs(amountOf(o)!) === abs(amountOf(r) ?? NaN))
-        if (!twin) return true
-        batch.warnings.push(`Check ${r.check} is listed twice on the statement and was read once.`)
-        return false
-      })
-      const styles = signStyles(rows)
-      const money = rows.flatMap((r): { row: Row; cents?: Cents; balance?: Cents }[] => {
-        const cents = directed(r, styles, own)
-        const b = r.values.get('balance')?.money
-        return [{ row: r, cents, balance: b && (owed ? -b.cents || 0 : b.cents) }]
-      })
-      directFromBalances(money, opening)
-      if (owed) settleCardSigns(money, opening, closing)
-
-      const txs: TxDraft[] = []
-      let undirected = 0
-      for (const m of money) {
-        const { row } = m
-        const printed = amountOf(row)
-        const warnings: string[] = []
-        const date = row.date && dateOf(row.second?.role === 'posted' ? row.second.date : row.date, warnings)
-        const authorized = row.second?.role === 'posted' ? dateOf(row.date!, []) : null
-        const description = clean(row.desc.join(' ')) || (row.check ? `Check ${row.check}` : '')
-        if (printed === undefined) { reject(row, 'No amount could be read on this line.'); undirected++; continue }
-        if (printed === 0) { for (const l of row.lines) unread.set(l, 'The amount is zero.'); continue }
-        if (!date) { reject(row, 'The year of this date is not stated.'); undirected++; continue }
-        if (m.cents === undefined) { reject(row, 'The statement does not show whether this is money in or out.'); undirected++; continue }
-        if (!description) warnings.push('No description was found.')
-        if (row.carried) warnings.push('The date was printed once for several lines; this line uses the one above.')
-        if (row.unclearColumn) warnings.push('The amount sits between two columns.')
-        const tx: SourceTransaction = { ...source(row.lines), date, amount: m.cents, description }
-        if (authorized && authorized !== date) tx.authorizedDate = authorized
-        if (row.type) {
-          if (row.table?.columns.some((c) => c.role === 'type' && /category/i.test(c.text))) tx.category = row.type
-          else tx.memo = row.type
-        }
-        if (row.check) tx.checkNumber = row.check
-        if (row.section?.pending) tx.pending = true
-        if (warnings.length) tx.warnings = warnings
-        txs.push({ row, tx, draft: add('transactions', batch.transactions, tx, row.lines), balance: m.balance })
-      }
-      const posted = txs.filter((t) => !t.tx.pending)
-
-      const bySection = new Map<Section | null, TxDraft[]>()
-      for (const x of posted) { const same = bySection.get(x.row.section); if (same) same.push(x); else bySection.set(x.row.section, [x]) }
-      const unreadable = new Set(rows.filter((r) => amountOf(r) === undefined).map((r) => r.section))
-      for (const t of s.totals.filter((x) => x.role === 'rows' && x.count > 0)) {
-        const mine = bySection.get(t.section) ?? []
-        if (!t.section || !mine.length || unreadable.has(t.section)) continue
-        const agrees = check({
-          kind: 'section-total', expected: abs(t.cents), actual: abs(mine.reduce((n, x) => n + x.tx.amount, 0)), box: boxOf(t.line),
-          message: `Lines under "${t.section.title}" against its printed total.`,
-        })
-        // A total proves the amounts, but only the balances prove their direction.
-        for (const x of mine) { if (agrees) x.draft.verified = true; else x.draft.failed = true }
-      }
-
-      const running = runningBalance(posted, opening)
-      if (running) {
-        for (const r of running) {
-          if (r.difference === 0) for (const x of r.rows) { x.draft.verified = true; x.draft.failed = false }
-          else {
-            const at = r.rows.at(-1)!
-            check({ kind: 'running-balance', expected: r.expected, actual: r.expected + r.difference, box: boxOf(at.row.lines[0]), message: 'Running balance against the lines before it.' })
-            for (const x of r.rows) x.draft.failed = true
-          }
-        }
-        if (running.every((r) => r.difference === 0)) {
-          const last = running.at(-1)!
-          check({ kind: 'running-balance', expected: last.expected, actual: last.expected, message: `All ${running.length} printed running balances agree.` })
-        }
-      }
-
-      if (opening !== undefined && closing !== undefined) {
-        const actual = opening + posted.reduce((n, x) => n + x.tx.amount, 0)
-        const agrees = check({
-          kind: 'opening-closing', expected: closing, actual,
-          message: undirected ? `Opening balance plus transactions against the closing balance; ${undirected} lines could not be used.` : 'Opening balance plus transactions against the closing balance.',
-        })
-        settle(agrees)
-        if (agrees) for (const x of posted) { x.draft.verified = true; x.draft.failed = false }
-        else {
-          const proved = new Set(running?.filter((r) => r.difference === 0).flatMap((r) => r.rows))
-          for (const x of posted) if (!proved.has(x)) { x.draft.verified = false; x.draft.failed = true }
-          batch.warnings.push('The transactions found do not add up to the closing balance. The statement check shows by how much.')
-        }
-      } else if (posted.length) batch.warnings.push('The statement gave no opening and closing balance to check the transactions against.')
-    }
-
-    function buildInvestments() {
-      const cash: Cents[] = []
-      let cashKnown = true
-      const activities: { draft: Draft; item: SourceActivity }[] = []
-      for (const row of s.rows) {
-        const warnings: string[] = []
-        const date = row.date && dateOf(row.date, warnings)
-        if (!date) { reject(row, 'The year of this date is not stated.'); cashKnown = false; continue }
-        const description = clean(row.desc.join(' '))
-        const amount = row.values.get('debit') ?? row.values.get('credit') ?? row.values.get('amount')
-        const printed = amount && parseColumnMoney(amount.text, style.mark)
-        const signPrinted = amount?.money?.sign
-        const column = row.values.has('debit') ? -1 : row.values.has('credit') ? 1 : undefined
-        const quantity = row.values.get('quantity')
-        const q = quantity && parseNumber(quantity.text, style.mark)
-        const direction = column ?? (signPrinted ? (signPrinted === '-' || signPrinted === 'DR' ? -1 : 1) : undefined)
-        const security = securityOf(row)
-        const context: ActionContext = {
-          security: q || row.symbol ? security?.name : undefined, symbol: row.symbol, quantity: !!q && !isZero(q), negativeQuantity: isNegative(q ?? undefined),
-          ...(typeof printed === 'number' ? { cash: (direction ?? 1) * abs(printed) } : {}),
-        }
-        const named = actionOf(row.type ?? '', context) ?? actionOf(description, context) ?? actionOf(row.section?.title ?? '', context)
-        if (named?.review) warnings.push(named.review)
-        let activity = named?.kind
-        if (activity === 'transfer') {
-          const way = direction ?? (/\b(in|deposit|received|from)\b/i.test(description) ? 1 : /\b(out|to|sent)\b/i.test(description) ? -1 : row.section?.sign)
-          if (!way) { reject(row, 'The statement does not show whether this moved in or out.'); cashKnown = false; continue }
-          activity = way > 0 ? 'transfer-in' : 'transfer-out'
-        }
-        const item: SourceActivity = { ...source(row.lines), date, kind: (activity as SourceActivity['kind'] | undefined) ?? 'other', description: description || row.type || '' }
-        if (!activity) warnings.push('The type of activity was not recognised.')
-        if (row.second?.role === 'settle') { const d = dateOf(row.second.date, []); if (d) item.settlementDate = d }
-        if (security && (q || row.symbol)) item.security = security
-        if (q) item.quantity = q.replace(/^-/, '')
-        const price = row.values.get('price')
-        const p = price && parseNumber(price.text, style.mark)
-        if (p) item.price = p
-        const fee = row.values.get('fee')
-        const f = fee && parseColumnMoney(fee.text, style.mark)
-        if (f) item.fee = abs(f)
-        if (item.kind === 'contribution') {
-          const from = readContributionSource(`${row.type ?? ''} ${description} ${row.section?.title ?? ''}`)
-          if (from) item.contribution = from
-          else warnings.push('The statement does not say what kind of contribution this is.')
-        }
-        if (printed !== undefined && printed !== null) {
-          const usual = CASH_SIGN[item.kind]
-          // Buys and sells are often printed as plain amounts; for the rest a printed minus is a reversal.
-          const way = item.kind === 'buy' || item.kind === 'sell' ? usual : column ?? (direction === -1 ? -1 : usual ?? direction)
-          if (way) { item.cash = way * abs(printed) || 0; if (usual && way !== usual) warnings.push('The sign is the opposite of what is usual for this activity.') }
-          else warnings.push('The statement does not show whether cash went in or out.')
-        } else if (amount || !q) { reject(row, 'No amount could be read on this line.'); cashKnown = false; continue }
-        if (item.cash === undefined) cashKnown = false
-        else cash.push(item.cash)
-        if (row.unclearColumn) warnings.push('A figure on this line could not be matched to a column with certainty.')
-        if (row.carried) warnings.push('The date was printed once for several lines; this line uses the one above.')
-        if (warnings.length) item.warnings = warnings
-        const draft = add('activities', batch.activities, item, row.lines)
-        if (q && p && printed && ['buy', 'sell', 'reinvest'].includes(item.kind)) {
-          const net = item.fee ? abs(printed) + (item.kind === 'sell' ? item.fee : -item.fee) : abs(printed)
-          if (checkTotal(q, p, net) === 'match') draft.verified = true
-          else {
-            draft.failed = true
-            check({ kind: 'quantity-price', expected: product(q, p), actual: net, box: boxOf(row.lines[0]), message: 'Amount against quantity times price.' })
-          }
-        }
-        activities.push({ draft, item })
-      }
-      if (s.cashOpening !== undefined && s.cashClosing !== undefined && activities.length) {
-        const agrees = check({
-          kind: 'cash-balance', expected: s.cashClosing, actual: s.cashOpening + cash.reduce((a, b) => a + b, 0),
-          message: cashKnown ? 'Opening cash plus activity against closing cash.' : 'Opening cash plus activity against closing cash; some lines had no usable amount.',
-        })
-        for (const a of activities) { if (agrees) a.draft.verified = true; else if (!a.draft.verified) a.draft.failed = true }
-      }
-      buildPeriodTotals(activities)
-    }
-
-    /** Plans usually print totals for the period rather than dated entries. */
-    function buildPeriodTotals(dated: { draft: Draft; item: SourceActivity }[]) {
-      const datedSum = (k: SourceActivity['kind']) => dated.filter((a) => a.item.kind === k)
-      const unique = new Map<string, Segment['contributions'][number]>()
-      for (const c of s.contributions) {
-        const key = c.label.toLowerCase()
-        const other = unique.get(key)
-        if (!other) unique.set(key, c)
-        else if (other.cents !== c.cents) unread.set(c.line, `The statement shows "${c.label}" more than once with different amounts. The first was used.`)
-      }
-      let list = [...unique.values()]
-      const sum = (cs: { cents: Cents }[]) => cs.reduce((n, c) => n + c.cents, 0)
-      const isTotal = (c: { label: string }) => /^total|^(your )?contributions?$/i.test(c.label)
-      /** A heading figure such as "Employer contributions" that later lines may break down. */
-      const isParent = (c: { label: string }) => !isTotal(c) && (readContributionSource(c.label) === undefined || /^(employer|company)( contributions?)?$/i.test(c.label))
-      const specific = list.filter((c) => !isTotal(c) && !isParent(c))
-      const drop = (c: Segment['contributions'][number], parts: Segment['contributions']) => {
-        if (sum(parts) === c.cents) s.facts.push(fact('summary', c.label, c.line, c.cents))
-        else unread.set(c.line, 'This total does not match the contributions listed. It was not imported.')
-        return false
-      }
-      list = list.filter((c) => {
-        if (!isParent(c)) return true
-        const side = /employer|company/i.test(c.label) ? /^employer/ : /^(employee|after-tax)/
-        const parts = specific.filter((p) => side.test(readContributionSource(p.label)!))
-        return parts.length ? drop(c, parts) : true
-      })
-      const parts = list.filter((c) => !isTotal(c))
-      if (parts.length) list = list.filter((c) => !isTotal(c) || drop(c, parts))
-      const totals: { draft: Draft; cash: Cents }[] = []
-      const push = (item: Omit<SourceActivity, 'account' | 'original' | 'location' | 'date'>, line: TLine, warnings: string[]) => {
-        if (!period.to) return reject({ lines: [line] }, 'The statement date is not known, so this total has no date.')
-        const full: SourceActivity = { ...source([line]), date: period.to, ...item, warnings: ['A total for the period. It is dated the last day of the statement.', ...warnings] }
-        totals.push({ draft: add('activities', batch.activities, full, [line]), cash: item.cash! })
-      }
-      if (!datedSum('contribution').length) {
-        for (const c of list) {
-          if (!c.cents) continue
-          const from = readContributionSource(c.label)
-          push({ kind: 'contribution', cash: c.cents, description: c.label, ...(from ? { contribution: from } : {}) }, c.line,
-            [...(from ? [] : ['The statement does not say what kind of contribution this is.']), ...(c.cents < 0 ? ['The amount is negative, which usually means a correction.'] : [])])
-        }
-      } else for (const c of list) s.facts.push(fact('summary', c.label, c.line, c.cents))
-      for (const f of s.flows) {
-        if (!f.cents) continue
-        if (own !== 'retirement' || datedSum(f.kind).length) { s.facts.push(fact(f.kind === 'fee' ? 'fees' : 'summary', f.label, f.line, f.cents)); continue }
-        push({ kind: f.kind, cash: -abs(f.cents), description: f.label }, f.line, [])
-      }
-      if (own !== 'retirement' || opening === undefined || closing === undefined || !s.gains.length) return
-      const moved = dated.filter((a) => ['contribution', 'distribution', 'fee', 'transfer-in', 'transfer-out'].includes(a.item.kind))
-      const entries = [...totals.map((t) => t.cash), ...moved.map((a) => a.item.cash ?? 0)]
-      const agrees = check({
-        kind: 'opening-closing', expected: closing, actual: [opening, ...entries, ...s.gains].reduce((a, b) => a + b, 0),
-        message: 'Opening value plus contributions, withdrawals, fees and gains against the closing value.',
-      })
-      settle(agrees)
-      for (const { draft } of [...totals, ...moved]) { draft.verified ||= agrees; draft.failed ||= !agrees }
-      if (!agrees) batch.warnings.push('The activity found does not explain the change in account value. Some lines may not have been understood.')
-    }
-
-    function buildHoldings() {
-      if (!s.holdings.length) return
-      const kept: { draft: Draft; value?: Cents }[] = []
-      let complete = true
-      let value = s.cashHeld
-      for (const row of s.holdings) {
-        const v = row.values.get('balance')
-        const cents = v && parseColumnMoney(v.text, style.mark)
-        const quantity = row.values.get('quantity')
-        const q = quantity && parseNumber(quantity.text, style.mark)
-        const security = securityOf(row)
-        if (row.table?.clash) { reject(row, 'Two columns have the same heading, so it is not clear which figure is current.'); complete = false; continue }
-        if (!q && typeof cents === 'number' && isSubtotal(row, s.holdings)) { reject(row, 'This looks like a subtotal of the holdings beside it. It was not imported.'); continue }
-        if (typeof cents === 'number') value += cents
-        else complete = false
-        if (!security) { reject(row, 'This holding has no name.'); continue }
-        if (!q && typeof cents !== 'number') { reject(row, 'Neither the value nor the number of units of this holding could be read.'); continue }
-        if (!period.to) { reject(row, 'The date of this holding is not known.'); continue }
-        const price = row.values.get('price')
-        const p = price && parseNumber(price.text, style.mark)
-        const cost = row.values.get('cost')
-        const c = cost && parseColumnMoney(cost.text, style.mark)
-        const warnings: string[] = []
-        if (cost && cost.kind !== 'blank' && c === null) warnings.push('The cost basis could not be read.')
-        if (row.unclearColumn) warnings.push('A figure on this line could not be matched to a column with certainty.')
-        if (!q) warnings.push(quantity && quantity.kind !== 'blank' ? 'The number of units could not be read.' : 'The statement shows only a value, not a number of shares or units.')
-        const draft = add('holdings', batch.holdings, {
-          ...source(row.lines), security, date: period.to, ...(q ? { quantity: q } : {}),
-          ...(p ? { price: p } : {}), ...(typeof cents === 'number' ? { value: cents } : {}), ...(typeof c === 'number' ? { costBasis: c } : {}),
-          ...(warnings.length ? { warnings } : {}),
-        }, row.lines)
-        if (q && p && typeof cents === 'number') {
-          const total = checkTotal(q, p, cents)
-          // Bonds are quoted per 100 of face value.
-          if (total === 'match' || (security.kind === 'bond' && total === 'per-hundred')) draft.verified = true
-          else {
-            draft.failed = true
-            check({ kind: 'quantity-price', expected: product(q, p), actual: cents, box: boxOf(row.lines[0]), message: `Value of ${security.name} against quantity times price.` })
-          }
-        }
-        kept.push({ draft, value: typeof cents === 'number' ? cents : undefined })
-      }
-      const printed = s.totals.filter((t) => t.role === 'holdings')
-      const target = printed.find((t) => t.cents === value) ?? printed.at(-1)
-      const expected = target?.cents ?? closing
-      if (expected === undefined || !complete) return
-      const agrees = check({ kind: 'holdings-total', expected, actual: value, ...(target ? { box: boxOf(target.line) } : {}), message: 'Holdings against their printed total.' })
-      if (!balances.some((b) => b.draft.verified) && agrees && expected === closing) for (const b of balances) if (b.role === 'closing') b.draft.verified = true
-      if (agrees) for (const k of kept) if (!k.draft.failed) k.draft.verified = true
+    if (running.every((r) => r.difference === 0)) {
+      const last = running.at(-1)!
+      check({ kind: 'running-balance', expected: last.expected, actual: last.expected, message: `All ${running.length} printed running balances agree.` })
     }
   }
 
-  /** Asset class lines such as "Equities 9,000.00" repeat the value of the holdings above or below them. */
-  function isSubtotal(row: Row, all: Row[]): boolean {
-    const cents = (r: Row) => { const t = r.values.get('balance'); return (t && parseColumnMoney(t.text, style.mark)) ?? null }
-    const units = (r: Row) => { const t = r.values.get('quantity'); return t !== undefined && parseNumber(t.text, style.mark) !== null }
-    const at = all.indexOf(row)
-    const target = cents(row)
-    if (!target) return false
-    for (const step of [-1, 1]) {
-      let sum = 0
-      for (let n = 1; n <= 50; n++) {
-        const other = all[at + step * n]
-        const value = other && other.table === row.table ? cents(other) : null
-        if (value === null) break
-        sum += value
-        // Two funds can share a value, so one neighbour is only evidence when it is a full holding.
-        if (sum === target && (n > 1 || units(other))) return true
+  if (opening !== undefined && closing !== undefined) {
+    const actual = opening + posted.reduce((n, x) => n + x.tx.amount, 0)
+    const agrees = check({
+      kind: 'opening-closing', expected: closing, actual,
+      message: undirected ? `Opening balance plus transactions against the closing balance; ${undirected} lines could not be used.` : 'Opening balance plus transactions against the closing balance.',
+    })
+    settle(agrees)
+    if (agrees) for (const x of posted) { x.draft.verified = true; x.draft.failed = false }
+    else {
+      const proved = new Set(running?.filter((r) => r.difference === 0).flatMap((r) => r.rows))
+      for (const x of posted) if (!proved.has(x)) { x.draft.verified = false; x.draft.failed = true }
+      batch.warnings.push('The transactions found do not add up to the closing balance. The statement check shows by how much.')
+    }
+  } else if (posted.length) batch.warnings.push('The statement gave no opening and closing balance to check the transactions against.')
+}
+
+function buildInvestments(b: Book) {
+  const { batch, style, s, add, source, reject, dateOf, check } = b
+  const cash: Cents[] = []
+  let cashKnown = true
+  const activities: { draft: Draft; item: SourceActivity }[] = []
+  for (const row of s.rows) {
+    const warnings: string[] = []
+    const date = row.date && dateOf(row.date, warnings)
+    if (!date) { reject(row, 'The year of this date is not stated.'); cashKnown = false; continue }
+    const description = clean(row.desc.join(' '))
+    const amount = row.values.get('debit') ?? row.values.get('credit') ?? row.values.get('amount')
+    const printed = amount && parseColumnMoney(amount.text, style.mark)
+    const signPrinted = amount?.money?.sign
+    const column = row.values.has('debit') ? -1 : row.values.has('credit') ? 1 : undefined
+    const quantity = row.values.get('quantity')
+    const q = quantity && parseNumber(quantity.text, style.mark)
+    const direction = column ?? (signPrinted ? (signPrinted === '-' || signPrinted === 'DR' ? -1 : 1) : undefined)
+    const security = securityOf(row)
+    const context: ActionContext = {
+      security: q || row.symbol ? security?.name : undefined, symbol: row.symbol, quantity: !!q && !isZero(q), negativeQuantity: isNegative(q ?? undefined),
+      ...(typeof printed === 'number' ? { cash: (direction ?? 1) * abs(printed) } : {}),
+    }
+    const named = actionOf(row.type ?? '', context) ?? actionOf(description, context) ?? actionOf(row.section?.title ?? '', context)
+    if (named?.review) warnings.push(named.review)
+    let activity = named?.kind
+    if (activity === 'transfer') {
+      const way = direction ?? (/\b(in|deposit|received|from)\b/i.test(description) ? 1 : /\b(out|to|sent)\b/i.test(description) ? -1 : row.section?.sign)
+      if (!way) { reject(row, 'The statement does not show whether this moved in or out.'); cashKnown = false; continue }
+      activity = way > 0 ? 'transfer-in' : 'transfer-out'
+    }
+    const item: SourceActivity = { ...source(row.lines), date, kind: (activity as SourceActivity['kind'] | undefined) ?? 'other', description: description || row.type || '' }
+    if (!activity) warnings.push('The type of activity was not recognised.')
+    if (row.second?.role === 'settle') { const d = dateOf(row.second.date, []); if (d) item.settlementDate = d }
+    if (security && (q || row.symbol)) item.security = security
+    if (q) item.quantity = q.replace(/^-/, '')
+    const price = row.values.get('price')
+    const p = price && parseNumber(price.text, style.mark)
+    if (p) item.price = p
+    const fee = row.values.get('fee')
+    const f = fee && parseColumnMoney(fee.text, style.mark)
+    if (f) item.fee = abs(f)
+    if (item.kind === 'contribution') {
+      const from = readContributionSource(`${row.type ?? ''} ${description} ${row.section?.title ?? ''}`)
+      if (from) item.contribution = from
+      else warnings.push('The statement does not say what kind of contribution this is.')
+    }
+    if (printed !== undefined && printed !== null) {
+      const usual = CASH_SIGN[item.kind]
+      // Buys and sells are often printed as plain amounts; for the rest a printed minus is a reversal.
+      const way = item.kind === 'buy' || item.kind === 'sell' ? usual : column ?? (direction === -1 ? -1 : usual ?? direction)
+      if (way) { item.cash = way * abs(printed) || 0; if (usual && way !== usual) warnings.push('The sign is the opposite of what is usual for this activity.') }
+      else warnings.push('The statement does not show whether cash went in or out.')
+    } else if (amount || !q) { reject(row, 'No amount could be read on this line.'); cashKnown = false; continue }
+    if (item.cash === undefined) cashKnown = false
+    else cash.push(item.cash)
+    if (row.unclearColumn) warnings.push('A figure on this line could not be matched to a column with certainty.')
+    if (row.carried) warnings.push('The date was printed once for several lines; this line uses the one above.')
+    if (warnings.length) item.warnings = warnings
+    const draft = add('activities', batch.activities, item, row.lines)
+    if (q && p && printed && ['buy', 'sell', 'reinvest'].includes(item.kind)) {
+      const net = item.fee ? abs(printed) + (item.kind === 'sell' ? item.fee : -item.fee) : abs(printed)
+      if (checkTotal(q, p, net) === 'match') draft.verified = true
+      else {
+        draft.failed = true
+        check({ kind: 'quantity-price', expected: product(q, p), actual: net, box: boxOf(row.lines[0]), message: 'Amount against quantity times price.' })
       }
     }
+    activities.push({ draft, item })
+  }
+  if (s.cashOpening !== undefined && s.cashClosing !== undefined && activities.length) {
+    const agrees = check({
+      kind: 'cash-balance', expected: s.cashClosing, actual: s.cashOpening + cash.reduce((a, b) => a + b, 0),
+      message: cashKnown ? 'Opening cash plus activity against closing cash.' : 'Opening cash plus activity against closing cash; some lines had no usable amount.',
+    })
+    for (const a of activities) { if (agrees) a.draft.verified = true; else if (!a.draft.verified) a.draft.failed = true }
+  }
+  buildPeriodTotals(b, activities)
+}
+
+/** Plans usually print totals for the period rather than dated entries. */
+function buildPeriodTotals(b: Book, dated: { draft: Draft; item: SourceActivity }[]) {
+  const { batch, period, unread, s, own, opening, closing, add, source, reject, check, settle } = b
+  const datedSum = (k: SourceActivity['kind']) => dated.filter((a) => a.item.kind === k)
+  const unique = new Map<string, Segment['contributions'][number]>()
+  for (const c of s.contributions) {
+    const key = c.label.toLowerCase()
+    const other = unique.get(key)
+    if (!other) unique.set(key, c)
+    else if (other.cents !== c.cents) unread.set(c.line, `The statement shows "${c.label}" more than once with different amounts. The first was used.`)
+  }
+  let list = [...unique.values()]
+  const sum = (cs: { cents: Cents }[]) => cs.reduce((n, c) => n + c.cents, 0)
+  const isTotal = (c: { label: string }) => /^total|^(your )?contributions?$/i.test(c.label)
+  /** A heading figure such as "Employer contributions" that later lines may break down. */
+  const isParent = (c: { label: string }) => !isTotal(c) && (readContributionSource(c.label) === undefined || /^(employer|company)( contributions?)?$/i.test(c.label))
+  const specific = list.filter((c) => !isTotal(c) && !isParent(c))
+  const drop = (c: Segment['contributions'][number], parts: Segment['contributions']) => {
+    if (sum(parts) === c.cents) s.facts.push(fact('summary', c.label, c.line, c.cents))
+    else unread.set(c.line, 'This total does not match the contributions listed. It was not imported.')
     return false
   }
-
-  function amountOf(r: Row): Cents | undefined {
-    const t = r.values.get('debit') ?? r.values.get('credit') ?? r.values.get('amount')
-    return t?.money?.cents ?? (t ? parseColumnMoney(t.text, style.mark) ?? undefined : undefined)
+  list = list.filter((c) => {
+    if (!isParent(c)) return true
+    const side = /employer|company/i.test(c.label) ? /^employer/ : /^(employee|after-tax)/
+    const parts = specific.filter((p) => side.test(readContributionSource(p.label)!))
+    return parts.length ? drop(c, parts) : true
+  })
+  const parts = list.filter((c) => !isTotal(c))
+  if (parts.length) list = list.filter((c) => !isTotal(c) || drop(c, parts))
+  const totals: { draft: Draft; cash: Cents }[] = []
+  const push = (item: Omit<SourceActivity, 'account' | 'original' | 'location' | 'date'>, line: TLine, warnings: string[]) => {
+    if (!period.to) return reject({ lines: [line] }, 'The statement date is not known, so this total has no date.')
+    const full: SourceActivity = { ...source([line]), date: period.to, ...item, warnings: ['A total for the period. It is dated the last day of the statement.', ...warnings] }
+    totals.push({ draft: add('activities', batch.activities, full, [line]), cash: item.cash! })
   }
-
-  /** Signed from the account's point of view, or undefined when the page does not say. */
-  function directed(r: Row, styles: ReturnType<typeof signStyles>, own: StatementKind): Cents | undefined {
-    const cents = amountOf(r)
-    if (cents === undefined) return undefined
-    const sign = (r.values.get('debit') ?? r.values.get('credit') ?? r.values.get('amount'))?.money?.sign
-    if (sign === 'CR') return abs(cents)
-    if (sign === 'DR') return -abs(cents)
-    const way = r.values.has('debit') ? -1 : r.values.has('credit') ? 1 : r.section?.sign
-    if (way) {
-      if (sign !== '-') return way * abs(cents)
-      // A minus is only decoration when every line of the group carries one; otherwise it marks a reversal.
-      const column: Role = r.values.has('debit') ? 'debit' : r.values.has('credit') ? 'credit' : 'amount'
-      const allNegative = !styles.get(r.section)!.positive.has(column)
-      const reversal = own === 'card' && column === 'amount' && way === -1 ? true : !allNegative
-      return reversal && !(way === 1 && own === 'card') ? -way * abs(cents) : way * abs(cents)
+  if (!datedSum('contribution').length) {
+    for (const c of list) {
+      if (!c.cents) continue
+      const from = readContributionSource(c.label)
+      push({ kind: 'contribution', cash: c.cents, description: c.label, ...(from ? { contribution: from } : {}) }, c.line,
+        [...(from ? [] : ['The statement does not say what kind of contribution this is.']), ...(c.cents < 0 ? ['The amount is negative, which usually means a correction.'] : [])])
     }
-    if (own === 'card') return -cents || 0
-    if (sign) return cents
-    return styles.get(r.section)!.minus ? cents : undefined
+  } else for (const c of list) s.facts.push(fact('summary', c.label, c.line, c.cents))
+  for (const f of s.flows) {
+    if (!f.cents) continue
+    if (own !== 'retirement' || datedSum(f.kind).length) { s.facts.push(fact(f.kind === 'fee' ? 'fees' : 'summary', f.label, f.line, f.cents)); continue }
+    push({ kind: f.kind, cash: -abs(f.cents), description: f.label }, f.line, [])
   }
+  if (own !== 'retirement' || opening === undefined || closing === undefined || !s.gains.length) return
+  const moved = dated.filter((a) => ['contribution', 'distribution', 'fee', 'transfer-in', 'transfer-out'].includes(a.item.kind))
+  const entries = [...totals.map((t) => t.cash), ...moved.map((a) => a.item.cash ?? 0)]
+  const agrees = check({
+    kind: 'opening-closing', expected: closing, actual: [opening, ...entries, ...s.gains].reduce((a, b) => a + b, 0),
+    message: 'Opening value plus contributions, withdrawals, fees and gains against the closing value.',
+  })
+  settle(agrees)
+  for (const { draft } of [...totals, ...moved]) { draft.verified ||= agrees; draft.failed ||= !agrees }
+  if (!agrees) batch.warnings.push('The activity found does not explain the change in account value. Some lines may not have been understood.')
+}
 
-  /** How each section prints its amounts: columns with a positive one, and whether any carries a minus sign. */
-  function signStyles(rows: Row[]) {
-    const styles = new Map<Section | null, { positive: Set<Role>; minus: boolean }>()
-    for (const r of rows) {
-      const style = styles.get(r.section) ?? { positive: new Set<Role>(), minus: false }
-      styles.set(r.section, style)
-      if ((amountOf(r) ?? 0) > 0) for (const c of ['debit', 'credit', 'amount'] as const) if (r.values.has(c)) style.positive.add(c)
-      if (r.values.get('amount')?.money?.sign === '-') style.minus = true
+function buildHoldings(b: Book) {
+  const { batch, period, style, s, closing, balances, add, source, reject, check } = b
+  if (!s.holdings.length) return
+  const kept: { draft: Draft; value?: Cents }[] = []
+  let complete = true
+  let value = s.cashHeld
+  for (const row of s.holdings) {
+    const v = row.values.get('balance')
+    const cents = v && parseColumnMoney(v.text, style.mark)
+    const quantity = row.values.get('quantity')
+    const q = quantity && parseNumber(quantity.text, style.mark)
+    const security = securityOf(row)
+    if (row.table?.clash) { reject(row, 'Two columns have the same heading, so it is not clear which figure is current.'); complete = false; continue }
+    if (!q && typeof cents === 'number' && isSubtotal(style, row, s.holdings)) { reject(row, 'This looks like a subtotal of the holdings beside it. It was not imported.'); continue }
+    if (typeof cents === 'number') value += cents
+    else complete = false
+    if (!security) { reject(row, 'This holding has no name.'); continue }
+    if (!q && typeof cents !== 'number') { reject(row, 'Neither the value nor the number of units of this holding could be read.'); continue }
+    if (!period.to) { reject(row, 'The date of this holding is not known.'); continue }
+    const price = row.values.get('price')
+    const p = price && parseNumber(price.text, style.mark)
+    const cost = row.values.get('cost')
+    const c = cost && parseColumnMoney(cost.text, style.mark)
+    const warnings: string[] = []
+    if (cost && cost.kind !== 'blank' && c === null) warnings.push('The cost basis could not be read.')
+    if (row.unclearColumn) warnings.push('A figure on this line could not be matched to a column with certainty.')
+    if (!q) warnings.push(quantity && quantity.kind !== 'blank' ? 'The number of units could not be read.' : 'The statement shows only a value, not a number of shares or units.')
+    const draft = add('holdings', batch.holdings, {
+      ...source(row.lines), security, date: period.to, ...(q ? { quantity: q } : {}),
+      ...(p ? { price: p } : {}), ...(typeof cents === 'number' ? { value: cents } : {}), ...(typeof c === 'number' ? { costBasis: c } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    }, row.lines)
+    if (q && p && typeof cents === 'number') {
+      const total = checkTotal(q, p, cents)
+      // Bonds are quoted per 100 of face value.
+      if (total === 'match' || (security.kind === 'bond' && total === 'per-hundred')) draft.verified = true
+      else {
+        draft.failed = true
+        check({ kind: 'quantity-price', expected: product(q, p), actual: cents, box: boxOf(row.lines[0]), message: `Value of ${security.name} against quantity times price.` })
+      }
     }
-    return styles
+    kept.push({ draft, value: typeof cents === 'number' ? cents : undefined })
+  }
+  const printed = s.totals.filter((t) => t.role === 'holdings')
+  const target = printed.find((t) => t.cents === value) ?? printed.at(-1)
+  const expected = target?.cents ?? closing
+  if (expected === undefined || !complete) return
+  const agrees = check({ kind: 'holdings-total', expected, actual: value, ...(target ? { box: boxOf(target.line) } : {}), message: 'Holdings against their printed total.' })
+  if (!balances.some((b) => b.draft.verified) && agrees && expected === closing) for (const b of balances) if (b.role === 'closing') b.draft.verified = true
+  if (agrees) for (const k of kept) if (!k.draft.failed) k.draft.verified = true
+}
+
+/** Confidence of each item, from what the statement's own totals proved. */
+const finishBook = (b: Book) => {
+  const { batch, pageReview, period, s, drafts, add, source, reject } = b
+  if (s.vested) {
+    if (!period.to) reject({ lines: [s.vested.line] }, 'The vested amount has no date.')
+    else {
+      add('retirement', batch.retirement, {
+        ...source([s.vested.line]), asOf: period.to,
+        ...(s.vested.cents === undefined ? {} : { vestedBalance: s.vested.cents }), ...(s.vested.ratio === undefined ? {} : { vestedRatio: s.vested.ratio }),
+      }, [s.vested.line])
+    }
   }
 
-  function securityOf(row: Row): SourceSecurity | undefined {
-    const printed = clean(row.desc.join(' '))
-    const inName = /\(([A-Z]{1,5}(?:\.[A-Z])?)\)/.exec(printed)
-    const cusip = /\bCUSIP:? ?([0-9A-Z]{9})\b/.exec(printed)?.[1] ?? (row.symbol && isCusip(row.symbol) ? row.symbol : undefined)
-    const symbol = row.symbol && row.symbol !== cusip && /^[A-Z][A-Z0-9.]{0,9}$/.test(row.symbol) ? row.symbol : inName?.[1]
-    const name = clean(printed.replace(ACTION, '').replace(inName?.[0] ?? '', '').replace(/\bCUSIP:? ?[0-9A-Z]{9}\b/, '')) || symbol
-    if (!name) return undefined
-    const type = securityKind(name)
-    return { name, ...(symbol ? { symbol } : {}), ...(cusip ? { cusip } : {}), ...(type ? { kind: type } : {}) }
+  for (const d of drafts) {
+    const ocr = d.lines.some((l) => l.ocr)
+    const warned = (d.item.warnings?.length ?? 0) > 0
+    d.item.confidence = ocr ? (d.failed ? 0.25 : d.verified && !warned ? 0.7 : 0.4) : d.failed ? 0.4 : d.verified ? (warned ? 0.75 : 0.95) : warned ? 0.5 : 0.6
+    pageReview.get(d.lines[0].page)?.items.push({
+      kind: d.kind, index: d.index, text: d.lines.map((l) => l.text).join('\n'), boxes: d.lines.map(boxOf), confidence: d.item.confidence, ocr,
+    })
   }
+}
 
+/** Asset class lines such as "Equities 9,000.00" repeat the value of the holdings above or below them. */
+function isSubtotal(style: Style, row: Row, all: Row[]): boolean {
+  const cents = (r: Row) => { const t = r.values.get('balance'); return (t && parseColumnMoney(t.text, style.mark)) ?? null }
+  const units = (r: Row) => { const t = r.values.get('quantity'); return t !== undefined && parseNumber(t.text, style.mark) !== null }
+  const at = all.indexOf(row)
+  const target = cents(row)
+  if (!target) return false
+  for (const step of [-1, 1]) {
+    let sum = 0
+    for (let n = 1; n <= 50; n++) {
+      const other = all[at + step * n]
+      const value = other && other.table === row.table ? cents(other) : null
+      if (value === null) break
+      sum += value
+      // Two funds can share a value, so one neighbour is only evidence when it is a full holding.
+      if (sum === target && (n > 1 || units(other))) return true
+    }
+  }
+  return false
+}
+
+function amountOf(style: Style, r: Row): Cents | undefined {
+  const t = r.values.get('debit') ?? r.values.get('credit') ?? r.values.get('amount')
+  return t?.money?.cents ?? (t ? parseColumnMoney(t.text, style.mark) ?? undefined : undefined)
+}
+
+/** Signed from the account's point of view, or undefined when the page does not say. */
+function directed(style: Style, r: Row, styles: ReturnType<typeof signStyles>, own: StatementKind): Cents | undefined {
+  const cents = amountOf(style, r)
+  if (cents === undefined) return undefined
+  const sign = (r.values.get('debit') ?? r.values.get('credit') ?? r.values.get('amount'))?.money?.sign
+  if (sign === 'CR') return abs(cents)
+  if (sign === 'DR') return -abs(cents)
+  const way = r.values.has('debit') ? -1 : r.values.has('credit') ? 1 : r.section?.sign
+  if (way) {
+    if (sign !== '-') return way * abs(cents)
+    // A minus is only decoration when every line of the group carries one; otherwise it marks a reversal.
+    const column: Role = r.values.has('debit') ? 'debit' : r.values.has('credit') ? 'credit' : 'amount'
+    const allNegative = !styles.get(r.section)!.positive.has(column)
+    const reversal = own === 'card' && column === 'amount' && way === -1 ? true : !allNegative
+    return reversal && !(way === 1 && own === 'card') ? -way * abs(cents) : way * abs(cents)
+  }
+  if (own === 'card') return -cents || 0
+  if (sign) return cents
+  return styles.get(r.section)!.minus ? cents : undefined
+}
+
+/** How each section prints its amounts: columns with a positive one, and whether any carries a minus sign. */
+function signStyles(style: Style, rows: Row[]) {
+  const styles = new Map<Section | null, { positive: Set<Role>; minus: boolean }>()
+  for (const r of rows) {
+    const group = styles.get(r.section) ?? { positive: new Set<Role>(), minus: false }
+    styles.set(r.section, group)
+    if ((amountOf(style, r) ?? 0) > 0) for (const c of ['debit', 'credit', 'amount'] as const) if (r.values.has(c)) group.positive.add(c)
+    if (r.values.get('amount')?.money?.sign === '-') group.minus = true
+  }
+  return styles
+}
+
+function securityOf(row: Row): SourceSecurity | undefined {
+  const printed = clean(row.desc.join(' '))
+  const inName = /\(([A-Z]{1,5}(?:\.[A-Z])?)\)/.exec(printed)
+  const cusip = /\bCUSIP:? ?([0-9A-Z]{9})\b/.exec(printed)?.[1] ?? (row.symbol && isCusip(row.symbol) ? row.symbol : undefined)
+  const symbol = row.symbol && row.symbol !== cusip && /^[A-Z][A-Z0-9.]{0,9}$/.test(row.symbol) ? row.symbol : inName?.[1]
+  const name = clean(printed.replace(ACTION, '').replace(inName?.[0] ?? '', '').replace(/\bCUSIP:? ?[0-9A-Z]{9}\b/, '')) || symbol
+  if (!name) return undefined
+  const type = securityKind(name)
+  return { name, ...(symbol ? { symbol } : {}), ...(cusip ? { cusip } : {}), ...(type ? { kind: type } : {}) }
 }
 
 const LABEL: Record<StatementKind, string> = { bank: 'Bank account', card: 'Credit card', brokerage: 'Brokerage account', retirement: 'Retirement account', unknown: 'Account' }
