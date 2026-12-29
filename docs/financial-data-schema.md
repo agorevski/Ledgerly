@@ -84,7 +84,7 @@ synchronisation that brings nothing new leaves no batch and no records, only its
 | `original` | The row as the source gave it, untouched. Its shape depends on the source |
 | `externalId` | The source's own id |
 | `location` | File, row and page |
-| `fingerprint` | `sourceAccountId`, date, a type letter and the values, joined by a vertical bar. Rows that could not be read start with `invalid` |
+| `fingerprint` | `sourceAccountId`, date, a type letter and the values, joined by a vertical bar. Rows that could not be read start with `invalid`. Built and read only in [`pipeline/fingerprint.ts`](../src/integrations/pipeline/fingerprint.ts) |
 | `outcome` | `created`, `updated`, `matched`, `duplicate`, `review`, `rejected` or `removed` |
 | `targetId` | The transaction, activity, holding, balance or plan detail it became |
 | `applied` | What the pipeline last wrote. If the target differs, the user has edited it |
@@ -101,10 +101,13 @@ A record with outcome `removed` and **no** `targetId` was rolled back, or withdr
 
 ## Ids with a meaning
 
+The first three are built and read only in [`core/ids.ts`](../src/core/ids.ts).
+
 | Prefix | Table | Meaning |
 | --- | --- | --- |
 | `opening-<accountId>` | `balanceSnapshots` | The balance known for the day before tracking began. Not a statement, so reconciliation skips it |
 | `position-` | `activities` | Shares taken from a stated position, not from a recorded purchase. The date is the first day they are known to be there |
+| `rec:<recurringId>:<date>` | `transactions` | The payment of one occurrence of a recurring item. The date is the scheduled one, even when it was paid late |
 | `merge-` | `auditLog` | A merge or joined transfer. Undo reads these to follow replaced ids |
 
 An import batch with the format `history` is a correction of older data by Ledgerly itself. Nothing was fetched for it.
@@ -147,15 +150,17 @@ pairing key.
 A backup is one JSON file with `format: "ledgerly-backup"`, `version: 3` and every table, including original rows. It contains connection
 rows but no pairing key, Plaid keys or access tokens. Version 1 and 2 files are still accepted; their `trades` become activities as in the
 database, and trades whose holding is missing, or sales made while nothing was held, are removed only as part of a repair the user agrees to. A restore checks each field and the references between rows in
-[`validate.ts`](../src/data/export/validate.ts) before anything is replaced. The `targetId` of a source record is not checked, because its entry
+[`validate.ts`](../src/data/export/validate.ts) before anything is replaced. The rules for one row, such as a transfer needing another account and
+splits adding up to the amount, are in [`core/schema.ts`](../src/core/schema.ts). `commit()` and `writeFrom()` check every row they write
+with the same rules and save nothing of a batch with a bad row, so a ledger in use always restores. The `targetId` of a source record is not checked, because its entry
 may have been deleted. When every problem can be repaired, a repaired copy is offered ([`repair.ts`](../src/data/export/repair.ts)).
 
 ## Changing the schema
 
 1. Add or extend the type in `src/core/types.ts`. Make new fields optional.
-2. For a new table, add it to `Tables`, and to `TABLES` in `store.ts`, or to `ColdTable` and `COLD` if it is large. Add a new `this.version(n)` line in
+2. For a new table, add it to `Tables`. The type check then asks for it in `HOT` in `core/ledger.ts`, or in `COLD_TABLES` there and in `ColdTable` if it is large. Add a new `this.version(n)` line in
    `store.ts`; never edit an old one. Version 2 is made from `ALL`, which the new table changes, so first give it a fixed list like `V1`.
-3. Describe its fields in `SCHEMA` and `LABEL` in `validate.ts`. Raise `BACKUP_VERSION` if older apps could not read the result, and fill in
+3. Describe its fields in `SCHEMA` and `LABEL` in `core/schema.ts`. Raise `BACKUP_VERSION` if older apps could not read the result, and fill in
    the missing table for older files in `backup.ts`.
 4. Run `npm test` and `npm run typecheck`.
 

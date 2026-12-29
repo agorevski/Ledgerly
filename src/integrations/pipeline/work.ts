@@ -1,4 +1,4 @@
-import { del, put, type Change } from '@/core/store'
+import { del, put, type Change } from '@/core/ledger'
 import type { LedgerData, SourceRecord, TableName, Tables } from '@/core/types'
 import { same } from './equal'
 import type { UndoEntry } from './types'

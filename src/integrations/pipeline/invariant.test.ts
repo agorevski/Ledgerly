@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { put as write, readCold, useLedger } from '@/core/store'
+import { put as write } from '@/core/ledger'
+import { readCold, useLedger } from '@/core/store'
 import type { Cents, ISODate, SourceRecord } from '@/core/types'
 import { addDays } from '@/core/dates'
 import { positions, txEffect } from '@/engine'

@@ -1,5 +1,5 @@
-import { addDays } from '@/core/dates'
-import { newId, type Change, put } from '@/core/store'
+import { addDays, byDate } from '@/core/dates'
+import { newId, type Change, put } from '@/core/ledger'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, SourceRecord, Transaction, TxClass } from '@/core/types'
 import { knownBalanceId, openingChanges, planOpenings, type EntryChange, type Moved, type OpeningChoice } from '@/data/opening'
 import {
@@ -17,7 +17,8 @@ import { withFallback, type ImportProgress } from './steps'
 import { reconcileBalance, type StatedBalance, type HeldAmount } from './reconcile'
 import { applyEdits, balanceDate, isDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
 import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
-import { bodyOf, securityKey } from './text'
+import { bodyOf, invalidFingerprint } from './fingerprint'
+import { securityKey } from './text'
 import { oneSide } from './sides'
 import type {
   AppliedActivity, AppliedTransaction, Decision, Decisions, Edits, Held, ImportAudit, ImportOpening, ImportPlan, ImportReport, PlanItem, Repeats, SourceValues,
@@ -642,7 +643,7 @@ function* applyRows(c: Ctx): Generator<ImportProgress, void> {
     counts.processed++
     tally('rejected')
     report.rejected.push({ message: e.message, ...(e.location ? { location: e.location } : {}) })
-    work.addRecord({ id: createId(), batchId, kind: 'transaction', fingerprint: 'invalid|', original: e.original ?? null, outcome: 'rejected', message: e.message, ...(e.location ? { location: e.location } : {}) })
+    work.addRecord({ id: createId(), batchId, kind: 'transaction', fingerprint: invalidFingerprint(), original: e.original ?? null, outcome: 'rejected', message: e.message, ...(e.location ? { location: e.location } : {}) })
     state.written++
   }
 
@@ -668,7 +669,7 @@ const applyPrices = (c: Ctx) => {
     // A price that is already there stays: the user may have entered it.
     const priced = new Set(h.prices.map((p) => p.date))
     const added = [...days].filter(([d]) => !priced.has(d)).map(([date, price]) => ({ date, price }))
-    if (added.length) work.put('holdings', { ...h, prices: [...h.prices, ...added].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) })
+    if (added.length) work.put('holdings', { ...h, prices: [...h.prices, ...added].sort(byDate) })
   }
 
 }

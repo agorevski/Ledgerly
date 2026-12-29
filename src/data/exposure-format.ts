@@ -1,9 +1,9 @@
-import type { ExposureDimension, ExposureProfile } from '@/core/types'
+import { WEIGHT_SLACK, type ExposureDimension, type ExposureProfile } from '../core/types.ts'
 import { EXPOSURE_KEYS } from './exposure-keys.ts'
 
 /**
  * What one row of data/exposure/stocks.csv or funds.csv says, see fund-table.ts. Also run by plain Node (the checker and the local server), so this file and
- * exposure-keys.ts import nothing but types and each other.
+ * exposure-keys.ts import nothing but each other and core/types.ts, which has no imports.
  */
 export interface FundFile {
   symbol: string
@@ -28,8 +28,8 @@ export interface FundFile {
 export const SYMBOL = /^[A-Z0-9][A-Z0-9.-]{0,39}$/
 /** Listed tickers are built into the app. Anything else, such as a workplace plan's own code, is marked as local and is not. */
 export const isListed = (symbol: string) => /^[A-Z]{1,5}([.-][A-Z]{1,2})?$/.test(symbol)
-/** Published figures are rounded, so a list may add up to a hair over 1. */
-export const SLACK = 0.001
+/** Published figures are rounded, so a list may add up to a hair over 1. The same limit as for a restored backup. */
+export const SLACK = WEIGHT_SLACK
 
 const FIELDS = ['symbol', 'name', 'asOf', 'sourceUrl', 'fetchedOn', 'updated_date', 'data_source', 'basis', 'note', 'expenseRatio', 'weights', 'companies']
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

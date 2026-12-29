@@ -8,14 +8,14 @@ import type { Account, BalanceSnapshot, Cents, ContributionSource, ISODate, Ledg
 import { plural } from '@/core/text'
 import {
   contributionYears, Dec, dec, employerStockId, isDebt, planFees, positions, unmarkedTransfers, vesting,
-  type EmployerStock, type VestingFact,
+  type VestingFact,
 } from '@/engine'
 import { Badge, Button, Card, DatePicker, Dialog, EmptyState, IconButton, Money, MoneyInput, ProgressBar, Select, TextField } from '@/ui'
 import { decimalText, toDecimal } from '../investments/activity'
 import { ActivityDialog } from '../investments/ActivityDialog'
 import '../investments/investments.css'
 import { SOURCES } from '../investments/parts'
-import { onlyAccount } from '@/engine'
+import { isKnownBalance, onlyAccount } from '@/engine'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { DifferenceDialog, SOURCE_LABEL, useEvidence } from './Causes'
 import { parseNumber, signed } from './logic'
@@ -123,11 +123,11 @@ function EmployerStockCard({ account, data, today }: { account: Account; data: L
   const p = held.find((x) => x.holding.id === id)
   const total = held.reduce((s, x) => s + x.value, 0)
   const choose = (holdingId: string) => {
-    const existing = (data.retirementDetails as EmployerStock[]).filter((r) => r.accountId === account.id && r.employerStockId !== undefined)
+    const existing = data.retirementDetails.filter((r) => r.accountId === account.id && r.employerStockId !== undefined)
     const row = existing[0] ?? { id: newId(), accountId: account.id, asOf: today, origin: 'user-estimate' as const }
-    const { employerStockId: _, ...rest } = row as EmployerStock
+    const { employerStockId: _, ...rest } = row
     const bare = Object.keys(rest).every((k) => ['id', 'accountId', 'asOf', 'origin'].includes(k))
-    save('Choose employer stock', [holdingId ? put('retirementDetails', { ...rest, employerStockId: holdingId } as EmployerStock) : bare ? del('retirementDetails', rest.id) : put('retirementDetails', rest)], { undo: holdingId ? 'Employer stock chosen' : 'Employer stock cleared' })
+    save('Choose employer stock', [holdingId ? put('retirementDetails', { ...rest, employerStockId: holdingId }) : bare ? del('retirementDetails', rest.id) : put('retirementDetails', rest)], { undo: holdingId ? 'Employer stock chosen' : 'Employer stock cleared' })
   }
   if (!held.length) return null
   return (
@@ -145,7 +145,7 @@ function EmployerStockCard({ account, data, today }: { account: Account; data: L
 }
 
 const estimateRow = (data: LedgerData, accountId: string) =>
-  data.retirementDetails.find((r) => r.accountId === accountId && r.origin === 'user-estimate' && !r.contributionLimit && !(r as EmployerStock).employerStockId)
+  data.retirementDetails.find((r) => r.accountId === accountId && r.origin === 'user-estimate' && !r.contributionLimit && !r.employerStockId)
 
 function VestingDialog({ account, data, onClose }: { account: Account; data: LedgerData; onClose: () => void }) {
   const today = useToday()
@@ -226,8 +226,8 @@ export function StatedBalances({ account, data }: { account: Account; data: Ledg
   const [open, setOpen] = useState<BalanceSnapshot | 'new' | null>(null)
   const [why, setWhy] = useState<string | null>(null)
   const [limit, setLimit] = useState(8)
-  // Rows named "opening-" remember a starting balance and are not statements.
-  const all = useMemo(() => data.balanceSnapshots.filter((s) => s.accountId === account.id && !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)), [data.balanceSnapshots, account.id])
+  // Known balances remember a starting balance and are not statements.
+  const all = useMemo(() => data.balanceSnapshots.filter((s) => s.accountId === account.id && !isKnownBalance(s)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)), [data.balanceSnapshots, account.id])
   const { held, facts } = useEvidence(account, data)
   const checks = useMemo(() => {
     const own = onlyAccount(data, account.id)

@@ -1,6 +1,7 @@
-import { put, type Change } from '@/core/store'
+import { put, type Change } from '@/core/ledger'
 import type { Activity, ImportBatch, ISODate, LedgerData, SourceRecord, TableName, Transaction } from '@/core/types'
-import { knownBalanceId, openingChanges, planOpenings, type EntryChange } from '@/data/opening'
+import { accountOfKnownBalance } from '@/core/ids'
+import { openingChanges, planOpenings, type EntryChange } from '@/data/opening'
 import { same } from './equal'
 import { isUndone, push, waitsFor } from './known'
 import { isPosition, settlePositions, type StatedCount } from './positions'
@@ -178,14 +179,14 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   /* Rows the import changed or removed */
   const containers: UndoEntry[] = []
   const openings = new Map<string, UndoEntry[]>()
-  const isOpening = (u: UndoEntry) => u.table === 'balanceSnapshots' && u.id.startsWith(knownBalanceId(''))
   const blocked = new Set<string>()
   for (const u of retargeted.values()) if (kept.has((u.after as SourceRecord).targetId ?? '') || (work.get('transactions', (u.after as SourceRecord).targetId) && (u.before as SourceRecord).targetId)) blocked.add((u.before as SourceRecord).targetId ?? '')
   const positions: UndoEntry[] = []
   for (const u of undo) {
     if (u.table === 'sourceRecords' || u.table === 'connections') continue
-    if (isOpening(u) || (u.table === 'accounts' && u.before)) {
-      const id = u.table === 'accounts' ? u.id : u.id.slice(knownBalanceId('').length)
+    const known = u.table === 'balanceSnapshots' ? accountOfKnownBalance(u.id) : undefined
+    if (known !== undefined || (u.table === 'accounts' && u.before)) {
+      const id = known ?? u.id
       openings.set(id, [...(openings.get(id) ?? []), u])
       continue
     }

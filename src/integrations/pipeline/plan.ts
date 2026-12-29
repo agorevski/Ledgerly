@@ -1,19 +1,20 @@
 import { addDays, diffDays } from '@/core/dates'
-import { newId } from '@/core/store'
+import { newId } from '@/core/ledger'
 import type { Account, Activity, BalanceSnapshot, Holding, ISODate, LedgerData, SourceRecord, Transaction } from '@/core/types'
 import { dec, isKnownBalance, txEffect } from '@/engine'
 import type { SourceActivity, SourceBalance, SourceBatch, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { accountKey, resolveAccounts } from './accounts'
 import { createClassifier, forMatching, PAYMENT_WORDS, recognise, TRANSFER_WORDS, type Classifier } from './classify'
-import { legacyKey, legacyOf, matchRows, type Existing, type Incoming, type Match } from './dedupe'
+import { matchRows, type Existing, type Incoming, type Match } from './dedupe'
 import { entryOf, isTx, isTxValues } from './applied'
 import { same } from './equal'
 import { KnownRows, push, undecided } from './known'
 import {
   activityProblem, asActivity, balanceDate, buildActivity, buildTransaction, isCents, directionDoubt, isDate, messageOf, problemOf, valuesOf,
 } from './rows'
-import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket, shareBucket } from './securities'
-import { bodyOf, exactText, INVALID, securityKey, transactionBody } from './text'
+import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket } from './securities'
+import { activityBody, balanceBody, bodyOf, fingerprintOf, invalidFingerprint, legacyKey, legacyOf, removedFingerprint, retirementBody, holdingBody, transactionBody } from './fingerprint'
+import { securityKey } from './text'
 import { isPosition } from './positions'
 import type { Steps } from './steps'
 import { pairSides, WINDOW, type Side } from './transfers'
@@ -23,10 +24,6 @@ const EVERY = 500
 const FUTURE = 7
 /** A correction in a file is about recent entries. Older ones with the same reference may only share the number. */
 const FAR = 45
-
-const PLAIN: Partial<Record<PlanItem['kind'], string>> = { holding: 'h', balance: 'b', retirement: 'r' }
-export const activityBody = (a: SourceActivity) =>
-  [a.date, 'a', shareBucket(securityKey(a.security), a.quantity, a.cash), a.kind, a.cash ?? '', exactText(a.description ?? '')].join('|')
 
 /** Rows the user has not touched since the pipeline wrote them. Rows from elsewhere have nothing to compare with. */
 export const isUntouched = (known: KnownRows, row: Transaction | Activity) => {
@@ -187,7 +184,7 @@ const base = (c: Ctx, kind: PlanItem['kind'], index: number, row: { account?: st
   const place = c.planned.get(key)
   const account = place?.accountId ? c.accounts.get(place.accountId) : undefined
   const item: PlanItem = {
-    key: `${kind}:${index}`, kind, index, accountKey: key, action: 'create', fingerprint: `${place?.source?.id ?? ''}|${body}`,
+    key: `${kind}:${index}`, kind, index, accountKey: key, action: 'create', fingerprint: fingerprintOf(place?.source?.id ?? '', body),
     ...(account ? { accountId: account.id } : {}), ...(row.warnings?.length ? { warnings: row.warnings } : {}),
   }
   c.items.push(item)
@@ -198,7 +195,7 @@ const base = (c: Ctx, kind: PlanItem['kind'], index: number, row: { account?: st
 }
 const invalid = (item: PlanItem, message: string, reason: Reason = 'invalid') => {
   flag(item, verdict('reject', reason, message))
-  item.fingerprint = INVALID + item.fingerprint
+  item.fingerprint = invalidFingerprint(item.fingerprint)
 }
 const wrongCurrency = (c: Ctx, account: Account, currency: string | undefined) => {
   const own = account.currency ?? c.data.settings.currency
@@ -264,7 +261,7 @@ const withdrawals = (c: Ctx, incoming: Map<string, Incoming[]>) => {
     const place = record && resolved.accounts.find((a) => a.source?.id === record.sourceAccountId)
     const item: PlanItem = {
       key: `removal:${index}`, kind: 'removal', index, accountKey: place?.key ?? '', action: 'remove',
-      fingerprint: record?.fingerprint ?? `|removed|${id}`, ...(row ? { accountId: row.accountId, target: c.find(row.id)! } : {}),
+      fingerprint: record?.fingerprint ?? removedFingerprint(id), ...(row ? { accountId: row.accountId, target: c.find(row.id)! } : {}),
     }
     c.items.push(item)
     c.byKey.set(item.key, item)
@@ -573,7 +570,7 @@ function* checkFacts(c: Ctx): Steps<void> {
   for (const [index, h] of batch.holdings.entries()) {
     if (++done % EVERY === 0) yield { step: 'comparing', done, total }
     const ok = isDate(h.date) && (h.quantity === undefined || dec(h.quantity)) && [h.value, h.costBasis].every((x) => x === undefined || isCents(x)) && (h.price === undefined || dec(h.price)) && (h.quantity !== undefined || h.value !== undefined)
-    const { item, account } = base(c, 'holding', index, h, [h.date, PLAIN.holding, securityKey(h.security).replaceAll('|', ' '), h.quantity ?? '', h.value ?? '', h.costBasis ?? ''].join('|'))
+    const { item, account } = base(c, 'holding', index, h, holdingBody(h))
     if (!ok) { invalid(item, 'The date, quantity or value is missing or not valid.'); continue }
     if (item.action !== 'create' || !account) continue
     if (account.kind !== 'investment') { invalid(item, `${messageOf('wrong-account')} Choose an investment account.`, 'wrong-account'); continue }
@@ -589,7 +586,7 @@ function* checkFacts(c: Ctx): Steps<void> {
     if (++done % EVERY === 0) yield { step: 'comparing', done, total }
     const ok = isDate(b.date) && isCents(b.balance)
     const date = ok ? balanceDate(b) : ''
-    const { item, account } = base(c, 'balance', index, b, [date, PLAIN.balance, b.balance, sync ? 'p' : 's', b.available ?? ''].join('|'))
+    const { item, account } = base(c, 'balance', index, b, balanceBody(date, b, sync))
     if (!ok) { invalid(item, 'The date or balance is missing or not valid.'); continue }
     if (item.action !== 'create' || !account) continue
     const money = wrongCurrency(c, account, b.currency)
@@ -604,7 +601,7 @@ function* checkFacts(c: Ctx): Steps<void> {
   for (const [index, r] of batch.retirement.entries()) {
     if (++done % EVERY === 0) yield { step: 'comparing', done, total }
     const ok = isDate(r.asOf) && (r.vestedBalance === undefined || isCents(r.vestedBalance)) && (r.vestedRatio === undefined || dec(r.vestedRatio)) && (r.vestingSchedule ?? []).every((x) => Number.isFinite(x.years) && dec(x.ratio))
-    const { item, account } = base(c, 'retirement', index, r, [r.asOf, PLAIN.retirement, r.vestedBalance ?? '', r.vestedRatio ?? '', JSON.stringify([r.vestingSchedule, r.matchFormula]).replaceAll('|', '/')].join('|'))
+    const { item, account } = base(c, 'retirement', index, r, retirementBody(r))
     if (!ok) { invalid(item, 'The date, vested balance or percentage is not valid.'); continue }
     if (item.action !== 'create' || !account) continue
     if (account.kind !== 'investment') { invalid(item, `${messageOf('wrong-account')} Choose an investment account.`, 'wrong-account'); continue }

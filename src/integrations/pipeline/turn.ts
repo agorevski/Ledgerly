@@ -1,4 +1,5 @@
-import { ChangedElsewhere, hasUnsavedChanges, snapshot, TABLES, useLedger, type Change } from '@/core/store'
+import { TABLES, type Change } from '@/core/ledger'
+import { ChangedElsewhere, hasUnsavedChanges, snapshot, useLedger } from '@/core/store'
 import type { ISODate, LedgerData } from '@/core/types'
 import type { ImportProgress } from './steps'
 

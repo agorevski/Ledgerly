@@ -1,6 +1,6 @@
 import { fmtDate, todayISO } from '@/core/dates'
 import { migrateTrades, type LegacyTrade, type TradeMigration } from '@/core/legacy'
-import { COLD, TABLES, defaultSettings, type ColdData } from '@/core/store'
+import { COLD, TABLES, defaultSettings, type ColdData } from '@/core/ledger'
 import type { Activity, ISODate, LedgerData, Settings } from '@/core/types'
 import { planRepair, type Repair, type RepairStep } from './repair'
 import { checkLegacyTrades, describeTrade, isObj, validateLedger } from './validate'

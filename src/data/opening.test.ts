@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import type { Change } from '@/core/store'
+import type { Change } from '@/core/ledger'
 import type { LedgerData, Transaction } from '@/core/types'
 import { balanceAt } from '@/engine'
 import { account, ledger, tx } from '@/engine/fixtures'

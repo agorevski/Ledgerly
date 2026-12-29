@@ -1,6 +1,6 @@
 import { addDays } from '@/core/dates'
 import type { Activity, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
-import { dec, txEffect } from '@/engine'
+import { dec, isPosition, txEffect } from '@/engine'
 import { same } from './equal'
 import { push, type KnownRows } from './known'
 import { exactText, similarText } from './text'
@@ -202,7 +202,7 @@ export const combineTransactions = (from: Transaction, into: Transaction, choice
 
 const TERMS = ['kind', 'date', 'settlementDate', 'price', 'fee', 'cash'] as const
 /** Positions worked out from a statement give way to an entry that says what happened. */
-const derived = (h: InvestmentRow) => h.id.startsWith('position-')
+const derived = (h: InvestmentRow) => isPosition(h.id)
 
 export const combineInvestments = (from: InvestmentRow, into: InvestmentRow, choices: MergeValueChoices, known: KnownRows): Combined<InvestmentRow> => {
   const differences: MergeDifference[] = []

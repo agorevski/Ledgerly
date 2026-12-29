@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { fmtDate, parts } from '@/core/dates'
 import { newId, useLedger } from '@/core/store'
-import type { Frequency, ISODate, Recurring, TxType } from '@/core/types'
+import { movement, scheduleOf } from '@/core/ledger'
+import type { Frequency, ISODate, Recurring, RecurringFields, TxType } from '@/core/types'
 import { useToday } from './hooks'
 import { saveRecurring } from './recurring'
 import { href } from './router'
@@ -16,7 +17,7 @@ const FREQUENCIES = (Object.keys(FREQUENCY_LABELS) as Frequency[]).map((value) =
 export interface RecurringDialogProps {
   /** Edit this item; omit to add one. */
   item?: Recurring
-  defaults?: Partial<Recurring>
+  defaults?: RecurringFields
   /** Existing transactions to link when adding a detected item. */
   linkIds?: string[]
   onClose: () => void
@@ -28,7 +29,7 @@ export function RecurringDialog({ item, defaults, linkIds, onClose }: RecurringD
   const transactions = useLedger((s) => s.transactions)
   const today = useToday()
   const usable = useMemo(() => accounts.filter((a) => !a.archived || a.id === item?.accountId || a.id === item?.toAccountId).sort((a, b) => a.order - b.order), [accounts, item])
-  const [seed] = useState<Partial<Recurring>>(() => ({
+  const [seed] = useState<RecurringFields>(() => ({
     type: 'expense', frequency: 'monthly', nextDate: today, accountId: (usable.find((a) => a.kind === 'checking') ?? usable.find((a) => !isDebt(a.kind)) ?? usable[0])?.id,
     ...defaults, ...item,
   }))
@@ -78,9 +79,9 @@ export function RecurringDialog({ item, defaults, linkIds, onClose }: RecurringD
     setTried(true)
     if (Object.values(errors).some(Boolean)) return
     saveRecurring({
-      id: item?.id ?? newId(), name: name.trim(), type, amount: amount!, accountId: accountId!,
-      ...(type === 'transfer' ? { toAccountId } : categoryId ? { categoryId } : {}),
-      frequency, startDate: schedule.startDate, nextDate, ...(schedule.secondDay !== undefined ? { secondDay: schedule.secondDay } : {}),
+      id: item?.id ?? newId(), name: name.trim(), ...movement(type, toAccountId), amount: amount!, accountId: accountId!,
+      ...(type !== 'transfer' && categoryId ? { categoryId } : {}),
+      ...scheduleOf(frequency, schedule.secondDay), startDate: schedule.startDate, nextDate,
       ...(endDate ? { endDate } : {}), autopay, isSubscription: type === 'expense' && isSubscription, paused: item?.paused ?? false,
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     }, !item, linkIds)

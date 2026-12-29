@@ -1,12 +1,11 @@
 import type { Account, BalanceSnapshot, Cents, ContributionSource, Decimal, ISODate, LedgerData, RetirementDetail } from '@/core/types'
-import { addMonths } from '@/core/dates'
+import { addMonths, byDate } from '@/core/dates'
 import { Dec, dec, investmentBook, type Entry } from './accounting'
 import { feeAmount } from './investments'
 import { balances, bookRows, txEffect } from './ledger'
 import { isKnownBalance } from './reconcile'
 
-/** The holding that is the employer's own stock, as chosen by the user. Waiting to become a field of RetirementDetail. */
-export type EmployerStock = RetirementDetail
+/** The holding that is the employer's own stock, as chosen by the user. */
 export const employerStockId = (data: LedgerData, accountId: string): string | undefined =>
   data.retirementDetails.find((r) => r.accountId === accountId && data.holdings.some((h) => h.id === r.employerStockId))?.employerStockId
 
@@ -106,7 +105,7 @@ export const planFees = (data: LedgerData, accountId: string): { year: number; a
 export interface BalanceCheck { snapshot: BalanceSnapshot; calculated: Cents; /** Stated minus calculated. */ difference: Cents }
 /** Balances stated by a statement, a provider or the user, newest first. For investments a balance is the whole value of the account. */
 export const balanceChecks = (data: LedgerData, accountId: string): BalanceCheck[] => {
-  const rows = data.balanceSnapshots.filter((s) => s.accountId === accountId && !isKnownBalance(s)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+  const rows = data.balanceSnapshots.filter((s) => s.accountId === accountId && !isKnownBalance(s)).sort((a, b) => byDate(b, a))
   const at = new Map<ISODate, Cents>()
   return rows.map((snapshot) => {
     let calculated = at.get(snapshot.date)

@@ -1,4 +1,4 @@
-import { del, put, type Change } from '@/core/store'
+import { del, put, type Change } from '@/core/ledger'
 import type { Account, ISODate, LedgerData, Recurring, Rule, ScenarioItem, Transaction } from '@/core/types'
 import { isDebt, knownBalanceId, type ReconcileItem } from '@/engine'
 

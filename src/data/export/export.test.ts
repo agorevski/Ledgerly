@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { emptyData, type Change, type ColdData } from '@/core/store'
+import { emptyData, type Change, type ColdData } from '@/core/ledger'
 import type { LedgerData } from '@/core/types'
 import { balances } from '@/engine'
 import { ledger, rec, tx } from '@/engine/fixtures'
@@ -46,7 +46,7 @@ describe('backup', () => {
   test('checks references and split totals', () => {
     expect(errorsAfter((f) => { f.data.accounts.pop(); f.data.accounts.shift() })[0]).toContain('account that is not in the backup')
     expect(errorsAfter((f) => { f.data.transactions.find((t) => t.splits)!.splits![0].amount += 1 })[0]).toContain('splits add up')
-    expect(errorsAfter((f) => { delete f.data.transactions.find((t) => t.type === 'transfer')!.toAccountId })[0]).toContain('without a destination')
+    expect(errorsAfter((f) => { delete (f.data.transactions.find((t) => t.type === 'transfer') as { toAccountId?: string }).toAccountId })[0]).toContain('without a destination')
     const many = errorsAfter((f) => { f.data.categories = [] })
     expect(many).toHaveLength(21)
     expect(many[20]).toMatch(/and \d+ more/)

@@ -9,7 +9,7 @@ const today = '2026-12-27'
 const account = (id: string, kind: AccountKind, openingBalance: number): Account =>
   ({ id, name: id, kind, institution: '', color: '', openingBalance, openingDate: '2026-12-01', archived: false, order: 0 })
 const every = (id: string, type: TxType, amount: number, accountId: string, toAccountId?: string): Recurring =>
-  ({ id, name: id, type, amount, accountId, toAccountId, frequency: 'monthly', startDate: '2026-12-20', nextDate: '2026-12-20', autopay: false, isSubscription: false, paused: false })
+  ({ id, name: id, type, amount, accountId, toAccountId, frequency: 'monthly', startDate: '2026-12-20', nextDate: '2026-12-20', autopay: false, isSubscription: false, paused: false }) as Recurring
 const ledger = (recurring: Recurring[]): LedgerData => ({
   ...emptyData(), recurring,
   accounts: [account('chk', 'checking', 50000), account('sav', 'savings', 900000), account('card', 'credit', 0), account('inv', 'investment', 500000), account('loan', 'loan', -9000000)],

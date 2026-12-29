@@ -1,4 +1,4 @@
-import { defaultSettings, emptyData } from '@/core/store'
+import { defaultSettings, emptyData } from '@/core/ledger'
 import type { LedgerData } from '@/core/types'
 import { defaultCategories } from './categories'
 

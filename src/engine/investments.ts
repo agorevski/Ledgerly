@@ -1,4 +1,4 @@
-import { addDays, diffDays } from '@/core/dates'
+import { addDays, byDate, diffDays } from '@/core/dates'
 import type { AssetClass, Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
 import {
   allocate, Dec, investmentBook, isPosition, termOf, toCents, valueAt, valueSteps,
@@ -252,7 +252,7 @@ export const investmentSeries = (
 ): { date: ISODate; value: Cents; contributed: Cents; estimated?: true }[] => {
   const ids = investmentIds(data, accountId)
   const use = data.accounts.map((a) => ids.includes(a.id))
-  const flows = externalFlows(data, ids).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  const flows = externalFlows(data, ids).sort(byDate)
   const dates = sampleDates(from, to, step)
   let i = 0
   let contributed = 0
@@ -316,7 +316,7 @@ export const gainsReport = (data: LedgerData, from: ISODate, to: ISODate, accoun
   const tradingFees = rows.reduce((s, e) => (e.kind === 'fee' ? s : s + e.fee), 0)
   fees += tradingFees + rows.reduce((s, e) => (e.kind === 'fee' ? s + feeAmount(e) : s), 0)
   return {
-    disposals, gains, unknownProceeds, complete: disposals.every((d) => d.complete), income: income.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+    disposals, gains, unknownProceeds, complete: disposals.every((d) => d.complete), income: income.sort(byDate),
     dividends: total('dividend'), reinvested: income.reduce((s, i) => (i.reinvested ? s + i.amount : s), 0), interest: total('interest'), otherIncome, fees, tradingFees,
     issues: book.issues.filter((i) => ids.includes(i.accountId)),
   }

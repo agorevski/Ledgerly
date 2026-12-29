@@ -1,5 +1,5 @@
 import DecimalJs from 'decimal.js'
-import { addMonths } from '@/core/dates'
+import { addMonths, byDate } from '@/core/dates'
 import type { Activity, ActivityKind, Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
 
 /*
@@ -7,12 +7,7 @@ import type { Activity, ActivityKind, Cents, Decimal, Holding, ISODate, LedgerDa
  * Sales use first in, first out, unless they choose lots or ask for average cost.
  */
 
-/**
- * Shares known only because a source stated how many there are. No activity explains them, so the day they are dated is
- * the first day they are known to be there, and not the day they were bought.
- */
-export const POSITION = 'position-'
-export const isPosition = (id: string) => id.startsWith(POSITION)
+export { isPosition, positionId } from '@/core/ids'
 
 /** Rounds halves up, as Math.round does. */
 export const Dec = DecimalJs.clone({ precision: 40, rounding: DecimalJs.ROUND_HALF_CEIL, toExpNeg: -40, toExpPos: 40 })
@@ -527,7 +522,7 @@ const valued = new WeakMap<HoldingState, Valued[]>()
 export const valueSteps = (s: HoldingState): Valued[] => {
   const known = valued.get(s)
   if (known) return known
-  const quotes = [...s.holding.prices].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  const quotes = [...s.holding.prices].sort(byDate)
   const out: Valued[] = []
   let price: Dec | undefined
   let priceDate: ISODate | undefined

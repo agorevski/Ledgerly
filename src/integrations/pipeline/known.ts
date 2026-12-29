@@ -5,15 +5,14 @@ import type { SourceBatch } from '@/integrations/core'
 import { same } from './equal'
 import { isPosition, statedCounts } from './positions'
 import { findHolding } from './securities'
-import { bodyOf, INVALID } from './text'
+import { bodyOf, isInvalid, sourceRange } from './fingerprint'
 import { entryOf, waitsFor } from './applied'
 import type { AppliedEntry, ImportAudit, ImportSource, UndoEntry } from './types'
 
 /** A pending charge can take weeks to post, and an entry can move by a few days, so more than the exact period is read. */
 const MARGIN = 45
-const HIGH = '\uffff'
 /** Records of one source, optionally of one period: their fingerprints begin with the source and the date. */
-export const ofSource = (sourceAccountId: string, from = '', to = '') => coldTable('sourceRecords').where('fingerprint').between(sourceAccountId + '|' + from, sourceAccountId + '|' + to + HIGH)
+export const ofSource = (sourceAccountId: string, from = '', to = '') => coldTable('sourceRecords').where('fingerprint').between(...sourceRange(sourceAccountId, from, to))
 
 /** Rolled-back rows lose their target. A row the source removed keeps it. */
 export const isUndone = (r: SourceRecord) => r.outcome === 'removed' && r.targetId === undefined
@@ -39,7 +38,7 @@ export class KnownRows {
 
   constructor(records: SourceRecord[], batches: ImportBatch[], ignore: ReadonlySet<string> = new Set()) {
     const at = new Map(batches.map((b, i) => [b.id, b.createdAt + i / 1e6]))
-    const live = records.filter((r) => !isUndone(r) && !waitsFor(r) && !ignore.has(r.id) && !r.fingerprint.startsWith(INVALID))
+    const live = records.filter((r) => !isUndone(r) && !waitsFor(r) && !ignore.has(r.id) && !isInvalid(r.fingerprint))
     live.sort((a, b) => (at.get(a.batchId) ?? 0) - (at.get(b.batchId) ?? 0))
     const gone = new Map<string, number>()
     live.forEach((r, i) => { if (r.outcome === 'removed') gone.set(idKey(r.sourceAccountId, r.externalId), i) })

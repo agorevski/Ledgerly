@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { cells, csv } from '../../tools/fund-csv'
-import { fundCells, putRow, readTables, TABLES, writeTable, type TableName } from './fund-table'
+import { fundCells, putRow, readTables, TABLES, writeTable, type FundTableName } from './fund-table'
 
 const TODAY = '2026-06-01'
 const funds = (...rows: Record<string, string>[]) => readTables({ 'funds.csv': csv('funds.csv', rows) }, TODAY)
@@ -46,7 +46,7 @@ it('refuses a table that is damaged as a whole, and a row whose cells have shift
 })
 
 it('writes the published tables back byte for byte', () => {
-  const texts = Object.fromEntries(TABLES.map((t) => [t, readFileSync(new URL(`../../data/exposure/${t}`, import.meta.url), 'utf8')])) as Record<TableName, string>
+  const texts = Object.fromEntries(TABLES.map((t) => [t, readFileSync(new URL(`../../data/exposure/${t}`, import.meta.url), 'utf8')])) as Record<FundTableName, string>
   const entries = readTables(texts, '2999-12-31', true)
   for (const table of TABLES) {
     const rows = entries.filter((e) => e.file.startsWith(table))

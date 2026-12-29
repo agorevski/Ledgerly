@@ -1,5 +1,7 @@
 import { addDays, addMonths, addMonthsToMonth, byDate, diffDays, monthEnd, monthOf, monthsBetween, monthStart, parts, toDate } from '@/core/dates'
-import type { Cents, Frequency, ISODate, LedgerData, Recurring, Transaction } from '@/core/types'
+import { occurrenceDate, occurrenceId } from '@/core/ids'
+import { movement } from '@/core/ledger'
+import type { Cents, Frequency, ISODate, LedgerData, Recurring, Transaction, TxBase } from '@/core/types'
 import { classifyFlow, kindLookup } from './flows'
 import { isDebt } from './ledger'
 
@@ -44,14 +46,7 @@ export const scheduleDates = (r: Recurring, from: ISODate, to: ISODate): ISODate
 export const occurrenceDates = (r: Recurring, from: ISODate, to: ISODate): ISODate[] =>
   r.paused ? [] : scheduleDates(r, from > r.nextDate ? from : r.nextDate, to)
 
-/** Fixed id for the transaction of one occurrence, so posting twice can only overwrite. */
-export const occurrenceId = (recurringId: string, date: ISODate) => `rec:${recurringId}:${date}`
-
-/** Scheduled date of the occurrence a recurring transaction pays. A late payment keeps its scheduled date. */
-export const occurrenceDate = (t: Pick<Transaction, 'id' | 'date' | 'recurringId'>): ISODate => {
-  const prefix = `rec:${t.recurringId}:`
-  return t.recurringId && t.id.startsWith(prefix) ? t.id.slice(prefix.length) : t.date
-}
+export { occurrenceDate } from '@/core/ids'
 
 /** `recurringId|date` of every occurrence that already has a transaction. */
 const postedKeys = (data: Pick<LedgerData, 'transactions'>) => {
@@ -126,11 +121,11 @@ export const realign = (data: Pick<LedgerData, 'transactions'>, r: Recurring, fr
   skipPosted({ ...r, nextDate: firstScheduled(r, from) }, postedKeys(data))
 
 /** Transaction for one occurrence. Pending until the user clears it; pass overrides to adjust amount, date or status. */
-export const buildTransaction = (r: Recurring, date: ISODate, overrides: Partial<Omit<Transaction, 'id' | 'recurringId'>> = {}): Transaction => ({
-  date, type: r.type, amount: r.amount, accountId: r.accountId,
-  ...(r.type === 'transfer' ? { toAccountId: r.toAccountId } : { categoryId: r.categoryId }),
+export const buildTransaction = (r: Recurring, date: ISODate, overrides: Partial<Omit<TxBase, 'id' | 'recurringId'>> = {}): Transaction => ({
+  date, amount: r.amount, accountId: r.accountId,
+  ...(r.type === 'transfer' ? {} : { categoryId: r.categoryId }),
   payee: r.name, tags: [], status: 'pending', createdAt: toDate(date).getTime(),
-  ...overrides, id: occurrenceId(r.id, date), recurringId: r.id,
+  ...overrides, ...movement(r.type, r.toAccountId), id: occurrenceId(r.id, date), recurringId: r.id,
 })
 
 /**

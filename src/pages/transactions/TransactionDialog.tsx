@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { href, navigate, OpeningNote, openTransaction, save, type TransactionDialogProps, useLedgerData, useMedia, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { newId, put, snapshot, useLedger, type Change } from '@/core/store'
+import { movement } from '@/core/ledger'
 import type { Frequency, Transaction, TxType } from '@/core/types'
 import { openingChanges, type OpeningChoices, openingResult, planOpenings, sentences, undecided } from '@/data/opening'
 import { createClassifier } from '@/integrations/pipeline/classify'
@@ -183,7 +184,7 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
   const tags = useMemo(() => allTags(transactions), [transactions])
   const next = useMemo(() => {
     if (!repeat) return null
-    return toRecurring({ id: '', payee: '', amount: 0, accountId: '', tags: [], status: 'pending', createdAt: 0, type: form.type, date: form.date }, repeat, false, '').nextDate
+    return toRecurring({ id: '', payee: '', amount: 0, accountId: '', tags: [], status: 'pending', createdAt: 0, ...movement(form.type, ''), date: form.date }, repeat, false, '').nextDate
   }, [repeat, form.type, form.date])
 
   const moneyIn = (form.type === 'income') !== form.negative

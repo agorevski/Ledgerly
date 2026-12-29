@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react'
 import { OpeningNote, save, useLedgerData, useToday } from '@/app'
 import { openingChanges, type OpeningChoices, planOpenings, undecided } from '@/data/opening'
 import { newId, put, snapshot } from '@/core/store'
-import type { Account, Cents, ISODate, Transaction } from '@/core/types'
+import type { Account, Cents, ISODate, Transaction, TxBase } from '@/core/types'
 import { balanceAt, isDebt, portfolio } from '@/engine'
 import { Button, CategoryIcon, confirm, DatePicker, Dialog, Money, MoneyInput, Segmented, Select } from '@/ui'
 import { signed } from './logic'
 
 /** Income or expense that moves a balance by `change`. */
-export const adjustment = (accountId: string, date: ISODate, change: Cents, extra: Partial<Transaction> = {}): Transaction => ({
+export const adjustment = (accountId: string, date: ISODate, change: Cents, extra: Partial<Omit<TxBase, 'type'>> = {}): Transaction => ({
   id: newId(), date, type: change > 0 ? 'income' : 'expense', amount: Math.abs(change), accountId, payee: 'Balance adjustment', tags: [], status: 'cleared', createdAt: Date.now(), ...extra,
 })
 

@@ -1,4 +1,3 @@
-import type { Cents, ISODate } from '@/core/types'
 import { merchantKey } from '@/core/text'
 import type { SourceSecurity } from '@/integrations/core'
 
@@ -30,8 +29,3 @@ export const similarText = (a: string, b: string): boolean => {
 export const exactText = (s: string) => tidyText(s, 200).toLowerCase()
 export const securityKey = (s: SourceSecurity | undefined) => (s ? (s.symbol || s.cusip || s.isin || s.name).trim().toUpperCase() : '')
 
-/** Fingerprints start with the source account and the date, so the database can find one period of one account. */
-export const transactionBody = (date: ISODate, amount: Cents, description: string) => `${date}|t|${amount}|${exactText(description)}`
-export const bodyOf = (fingerprint: string) => fingerprint.slice(fingerprint.indexOf('|') + 1)
-/** Marks rows that could not be read, so that they are looked at again when the file is imported again. */
-export const INVALID = 'invalid|'

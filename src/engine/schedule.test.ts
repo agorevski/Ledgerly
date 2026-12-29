@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { rec, tx } from './fixtures'
+import type { Recurring } from '@/core/types'
 import { otherDayOf, previewDates, realign, resolveSchedule, scheduleDates } from './recurring'
 
 test('editing keeps the anchor day while it still produces the chosen date', () => {
@@ -14,7 +15,7 @@ test('twice a month follows the edited second day', () => {
   expect(otherDayOf(r)).toBe(1)
   expect(resolveSchedule({ frequency: 'semimonthly', nextDate: '2026-01-15', otherDay: 1 }, r)).toMatchObject({ startDate: '2026-01-01', secondDay: 15 })
   const moved = resolveSchedule({ frequency: 'semimonthly', nextDate: '2026-01-20', otherDay: 1 }, r)
-  expect(previewDates({ ...r, ...moved })).toEqual(['2026-01-20', '2026-02-01', '2026-02-20'])
+  expect(previewDates({ ...r, ...moved } as Recurring)).toEqual(['2026-01-20', '2026-02-01', '2026-02-20'])
 })
 
 test('realigned next dates are scheduled and never already posted', () => {

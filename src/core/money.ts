@@ -1,23 +1,33 @@
 import { decimalOf, parseNumber } from './number'
 import type { Cents } from './types'
 
-let config = { currency: 'USD', locale: 'en-US' }
+interface MoneyConfig { currency: string; locale: string }
+/** What the UI shows money in. The store sets it from the settings; code that is handed the ledger uses moneyIn() instead. */
+let config: MoneyConfig = { currency: 'USD', locale: 'en-US' }
 const cache = new Map<string, Intl.NumberFormat>()
 export const configureMoney = (currency: string, locale: string) => {
   config = { currency, locale }
-  cache.clear()
 }
-const nf = (key: string, o: Intl.NumberFormatOptions) => {
-  let f = cache.get(key)
-  if (!f) cache.set(key, (f = new Intl.NumberFormat(config.locale, { style: 'currency', currency: config.currency, ...o })))
+const nfIn = (c: MoneyConfig, key: string, o: Intl.NumberFormatOptions) => {
+  const id = `${c.locale}|${c.currency}|${key}`
+  let f = cache.get(id)
+  if (!f) cache.set(id, (f = new Intl.NumberFormat(c.locale, { style: 'currency', currency: c.currency, ...o })))
   return f
 }
+const nf = (key: string, o: Intl.NumberFormatOptions) => nfIn(config, key, o)
 const minus = (s: string) => s.replace('-', '−')
 
+/** Formatters for one currency and locale, such as a ledger's settings. */
+export const moneyIn = (c: MoneyConfig) => ({
+  /** $1,234.56 */
+  money: (cents: Cents) => minus(nfIn(c, 'full', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((cents || 0) / 100)),
+  /** $1,235 */
+  money0: (cents: Cents) => minus(nfIn(c, 'zero', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.round((cents || 0) / 100) || 0)),
+})
 /** $1,234.56 */
-export const money = (c: Cents) => minus(nf('full', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((c || 0) / 100))
+export const money = (c: Cents) => moneyIn(config).money(c)
 /** $1,235 */
-export const money0 = (c: Cents) => minus(nf('zero', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Math.round((c || 0) / 100) || 0))
+export const money0 = (c: Cents) => moneyIn(config).money0(c)
 /** $1.2k, for axes and tight spaces */
 export const moneyK = (c: Cents) =>
   minus(nf('k', { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 }).format((c || 0) / 100)).replace('K', 'k')

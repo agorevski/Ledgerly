@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { coldTable, hasUnsavedChanges, put as write, readCold, useLedger } from '@/core/store'
+import { put as write } from '@/core/ledger'
+import { coldTable, hasUnsavedChanges, readCold, useLedger } from '@/core/store'
 import type { LedgerData } from '@/core/types'
 import { account, tx } from '@/engine/fixtures'
 import type { SourceBatch, SourceTransaction } from '@/integrations/core'

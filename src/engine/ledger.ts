@@ -34,7 +34,7 @@ export const compareTx = (a: Transaction, b: Transaction) =>
 export const bookRows = (book: Book): Entry[] => [...[...book.holdings.values()].flatMap((s) => s.rows as Entry[]), ...book.loose]
 
 /** Shares that came from outside, so no cash was spent on them here. */
-export const arrivedFromOutside = (e: Entry) =>
+const arrivedFromOutside = (e: Entry) =>
   (e.kind === 'buy' && !e.cash) || e.kind === 'contribution' || (e.kind === 'transfer-in' && !!e.quantity)
 
 /** The first day the matching accounts are worth anything: when they were opened, or when shares or contributions arrived before that. */
