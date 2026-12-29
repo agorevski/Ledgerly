@@ -1,5 +1,6 @@
 import { Copy, ExternalLink, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
 import type { ExposureProfile, Holding, ISODate, LedgerData } from '@/core/types'
@@ -9,7 +10,7 @@ import { Badge, Button, Checkbox, Dialog, Select, toast, toastUndo } from '@/ui'
 import { save } from '../accounts/actions'
 import { plural } from '../accounts/shared'
 import { isSimilar, nameOf } from './logic'
-import { accept, andList, currentHoldings, isSuggested, launchList, OFFLINE, partNames, refreshError, whatsNew, type Offer } from './published'
+import { accept, andList, currentHoldings, isSuggested, launchList, OFFLINE, oldReport, partNames, refreshError, whatsNew, type Offer } from './published'
 
 /** Renders again when published data changes. The version is for the dependencies of a memo that calls findReference. */
 export const useReferences = () => useSyncExternalStore(subscribeReferences, referencesVersion)
@@ -44,6 +45,14 @@ export function BasisNote({ profile }: { profile: Pick<ExposureProfile, 'source'
   )
   if (profile.basis === 'calculated') return <p className="hint"><b>Calculated from the funds inside it.</b> {profile.note}</p>
   return profile.note ? <p className="hint">{profile.note}</p> : null
+}
+
+/** Only for figures from an annual report that should have been replaced by a newer one. */
+export function OldReportNote({ profile }: { profile: ExposureProfile }) {
+  const old = oldReport(profile, useToday())
+  return old && (
+    <p className="wl-note tone-warning"><TriangleAlert size={17} aria-hidden /><span><b>From a {old.form} that is more than a year old.</b> It covers the period ending {fmtDate(old.period)}, so these figures may be out of date. A newer one is probably available.</span></p>
+  )
 }
 
 export function FileProblems({ list }: { list: FileProblem[] }) {
@@ -222,7 +231,7 @@ export function ReviewDialog({ data, today, only, outcome, onClose }: {
             </ul>
           </section>
         ))}
-        {own.length > 0 && <p className="hint">Published data is also available for {andList([...new Set(own.map((h) => `${nameOf(h)}${isSimilar(h) ? ' (partly figures of a similar fund)' : ''}`))])}, where you entered your own figures. They stay as they are. To compare them, choose Classify for the holding.</p>}
+        {own.length > 0 && <p className="hint">Published data is also available for {andList([...new Set(own.map((h) => `${nameOf(h)}${isSimilar(h) ? ' (partly figures of a similar fund)' : ''}`))])}, where you entered your own figures. They stay as they are. To compare them, choose Re-classify for the holding.</p>}
       </div>
     </Dialog>
   )
@@ -239,6 +248,7 @@ function OfferRow({ offer: { holding, reference, stored, lost, older }, account,
         {nameOf(holding) !== holding.name && <span className="hint">{holding.name}</span>}
         <span className="hint"><SourceText profile={reference} />.{stored && ` You have figures ${stored.basis === 'similar-fund' ? 'of a similar fund ' : ''}${stored.asOf ? `as of ${fmtDate(stored.asOf)}` : 'without a date'}.`}</span>
         <BasisNote profile={reference} />
+        <OldReportNote profile={reference} />
         {older && <p className="hint text-warning">This version is older than yours.</p>}
         {lost.length > 0 && <p className="hint text-warning">It does not cover {andList(partNames(lost))}, so that becomes unknown.</p>}
       </div>

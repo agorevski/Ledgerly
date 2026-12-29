@@ -300,6 +300,7 @@ export const looksLikeFund = (h: Holding, hasReference: boolean): boolean => {
 
 export const nameOf = (h: Holding) => h.symbol || h.name
 export const isSimilar = (h: Holding) => h.exposure?.basis === 'similar-fund'
+export const classifyLabel = (h: Holding) => (h.exposure ? 'Re-classify' : 'Classify')
 
 /** Other holdings of the same security, such as one fund in two accounts. */
 export const twins = (h: Holding, all: Holding[]): Holding[] =>

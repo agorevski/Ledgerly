@@ -8,11 +8,11 @@ import type { Answer, FileProblem } from '@/data/exposure-live'
 import type { ExposureView } from '@/engine'
 import { Button, Card, MerchantAvatar, Money, Stat } from '@/ui'
 import { plural } from '../accounts/shared'
-import { answer, breaches, LIMIT_VIEWS, knownSlices, knownText, isSimilar, nameOf, rowsOf, type Breach } from './logic'
+import { answer, breaches, classifyLabel, LIMIT_VIEWS, knownSlices, knownText, isSimilar, nameOf, rowsOf, type Breach } from './logic'
 import { fundCosts, fundOverlaps, overlapAnswer, OverlapList } from './funds'
 import { colorsFor, MiniBars, StackedBar, type PageContext, type Part } from './parts'
 import { PublishDialog, RefreshButton, ReviewDialog, useReferences, useRefresh } from './Publish'
-import { andList, currentHoldings } from './published'
+import { andList, currentHoldings, oldReport } from './published'
 import { internationalText, marketParts } from './regions'
 import { DIMENSIONS, VIEWS } from './views'
 
@@ -169,6 +169,10 @@ function PublishedCard({ ctx: { data, today } }: { ctx: PageContext }) {
   const [open, setOpen] = useState<'publish' | { outcome: Answer<FileProblem[]> } | null>(null)
   const holdings = useMemo(() => currentHoldings(data, today), [data, today])
   const similar = [...new Set(holdings.filter(isSimilar).map(nameOf))]
+  const old = [...new Set(holdings.flatMap((h) => {
+    const report = oldReport(h.exposure, today)
+    return report ? [`${nameOf(h)} (${report.form} for the period ending ${fmtDate(report.period)})`] : []
+  }))]
   if (!holdings.length) return null
   const close = () => setOpen(null)
   return (
@@ -177,6 +181,7 @@ function PublishedCard({ ctx: { data, today } }: { ctx: PageContext }) {
         <h2 className="card-title">Published fund data</h2>
         <p className="hint">Update all asks an AI tool on this computer for the latest figures. New figures are read as they are saved. Refresh shows which of your holdings can use them.</p>
         {similar.length > 0 && <p className="hint exp-similar"><TriangleAlert size={15} aria-hidden /><span>{andList(similar)} {similar.length === 1 ? 'uses' : 'use'} figures of a similar fund, not {similar.length === 1 ? 'its' : 'their'} own.</span></p>}
+        {old.length > 0 && <p className="hint exp-similar"><TriangleAlert size={15} aria-hidden /><span>{andList(old)} {old.length === 1 ? 'uses an annual report' : 'use annual reports'} more than a year old, so the figures may be out of date. Newer ones are probably available: choose Update all, then Refresh.</span></p>}
       </div>
       <div className="row-wrap">
         <Button size="sm" icon={<Download size={15} aria-hidden />} onClick={() => setOpen('publish')}>Update all</Button>
@@ -214,8 +219,8 @@ function Todo({ ctx, first }: { ctx: PageContext; first?: boolean }) {
         {list.map(({ holding: h, missing, reference }) => (
           <li key={h.id} className="list-row">
             <MerchantAvatar name={h.symbol || h.name} color={h.color} />
-            <span className="grow"><span className="strong truncate exp-block">{h.symbol || h.name}</span><span className="hint">{data.accounts.find((a) => a.id === h.accountId)?.name}. {h.exposure ? <>{missingText(missing)}{isSimilar(h) && <span className="text-warning">. Uses figures of a similar fund</span>}</> : reference ? reference.basis === 'similar-fund' ? <span className="text-warning">Figures of a similar fund available</span> : 'Published breakdown available' : 'Nothing entered yet'}</span></span>
-            <Button size="sm" icon={h.exposure ? <Pencil size={14} aria-hidden /> : <ArrowRight size={14} aria-hidden />} aria-label={`Classify ${h.symbol || h.name}`} onClick={() => ctx.classify(h.id)}>Classify</Button>
+            <span className="grow"><span className="strong truncate exp-block">{h.symbol || h.name}</span><span className="hint">{data.accounts.find((a) => a.id === h.accountId)?.name}. {h.exposure ? <>{missingText(missing)}{isSimilar(h) && <span className="text-warning">. Uses figures of a similar fund</span>}{oldReport(h.exposure, ctx.today) && <span className="text-warning">. Uses an annual report more than a year old</span>}</> : reference ? reference.basis === 'similar-fund' ? <span className="text-warning">Figures of a similar fund available</span> : 'Published breakdown available' : 'Nothing entered yet'}</span></span>
+            <Button size="sm" icon={h.exposure ? <Pencil size={14} aria-hidden /> : <ArrowRight size={14} aria-hidden />} aria-label={`${classifyLabel(h)} ${h.symbol || h.name}`} onClick={() => ctx.classify(h.id)}>{classifyLabel(h)}</Button>
           </li>
         ))}
       </ul>

@@ -7,7 +7,8 @@ import type { Account, AssetClass, Cents, ISODate, LedgerData } from '@/core/typ
 import type { ExposureOptions, ExposureReport, ExposureView } from '@/engine'
 import { AccountIcon, Button, MerchantAvatar, Money } from '@/ui'
 import { CLASSES } from '../investments/parts'
-import { isSimilar, type Limits, type Row, type Source } from './logic'
+import { classifyLabel, isSimilar, type Limits, type Row, type Source } from './logic'
+import { oldReport } from './published'
 
 export interface PageContext {
   data: LedgerData
@@ -80,6 +81,7 @@ export function MiniBars({ rows, colors }: { rows: Row[]; colors: Map<string, st
 function SourceRow({ source, base, unknown, ctx, action }: { source: Source; base: Cents; unknown: boolean; ctx: PageContext; action?: (s: Source) => ReactNode }) {
   const holding = ctx.data.holdings.find((h) => h.id === source.id)
   const account = ctx.data.accounts.find((a) => a.id === (holding?.accountId ?? source.id))
+  const old = oldReport(holding?.exposure, ctx.today)
   return (
     <tr className="exp-source">
       <td>
@@ -89,8 +91,9 @@ function SourceRow({ source, base, unknown, ctx, action }: { source: Source; bas
             <a className="wl-link truncate exp-block" href={holding ? href('investments', holding.id) : account ? href('accounts', account.id) : undefined}>{source.label}</a>
             {holding && account && <span className="hint truncate exp-block">{account.name}</span>}
             {holding && isSimilar(holding) && <span className="hint exp-block"><span className="text-warning">Uses figures of a similar fund</span></span>}
+            {old && <span className="hint exp-block"><span className="text-warning">Uses a {old.form} more than a year old</span></span>}
           </span>
-          {action ? action(source) : unknown && holding && <Button size="sm" icon={<Pencil size={14} aria-hidden />} aria-label={`Classify ${source.label}`} onClick={() => ctx.classify(holding.id)}>Classify</Button>}
+          {action ? action(source) : unknown && holding && <Button size="sm" icon={<Pencil size={14} aria-hidden />} aria-label={`${classifyLabel(holding)} ${source.label}`} onClick={() => ctx.classify(holding.id)}>{classifyLabel(holding)}</Button>}
         </span>
       </td>
       <td className="t-right text-2"><Money value={source.value} /></td>
