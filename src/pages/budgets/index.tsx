@@ -7,7 +7,7 @@ import type { Budget, Category, Cents, ISODate, ISOMonth } from '@/core/types'
 import { HeaderControls, href, MonthSwitcher, setQuery, useMedia, useMonth, useRoute, useToday } from '@/app'
 import { DayHeatmap, Gauge, Legend, LineChart } from '@/charts'
 import { budgetOverview, budgetPace, byCategory, byDay, type BudgetStatus, type BudgetTotal, type CategoryGroup } from '@/engine'
-import { Badge, Button, Card, CategoryIcon, EmptyState, Masked, Money, ProgressBar, Segmented, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, Card, CategoryIcon, EmptyState, LinkButton, Masked, Money, ProgressBar, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import { BudgetDialog } from './BudgetDialog'
 import { DayDialog } from './DayDialog'
 import { TemplatesDialog } from './TemplatesDialog'
@@ -221,7 +221,7 @@ function Unbudgeted({ rows, total, categories, past, onSet }: { rows: CategoryGr
             <Money value={c.amount} />
             {c.categoryId && categories.has(c.categoryId)
               ? <Button size="sm" aria-label={`Set a budget for ${c.name}`} onClick={() => onSet(c.categoryId!)}>Set budget</Button>
-              : <a className="btn btn-secondary btn-sm" href={href('transactions')}>Review</a>}
+              : <LinkButton size="sm" href={href('transactions')}>Review</LinkButton>}
           </li>
         ))}
       </ul>

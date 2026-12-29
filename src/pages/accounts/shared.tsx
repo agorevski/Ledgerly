@@ -1,10 +1,10 @@
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { pct } from '@/core/money'
 import { snapshot, useLedger } from '@/core/store'
 import type { Account, AccountKind, Cents, LedgerData } from '@/core/types'
-import { Money } from '@/ui'
+import { Money, useRovingRadio } from '@/ui'
 import './shared.css'
 
 /** Every table as one stable object, for memoised engine calls. */
@@ -61,21 +61,14 @@ export const COLORS: [string, string][] = [
   ['#d67b2a', 'Orange'], ['#d9534f', 'Red'], ['#d4557d', 'Pink'], ['#8a5fd3', 'Purple'], ['#6673d6', 'Indigo'], ['#7d8590', 'Gray'],
 ]
 export function ColorField({ value, onChange }: { value: string; onChange: (color: string) => void }) {
-  const options = COLORS.some(([c]) => c === value) ? COLORS : [[value, 'Current'] as [string, string], ...COLORS]
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
-    if (!step) return
-    e.preventDefault()
-    const i = (options.findIndex(([c]) => c === value) + step + options.length) % options.length
-    onChange(options[i][0])
-    e.currentTarget.querySelectorAll('button')[i]?.focus()
-  }
+  const options = (COLORS.some(([c]) => c === value) ? COLORS : [[value, 'Current'] as [string, string], ...COLORS]).map(([c, name]) => ({ value: c, name }))
+  const { group, radio } = useRovingRadio(value, onChange, options)
   return (
     <div className="field span">
       <span className="field-label">Color</span>
-      <div role="radiogroup" aria-label="Color" className="wl-colors" onKeyDown={onKeyDown}>
-        {options.map(([c, name]) => (
-          <button key={c} type="button" role="radio" aria-checked={c === value} aria-label={name} tabIndex={c === value ? 0 : -1} style={{ '--c': c } as CSSProperties} onClick={() => onChange(c)} />
+      <div {...group} aria-label="Color" className="wl-colors">
+        {options.map((o, i) => (
+          <button key={o.value} {...radio(o, i)} aria-label={o.name} style={{ '--c': o.value } as CSSProperties} />
         ))}
       </div>
     </div>

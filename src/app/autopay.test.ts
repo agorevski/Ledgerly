@@ -2,8 +2,10 @@ import 'fake-indexeddb/auto'
 import { expect, test } from 'vitest'
 import { snapshot, useLedger } from '@/core/store'
 import { createSampleData } from '@/data'
+import { notifications } from '@/engine'
 import { getIcon } from '@/ui/icons'
-import { getNotifications, postDueAutopay } from './integrations'
+import { postDueAutopay } from './autopay'
+import { NOTIFICATION_ICONS } from './Header'
 
 test('autopay catches up once after time away, even when run twice', async () => {
   await useLedger.getState().replaceAll(createSampleData('2026-11-20'))
@@ -17,9 +19,8 @@ test('autopay catches up once after time away, even when run twice', async () =>
 })
 
 test('every notification has a real icon', () => {
-  const list = getNotifications(snapshot(createSampleData('2026-12-27')), '2026-12-27')
-  expect(list.length).toBeGreaterThan(0)
-  for (const n of list) expect(getIcon(n.icon), n.icon).not.toBe(getIcon('no-such-icon'))
+  expect(notifications(snapshot(createSampleData('2026-12-27')), '2026-12-27').length).toBeGreaterThan(0)
+  for (const icon of Object.values(NOTIFICATION_ICONS)) expect(getIcon(icon), icon).not.toBe(getIcon('no-such-icon'))
 })
 
 test('autopay dated before the opening date keeps a stated balance', async () => {

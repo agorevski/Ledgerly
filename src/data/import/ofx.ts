@@ -45,7 +45,7 @@ export const parseOfx = (input: string): OfxImport => {
     if (!current) return
     const { fields: f, line: at, from } = current
     current = null
-    const fail = (message: string) => errors.push({ line: at, message, raw: text.slice(from, to).replace(/\s+/g, ' ').trim() })
+    const fail = (message: string) => void errors.push({ line: at, message, raw: text.slice(from, to).replace(/\s+/g, ' ').trim() })
     const date = parseDate((f.DTPOSTED ?? f.DTUSER ?? '').slice(0, 8), 'ymd')
     if (!date) return fail(f.DTPOSTED ? `"${f.DTPOSTED}" is not a valid date` : 'The date is missing')
     const amount = parseAmount(f.TRNAMT ?? '', decimal)

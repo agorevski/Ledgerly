@@ -1,7 +1,7 @@
 import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { diffDays, fmtDate } from '../core/dates'
 import type { ISODate } from '../core/types'
-import { Empty, PALETTE, SvgText, Tooltip, axisLabels, clamp, cx, formatters, labelWidth, useDismiss, useSize, useSvgId, type Formatter, type FrameProps, type ValueProps } from './common'
+import { Empty, PALETTE, SvgText, Tooltip, axisLabels, clamp, cx, formatters, labelWidth, useDismiss, useHidden, useSize, useSvgId, type Formatter, type FrameProps, type ValueProps } from './common'
 import { linePath, lineRuns, niceScale, placeLabels, textWidth, timeTicks, type Pt } from './scale'
 
 export interface LinePoint { date: ISODate; value: number; /** Not known, only worked out. The line is dotted there and the tooltip says so. */ estimated?: boolean }
@@ -31,8 +31,9 @@ export interface LineChartProps<K extends string = string> extends FrameProps, V
 const BOTTOM = 28
 
 export function LineChart<K extends string = string>({
-  series, label, height = 260, formatValue, formatAxis, formatDate = fmtDate, hideValues, reference, today, zero, smooth = true, emptyText, className,
+  series, label, height = 260, formatValue, formatAxis, formatDate = fmtDate, hideValues: hideProp, reference, today, zero, smooth = true, emptyText, className,
 }: LineChartProps<K>) {
+  const hideValues = useHidden(hideProp, formatValue)
   const [ref, size] = useSize<HTMLDivElement>()
   const id = useSvgId()
   const [active, setActive] = useState<number | null>(null)

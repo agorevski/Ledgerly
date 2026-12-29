@@ -21,7 +21,7 @@ interface ToastItem extends ToastOptions { id: string; key: number }
 const useToasts = create<{ list: ToastItem[] }>(() => ({ list: [] }))
 let count = 0
 
-export const dismissToast = (id: string) => useToasts.setState((s) => ({ list: s.list.filter((t) => t.id !== id) }))
+const dismissToast = (id: string) => useToasts.setState((s) => ({ list: s.list.filter((t) => t.id !== id) }))
 export const toast = (options: ToastOptions | string): string => {
   const o = typeof options === 'string' ? { message: options } : options
   const key = ++count

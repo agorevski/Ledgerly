@@ -4,7 +4,7 @@ import { newId, useLedger } from '@/core/store'
 import type { Frequency, ISODate, Recurring, TxType } from '@/core/types'
 import { href } from '@/app'
 import { isDebt } from '@/engine'
-import { AccountIcon, Button, CategoryIcon, DatePicker, Dialog, EmptyState, MoneyInput, Segmented, Select, Switch, TextArea, TextField } from '@/ui'
+import { AccountIcon, Button, CategoryIcon, DatePicker, Dialog, EmptyState, LinkButton, MoneyInput, Segmented, Select, Switch, TextArea, TextField } from '@/ui'
 import { saveRecurring } from './actions'
 import { FREQUENCY_LABELS, otherDayOf, postedDates, previewDates, resolveSchedule } from './logic'
 
@@ -96,7 +96,7 @@ export function RecurringDialog({ item, defaults, linkIds, onClose }: RecurringD
   if (!usable.length)
     return (
       <Dialog open onClose={onClose} title={title}>
-        <EmptyState compact title="Add an account first" action={<a className="btn btn-primary btn-md" href={href('accounts')} onClick={onClose}>Go to accounts</a>}>
+        <EmptyState compact title="Add an account first" action={<LinkButton variant="primary" href={href('accounts')} onClick={onClose}>Go to accounts</LinkButton>}>
           Recurring payments need an account to come from or go to.
         </EmptyState>
       </Dialog>

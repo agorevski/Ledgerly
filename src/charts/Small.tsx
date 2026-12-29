@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { addMonths, diffDays, fmtMonthYear, monthOf, monthsBetween } from '../core/dates'
 import type { ISODate } from '../core/types'
 import { Masked } from '../ui/masked'
-import { Swatch, Tooltip, activate, clamp, cx, formatters, useDismiss, useSize, useSvgId, type ValueProps } from './common'
+import { Swatch, Tooltip, activate, clamp, cx, formatters, useDismiss, useHidden, useSize, useSvgId, type ValueProps } from './common'
 import { linePath, lineRuns, type Pt } from './scale'
 
 export interface SparklineProps extends ValueProps {
@@ -18,7 +18,8 @@ export interface SparklineProps extends ValueProps {
   className?: string
 }
 
-export function Sparkline({ values, estimated, label, height = 36, color = 'var(--accent)', area = true, endDot = true, formatValue, hideValues, className }: SparklineProps) {
+export function Sparkline({ values, estimated, label, height = 36, color = 'var(--accent)', area = true, endDot = true, formatValue, hideValues: hideProp, className }: SparklineProps) {
+  const hideValues = useHidden(hideProp, formatValue)
   const [ref, { width: W }] = useSize<HTMLDivElement>()
   const id = useSvgId()
   const { say } = formatters(formatValue, hideValues)
@@ -68,7 +69,8 @@ export interface LegendProps<K extends string = string> extends ValueProps {
   className?: string
 }
 
-export function Legend<K extends string = string>({ items, layout = 'row', activeKey, onActiveChange, onSelect, formatValue, hideValues, className }: LegendProps<K>) {
+export function Legend<K extends string = string>({ items, layout = 'row', activeKey, onActiveChange, onSelect, formatValue, hideValues: hideProp, className }: LegendProps<K>) {
+  const hideValues = useHidden(hideProp, formatValue)
   const { show } = formatters(formatValue, hideValues)
   return (
     <ul className={cx('lc-legend', `lc-legend-${layout}`, className)}>

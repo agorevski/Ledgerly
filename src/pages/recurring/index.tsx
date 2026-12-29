@@ -5,7 +5,7 @@ import { snapshot, useLedger } from '@/core/store'
 import type { LedgerData, Recurring } from '@/core/types'
 import { href, setQuery, useRoute, useToday } from '@/app'
 import { isFinished, monthlyEquivalent, recurringTotals } from '@/engine'
-import { Badge, Button, Card, EmptyState, IconButton, Menu, MerchantAvatar, Money, Segmented, Stat, useMoneyText } from '@/ui'
+import { Badge, Button, Card, EmptyState, IconButton, LinkButton, Menu, MerchantAvatar, Money, Segmented, Stat, useMoneyText } from '@/ui'
 import { completeOccurrence, endRecurring, ignoreSuggestion, pauseRecurring, restoreSuggestions, resumeRecurring, skipOccurrence } from './actions'
 import { confirmDelete, DetailDialog } from './DetailDialog'
 import { detectRecurring, FREQUENCY_LABELS, groupOf, isDebtPayment, priceHistory, statuses, yearlyCost, type Group, type SeriesStatus, type Suggestion } from './logic'
@@ -120,7 +120,7 @@ export default function RecurringPage() {
             icon={<Repeat size={22} />} title="No recurring payments yet"
             action={data.accounts.length
               ? <><Button variant="primary" icon={<Plus size={17} />} onClick={add}>Add recurring payment</Button>{!suggestions.length && ignored.length > 0 && <Button onClick={() => restoreSuggestions(ignored.map((s) => s.key))}>Show {ignored.length} ignored</Button>}</>
-              : <a className="btn btn-primary btn-md" href={href('accounts')}>Add an account first</a>}
+              : <LinkButton variant="primary" href={href('accounts')}>Add an account first</LinkButton>}
           >
             Add rent, subscriptions, pay and regular transfers to see what is due and what is left each month.
           </EmptyState>

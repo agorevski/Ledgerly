@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { addDays, addMonths, daysInMonth, diffDays, fmtDate, fmtMonth, fmtMonthShort, monthOf, monthStart, weekday } from '../core/dates'
 import type { ISODate, ISOMonth } from '../core/types'
-import { Tooltip, activate, clamp, cx, formatters, rove, useDismiss, useSize, type ValueProps } from './common'
+import { Tooltip, activate, clamp, cx, formatters, rove, useDismiss, useHidden, useSize, type ValueProps } from './common'
 import { heatLevels, placeLabels, textWidth } from './scale'
 
 interface HeatProps extends ValueProps {
@@ -23,8 +23,9 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export interface DayHeatmapProps extends HeatProps { month: ISOMonth }
 
 export function DayHeatmap({
-  month, values, today, weekStart = 0, color = 'var(--expense)', onSelect, selected, label = `Daily spending, ${fmtMonth(month)}`, zeroText = 'No spending', formatValue, hideValues, className,
+  month, values, today, weekStart = 0, color = 'var(--expense)', onSelect, selected, label = `Daily spending, ${fmtMonth(month)}`, zeroText = 'No spending', formatValue, hideValues: hideProp, className,
 }: DayHeatmapProps) {
+  const hideValues = useHidden(hideProp, formatValue)
   const [ref, size] = useSize<HTMLDivElement>()
   const [active, setActive] = useState<{ i: number; x: number; y: number; w: number } | null>(null)
   const [stop, setStop] = useState<number | null>(null)
@@ -78,8 +79,9 @@ const HEAD = 20
 
 /** Weeks as columns. Narrow containers wrap the year onto several rows instead of scrolling. */
 export function YearHeatmap({
-  values, today, start, end = today, weekStart = 0, color = 'var(--expense)', onSelect, selected, label = 'Daily spending by week', zeroText = 'No spending', formatValue, hideValues, className,
+  values, today, start, end = today, weekStart = 0, color = 'var(--expense)', onSelect, selected, label = 'Daily spending by week', zeroText = 'No spending', formatValue, hideValues: hideProp, className,
 }: YearHeatmapProps) {
+  const hideValues = useHidden(hideProp, formatValue)
   const [ref, size] = useSize<HTMLDivElement>()
   const [active, setActive] = useState<number | null>(null)
   const [stop, setStop] = useState<number | null>(null)

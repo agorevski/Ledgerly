@@ -1,23 +1,35 @@
-import { useId, useRef, useState, type CSSProperties, type ComponentPropsWithRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type CSSProperties, type ComponentPropsWithRef, type ReactNode } from 'react'
 import { currencySymbol, parseMoney } from '@/core/money'
-import { useLedger } from '@/core/store'
 import type { Cents } from '@/core/types'
+import { useMoneyConfig, usePrivacy } from './display'
+import { useRovingRadio } from './keyboard'
 import { Tooltip } from './layers'
 import { Masked } from './masked'
 
-export interface ButtonProps extends ComponentPropsWithRef<'button'> {
+interface ButtonLook {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-ghost'
   size?: 'sm' | 'md'
   icon?: ReactNode
   /** Stretch to the container. */
   block?: boolean
 }
+export interface ButtonProps extends ButtonLook, ComponentPropsWithRef<'button'> {}
 export function Button({ variant = 'secondary', size = 'md', icon, block, className = '', children, type = 'button', ...rest }: ButtonProps) {
   return (
     <button type={type} className={`btn btn-${variant} btn-${size} ${block ? 'btn-block' : ''} ${className}`} {...rest}>
       {icon}
       {children != null && <span className="truncate"><Masked>{children}</Masked></span>}
     </button>
+  )
+}
+
+/** A link that looks like a Button. */
+export function LinkButton({ variant = 'secondary', size = 'md', icon, block, className = '', children, ...rest }: ButtonLook & ComponentPropsWithRef<'a'> & { href: string }) {
+  return (
+    <a className={`btn btn-${variant} btn-${size} ${block ? 'btn-block' : ''} ${className}`} {...rest}>
+      {icon}
+      {children != null && <span className="truncate"><Masked>{children}</Masked></span>}
+    </a>
   )
 }
 
@@ -50,23 +62,11 @@ export interface SegmentedProps<T extends string> {
   className?: string
 }
 export function Segmented<T extends string>({ value, onChange, options, label, size = 'md', block, className = '' }: SegmentedProps<T>) {
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
-    if (!step) return
-    e.preventDefault()
-    const usable = options.filter((o) => !o.disabled)
-    const next = usable[(usable.findIndex((o) => o.value === value) + step + usable.length) % usable.length]
-    onChange(next.value)
-    e.currentTarget.querySelectorAll<HTMLElement>('[role=radio]')[options.indexOf(next)]?.focus()
-  }
-  const current = options.some((o) => o.value === value)
+  const { group, radio } = useRovingRadio(value, onChange, options)
   return (
-    <div role="radiogroup" aria-label={label} className={`segmented segmented-${size} ${block ? 'is-block' : ''} ${className}`} onKeyDown={onKeyDown}>
+    <div {...group} aria-label={label} className={`segmented segmented-${size} ${block ? 'is-block' : ''} ${className}`}>
       {options.map((o, i) => (
-        <button
-          key={o.value} type="button" role="radio" aria-checked={o.value === value} aria-label={o.ariaLabel} disabled={o.disabled}
-          tabIndex={o.value === value || (!current && i === 0) ? 0 : -1} onClick={() => onChange(o.value)}
-        >
+        <button key={o.value} {...radio(o, i)} aria-label={o.ariaLabel}>
           {o.icon}<Masked>{o.label}</Masked>
         </button>
       ))}
@@ -226,8 +226,8 @@ export function MoneyInput({
 }: MoneyInputProps) {
   // The raw text is kept only while editing, so typing is never reformatted under the caret.
   const [draft, setDraft] = useState<string | null>(null)
-  const privacy = useLedger((s) => s.settings.privacy)
-  useLedger((s) => s.settings.currency)
+  const privacy = usePrivacy()
+  useMoneyConfig()
   const text = draft ?? centsText(value)
   const input = useRef<HTMLInputElement>(null)
   return (

@@ -4,7 +4,7 @@ import { href, useRoute } from '@/app'
 import { keys } from '@/app/shortcuts'
 import { isActive } from '@/app/sync'
 import { useLedger } from '@/core/store'
-import { Card, Kbd } from '@/ui'
+import { Card } from '@/ui'
 import { version } from '../../../package.json'
 import { SubNav } from '../reports/SubNav'
 import { Categories } from './Categories'
@@ -40,7 +40,7 @@ function Shortcuts() {
       {SHORTCUTS.map((g) => (
         <Card key={g.title} title={g.title}>
           <dl className="st-keys">
-            {g.items.map(([list, text]) => <div key={text}><dt>{text}</dt><dd>{list.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd></div>)}
+            {g.items.map(([list, text]) => <div key={text}><dt>{text}</dt><dd>{list.map((k) => <kbd key={k}>{k}</kbd>)}</dd></div>)}
           </dl>
         </Card>
       ))}

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useLedger } from '@/core/store'
 import type { Settings } from '@/core/types'
 import { useMedia } from './hooks'
@@ -12,9 +13,13 @@ export const useResolvedTheme = (): 'light' | 'dark' => {
   return theme === 'system' ? (dark ? 'dark' : 'light') : theme
 }
 
+/** Only these settings, so that changing another one does not re-render the caller. */
+export const useAppearanceSettings = () =>
+  useLedger(useShallow(({ settings: s }) => ({ theme: s.theme, accent: s.accent, density: s.density })))
+
 export function useAppearance() {
   const ready = useLedger((s) => s.ready)
-  const { theme, accent, density } = useLedger((s) => s.settings)
+  const { theme, accent, density } = useAppearanceSettings()
   const resolved = useResolvedTheme()
   useEffect(() => {
     if (!ready) return

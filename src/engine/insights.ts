@@ -116,7 +116,8 @@ export const insights = (data: LedgerData, today: ISODate, options: InsightOptio
   return out.filter((i) => !hidden.has(i.id)).sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)).slice(0, options.limit)
 }
 
-export interface Notification { id: string; tone: Tone; title: string; body: string; route: string; date?: ISODate }
+export type NotificationKind = 'overdue' | 'due' | 'reminder' | 'budget' | 'low' | 'backup'
+export interface Notification { id: string; kind: NotificationKind; tone: Tone; title: string; body: string; route: string; date?: ISODate }
 
 /** Things needing attention now: overdue, due within 3 days, budgets, low balances and backups. Dismissed ids are left out. */
 export const notifications = (data: LedgerData, today: ISODate): Notification[] => {
@@ -125,20 +126,20 @@ export const notifications = (data: LedgerData, today: ISODate): Notification[] 
   const month = monthOf(today)
   const when = (d: ISODate) => (d === today ? 'today' : d === addDays(today, 1) ? 'tomorrow' : `on ${fmtDay(d)}`)
   for (const { recurring: r, date } of overdue(data, today))
-    out.push({ id: `overdue:${r.id}:${date}`, tone: 'critical', title: `${r.name} is overdue`, body: `${whole(r.amount)} was ${r.type === 'income' ? 'expected' : 'due'} on ${fmtDate(date)}.`, route: '#/recurring', date })
+    out.push({ id: `overdue:${r.id}:${date}`, kind: 'overdue', tone: 'critical', title: `${r.name} is overdue`, body: `${whole(r.amount)} was ${r.type === 'income' ? 'expected' : 'due'} on ${fmtDate(date)}.`, route: '#/recurring', date })
   for (const { recurring: r, date } of upcoming(data, today, 3)) {
     if (r.type === 'income') continue
-    out.push({ id: `due:${r.id}:${date}`, tone: 'neutral', title: `${r.name} is due ${when(date)}`, body: `${whole(r.amount)}${r.autopay ? ', paid automatically' : ''}.`, route: '#/calendar', date })
+    out.push({ id: `due:${r.id}:${date}`, kind: 'due', tone: 'neutral', title: `${r.name} is due ${when(date)}`, body: `${whole(r.amount)}${r.autopay ? ', paid automatically' : ''}.`, route: '#/calendar', date })
   }
   for (const r of data.reminders) {
     if (r.done || r.date > addDays(today, 3)) continue
-    out.push({ id: `reminder:${r.id}:${r.date}`, tone: r.date < today ? 'warning' : 'neutral', title: r.title, body: r.date < today ? `Reminder from ${fmtDate(r.date)}.` : `Reminder for ${when(r.date).replace('on ', '')}.`, route: '#/calendar', date: r.date })
+    out.push({ id: `reminder:${r.id}:${r.date}`, kind: 'reminder', tone: r.date < today ? 'warning' : 'neutral', title: r.title, body: r.date < today ? `Reminder from ${fmtDate(r.date)}.` : `Reminder for ${when(r.date).replace('on ', '')}.`, route: '#/calendar', date: r.date })
   }
   for (const b of budgetOverview(data, month, today).budgets) {
     if (b.state === 'on-track') continue
     const over = b.state === 'over'
     out.push({
-      id: `budget-${b.state}:${b.budget.id}:${b.start}`, tone: over ? 'warning' : 'neutral', title: `${b.categoryName} is ${over ? 'over budget' : 'close to its limit'}`,
+      id: `budget-${b.state}:${b.budget.id}:${b.start}`, kind: 'budget', tone: over ? 'warning' : 'neutral', title: `${b.categoryName} is ${over ? 'over budget' : 'close to its limit'}`,
       body: over ? `${whole(-b.left)} over the ${whole(b.limit)} limit.` : `${whole(b.left)} left of ${whole(b.limit)}.`, route: '#/budgets',
     })
   }
@@ -147,7 +148,7 @@ export const notifications = (data: LedgerData, today: ISODate): Notification[] 
   for (const a of data.accounts) {
     if (a.kind !== 'checking' || a.archived || now[a.id] >= LOW_BALANCE || !active.has(a.id)) continue
     out.push({
-      id: `low:${a.id}:${month}`, tone: now[a.id] < 0 ? 'critical' : 'warning', title: `${a.name} is ${now[a.id] < 0 ? 'overdrawn' : 'running low'}`,
+      id: `low:${a.id}:${month}`, kind: 'low', tone: now[a.id] < 0 ? 'critical' : 'warning', title: `${a.name} is ${now[a.id] < 0 ? 'overdrawn' : 'running low'}`,
       body: `The balance is ${whole(now[a.id])}.`, route: `#/accounts/${encodeURIComponent(a.id)}`,
     })
   }
@@ -155,7 +156,7 @@ export const notifications = (data: LedgerData, today: ISODate): Notification[] 
   const since = lastBackupAt === undefined ? null : diffDays(fromDate(new Date(lastBackupAt)), today)
   if (!isSample && data.transactions.length >= 20 && (since === null || since >= 30))
     out.push({
-      id: `backup:${month}`, tone: 'warning', title: 'Back up your data',
+      id: `backup:${month}`, kind: 'backup', tone: 'warning', title: 'Back up your data',
       body: since === null ? 'Everything is stored only in this browser, and you have no backup yet.' : `Your last backup was ${since} days ago.`, route: '#/settings',
     })
   const rank: Record<Tone, number> = { critical: 0, warning: 1, neutral: 2, positive: 3 }

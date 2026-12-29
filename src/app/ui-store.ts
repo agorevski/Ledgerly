@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { monthOf, todayISO } from '@/core/dates'
-import type { ISODate, ISOMonth, Transaction } from '@/core/types'
+import type { RangeChoice } from '@/core/range'
+import type { ISOMonth, Transaction } from '@/core/types'
 import { href, navigate } from './router'
 
 export interface TransactionRequest {
@@ -12,9 +13,6 @@ export interface TransactionRequest {
 /** Props of the default export of src/pages/transactions/TransactionDialog.tsx. */
 export interface TransactionDialogProps extends TransactionRequest { onClose: () => void }
 
-export type RangePreset =
-  | 'this-month' | 'last-month' | 'last-3-months' | 'last-6-months' | 'last-12-months' | 'this-year' | 'last-year' | 'all' | 'custom'
-export type RangeChoice = { preset: Exclude<RangePreset, 'custom'> } | { preset: 'custom'; start: ISODate; end: ISODate }
 
 interface UIState {
   transaction: TransactionRequest | null

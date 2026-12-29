@@ -3,11 +3,10 @@ import { Component, lazy, Suspense, useEffect, useRef, type ComponentType, type 
 import { hasUnsavedChanges, useLedger } from '@/core/store'
 import { Button, EmptyState, toast, UIHost } from '@/ui'
 import { useAppearance } from './appearance'
+import { postDueAutopay } from './autopay'
 import { CommandPalette } from './CommandPalette'
-import { Header } from './Header'
+import { Header, usePageHeading } from './Header'
 import { useToday } from './hooks'
-import { postDueAutopay } from './integrations'
-import { PAGES } from './nav'
 import { Onboarding } from './Onboarding'
 import { requestPersistence } from './pwa'
 import { ROUTES, useRoute, type RouteId } from './router'
@@ -23,16 +22,16 @@ const loadTransactionDialog = () => import('@/pages/transactions/TransactionDial
 const TransactionDialog = lazy(loadTransactionDialog)
 
 class ErrorBoundary extends Component<{ children: ReactNode; onClose?: () => void }, { error: Error | null }> {
-  state: { error: Error | null } = { error: null }
+  override state: { error: Error | null } = { error: null }
   static getDerivedStateFromError = (error: Error) => ({ error })
-  componentDidCatch(error: Error) {
+  override componentDidCatch(error: Error) {
     // A dialog that fails must not leave the app stuck behind it.
     if (this.props.onClose) {
       toast({ tone: 'error', message: `That window could not be opened: ${error.message}` })
       this.props.onClose()
     }
   }
-  render() {
+  override render() {
     const { error } = this.state
     if (!error) return this.props.children
     if (this.props.onClose) return null
@@ -65,7 +64,7 @@ export function App() {
 
 function Shell() {
   const { route } = useRoute()
-  const title = useUI((s) => s.title) ?? PAGES[route].title
+  const title = usePageHeading()
   const saveError = useLedger((s) => s.saveError)
   const today = useToday()
   const main = useRef<HTMLElement>(null)

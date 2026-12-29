@@ -1,12 +1,13 @@
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { addMonthsToMonth, fmtDate, fmtMonth, monthEnd, monthOf, monthStart } from '@/core/dates'
+import { addMonthsToMonth, fmtMonth, monthOf } from '@/core/dates'
+import { RANGE_LABELS, resolveRange, type DateRange, type RangeChoice, type RangePreset } from '@/core/range'
 import { useLedger } from '@/core/store'
-import type { ISODate, ISOMonth } from '@/core/types'
+import type { ISOMonth } from '@/core/types'
 import { Button, DatePicker, MonthGrid, PopoverTrigger } from '@/ui'
 import { useToday } from './hooks'
-import { setMonth, useUI, type RangeChoice, type RangePreset } from './ui-store'
+import { setMonth, useUI } from './ui-store'
 
 /** Renders its children in the app header, after the search box. On phones they get their own row. */
 export function HeaderControls({ children }: { children: ReactNode }) {
@@ -48,56 +49,21 @@ export function MonthSwitcher({ value, onChange, max }: {
   )
 }
 
-export const RANGE_LABELS: Record<RangePreset, string> = {
-  'this-month': 'This month', 'last-month': 'Last month', 'last-3-months': 'Last 3 months', 'last-6-months': 'Last 6 months',
-  'last-12-months': 'Last 12 months', 'this-year': 'This year', 'last-year': 'Last year', all: 'All time', custom: 'Custom',
-}
-
-export interface DateRange {
-  preset: RangePreset
-  /** Inclusive. */
-  start: ISODate
-  /** Inclusive. Today for running periods; 'all' also covers future-dated transactions. */
-  end: ISODate
-  label: string
-}
-
-/** "Last 3 months" is this month so far plus the two before it. */
-export const resolveRange = (choice: RangeChoice, today: ISODate, first: ISODate = today, last: ISODate = today): DateRange => {
-  const label = RANGE_LABELS[choice.preset]
-  const month = monthOf(today)
-  const year = Number(today.slice(0, 4))
-  const since = (n: number) => ({ preset: choice.preset, label, start: monthStart(addMonthsToMonth(month, 1 - n)), end: today })
-  switch (choice.preset) {
-    case 'this-month': return since(1)
-    case 'last-3-months': return since(3)
-    case 'last-6-months': return since(6)
-    case 'last-12-months': return since(12)
-    case 'last-month': {
-      const m = addMonthsToMonth(month, -1)
-      return { preset: choice.preset, label, start: monthStart(m), end: monthEnd(m) }
-    }
-    case 'this-year': return { preset: choice.preset, label, start: `${year}-01-01`, end: today }
-    case 'last-year': return { preset: choice.preset, label, start: `${year - 1}-01-01`, end: `${year - 1}-12-31` }
-    case 'all': return { preset: choice.preset, label, start: first < today ? first : today, end: last > today ? last : today }
-    case 'custom': return { preset: 'custom', label: `${fmtDate(choice.start)} – ${fmtDate(choice.end)}`, start: choice.start, end: choice.end }
-  }
-}
-
 /** Range state kept per page key while the app is open. Pass the pair to RangePicker. */
 export function useRange(key: string, initial: Exclude<RangePreset, 'custom'> = 'last-3-months'): [DateRange, (choice: RangeChoice) => void] {
   const choice = useUI((s) => s.ranges[key])
-  const transactions = useLedger((s) => s.transactions)
   const today = useToday()
+  // Only 'all' depends on the transactions, so only it scans them.
+  const all = useLedger((s) => ((choice?.preset ?? initial) === 'all' ? s.transactions : undefined))
   const range = useMemo(() => {
     let first = today
     let last = today
-    for (const t of transactions) {
+    for (const t of all ?? []) {
       if (t.date < first) first = t.date
       if (t.date > last) last = t.date
     }
     return resolveRange(choice ?? { preset: initial }, today, first, last)
-  }, [choice, initial, today, transactions])
+  }, [choice, initial, today, all])
   return [range, (c) => useUI.setState((s) => ({ ranges: { ...s.ranges, [key]: c } }))]
 }
 

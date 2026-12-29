@@ -1,8 +1,10 @@
+import { X } from 'lucide-react'
 import {
   cloneElement, useEffect, useId, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject, type SyntheticEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useTypeahead } from './keyboard'
 import { Masked } from './masked'
 
 interface Layer {
@@ -21,7 +23,7 @@ export const hasOpenModal = () => layers.some((l) => l.modal)
 
 const FOCUSABLE =
   'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
-export const focusables = (el: HTMLElement) =>
+const focusables = (el: HTMLElement) =>
   [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.tabIndex >= 0 && n.getClientRects().length > 0)
 
 const syncInert = () => {
@@ -141,7 +143,7 @@ function DialogPanel({
           {header ?? <h2 className="dialog-title">{title}</h2>}
           {description && <p id={`${id}d`} className="dialog-desc"><Masked>{description}</Masked></p>}
         </div>
-        <button type="button" className="icon-btn" aria-label="Close" data-close onClick={onClose}><CloseGlyph /></button>
+        <button type="button" className="icon-btn" aria-label="Close" data-close onClick={onClose}><X size={18} strokeWidth={1.75} aria-hidden /></button>
       </header>
       <div className="dialog-body">{children}</div>
       {footer && <footer className="dialog-foot">{footer}</footer>}
@@ -168,12 +170,6 @@ function DialogPanel({
     document.body,
   )
 }
-
-const CloseGlyph = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden>
-    <path d="M6 6l12 12M18 6L6 18" />
-  </svg>
-)
 
 export interface PopoverProps {
   open: boolean
@@ -246,18 +242,24 @@ type TriggerProps = {
   'aria-expanded'?: boolean
 }
 
+/** Open state for a popup, and `trigger` (a Button or IconButton) cloned to toggle it. */
+function useTrigger(trigger: ReactElement, popup: 'dialog' | 'menu') {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLElement>(null)
+  const element = cloneElement(trigger as ReactElement<TriggerProps>, { ref: anchor, onClick: () => setOpen((o) => !o), 'aria-haspopup': popup, 'aria-expanded': open })
+  return { open, close: () => setOpen(false), anchor, element }
+}
+
 /** Uncontrolled popover: clones `trigger` (a Button or IconButton) with the needed props. */
 export function PopoverTrigger({ trigger, children, ...rest }: Omit<PopoverProps, 'open' | 'onClose' | 'anchor' | 'children' | 'role'> & {
   trigger: ReactElement
   children: ReactNode | ((close: () => void) => ReactNode)
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLElement>(null)
-  const close = () => setOpen(false)
+  const { open, close, anchor, element } = useTrigger(trigger, 'dialog')
   return (
     <>
-      {cloneElement(trigger as ReactElement<TriggerProps>, { ref, onClick: () => setOpen((o) => !o), 'aria-haspopup': 'dialog', 'aria-expanded': open })}
-      <Popover {...rest} open={open} onClose={close} anchor={ref}>{typeof children === 'function' ? children(close) : children}</Popover>
+      {element}
+      <Popover {...rest} open={open} onClose={close} anchor={anchor}>{typeof children === 'function' ? children(close) : children}</Popover>
     </>
   )
 }
@@ -281,9 +283,8 @@ export function Menu({ trigger, items, label, align = 'end' }: {
   label: string
   align?: 'start' | 'end'
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLElement>(null)
-  const typed = useRef({ text: '', at: 0 })
+  const { open, close, anchor, element } = useTrigger(trigger, 'menu')
+  const typed = useTypeahead()
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const nodes = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)')]
     const i = nodes.indexOf(document.activeElement as HTMLElement)
@@ -292,16 +293,16 @@ export function Menu({ trigger, items, label, align = 'end' }: {
     else if (e.key === 'ArrowUp') go(i < 0 ? -1 : i - 1)
     else if (e.key === 'Home') go(0)
     else if (e.key === 'End') go(-1)
-    else if (e.key === 'Tab') { e.preventDefault(); setOpen(false) }
-    else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey) {
-      typed.current = { text: (e.timeStamp - typed.current.at < 600 ? typed.current.text : '') + e.key.toLowerCase(), at: e.timeStamp }
-      nodes.find((n) => n.textContent?.trim().toLowerCase().startsWith(typed.current.text))?.focus()
+    else if (e.key === 'Tab') { e.preventDefault(); close() }
+    else {
+      const text = typed(e)
+      if (text !== null) nodes.find((n) => n.textContent?.trim().toLowerCase().startsWith(text))?.focus()
     }
   }
   return (
     <>
-      {cloneElement(trigger as ReactElement<TriggerProps>, { ref, onClick: () => setOpen((o) => !o), 'aria-haspopup': 'menu', 'aria-expanded': open })}
-      <Popover open={open} onClose={() => setOpen(false)} anchor={ref} label={label} role="menu" align={align} className="menu">
+      {element}
+      <Popover open={open} onClose={close} anchor={anchor} label={label} role="menu" align={align} className="menu">
         <div role="none" onKeyDown={onKeyDown}>
           {items.map((it, i) => {
             if (!it) return null
@@ -310,7 +311,7 @@ export function Menu({ trigger, items, label, align = 'end' }: {
               <button
                 key={i} type="button" className={`menu-item ${it.tone === 'danger' ? 'is-danger' : ''}`} disabled={it.disabled}
                 role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.checked}
-                onClick={() => { setOpen(false); it.onSelect() }}
+                onClick={() => { close(); it.onSelect() }}
               >
                 {it.icon && <span className="menu-icon">{it.icon}</span>}
                 <span className="grow"><Masked>{it.label}</Masked></span>
@@ -370,7 +371,7 @@ export function Tooltip({ label, side = 'bottom', describe = true, disabled, chi
         onPointerDown: (e) => { p.onPointerDown?.(e); hide() },
         onFocus: (e) => { p.onFocus?.(e); if (e.currentTarget.matches(':focus-visible')) show(e.currentTarget, 150) },
         onBlur: (e) => { p.onBlur?.(e); hide() },
-        ...(describe && at ? { 'aria-describedby': id } : {}),
+        ...(describe && at && !disabled ? { 'aria-describedby': id } : {}),
       })}
       {at && !disabled && createPortal(<Tip id={id} at={at} side={side}><Masked>{label}</Masked></Tip>, document.body)}
     </>

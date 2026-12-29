@@ -76,7 +76,7 @@
 .appearance-label:first-child { margin-top: 0 }
 .swatches { display: flex; gap: 11px; padding: 2px }
 .swatches button { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 50%; background: var(--c); color: #fff }
-.swatches button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--c) }
+.swatches button[aria-checked='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--c) }
 .swatches button:focus-visible { outline-offset: 5px }
 .notifications-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 10px }
 .notifications-head h2 { font-size: 15px }

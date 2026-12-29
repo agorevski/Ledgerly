@@ -1,12 +1,12 @@
 import { Check } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useState } from 'react'
 import { useToday } from '@/app'
 import { GoalScene } from '@/charts'
 import { addDays } from '@/core/dates'
 import { newId } from '@/core/store'
 import type { Cents, Goal, GoalScene as Scene } from '@/core/types'
 import { goalStatus, isDebt } from '@/engine'
-import { AccountIcon, Button, DatePicker, Dialog, MoneyInput, Select, Switch, TextField, useMoneyText } from '@/ui'
+import { AccountIcon, Button, DatePicker, Dialog, MoneyInput, Select, Switch, TextField, useMoneyText, useRovingRadio } from '@/ui'
 import { lowestSaved, plural, saveGoalChanges, statusText } from './logic'
 import { save } from './save'
 import { useLedgerData } from './use-ledger-data'
@@ -17,21 +17,13 @@ const SCENES: { value: Scene; label: string }[] = [
 ]
 
 function ScenePicker({ value, onChange }: { value: Scene; onChange: (s: Scene) => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const onKeyDown = (e: KeyboardEvent) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
-    if (!step) return
-    e.preventDefault()
-    const i = (SCENES.findIndex((s) => s.value === value) + step + SCENES.length) % SCENES.length
-    onChange(SCENES[i].value)
-    ref.current?.querySelectorAll<HTMLElement>('[role=radio]')[i]?.focus()
-  }
+  const { group, radio } = useRovingRadio(value, onChange, SCENES)
   return (
     <div className="field">
       <span className="field-label" id="gl-scene-label">Picture</span>
-      <div className="gl-scenes" role="radiogroup" aria-labelledby="gl-scene-label" ref={ref} onKeyDown={onKeyDown}>
-        {SCENES.map((s) => (
-          <button key={s.value} type="button" role="radio" aria-checked={s.value === value} aria-label={s.label} tabIndex={s.value === value ? 0 : -1} onClick={() => onChange(s.value)}>
+      <div {...group} className="gl-scenes" aria-labelledby="gl-scene-label">
+        {SCENES.map((s, i) => (
+          <button key={s.value} {...radio(s, i)} aria-label={s.label}>
             <GoalScene scene={s.value} scrim={false} />
             {s.value === value && <Check size={14} strokeWidth={3} aria-hidden />}
           </button>
