@@ -698,28 +698,36 @@ const settleCardSigns = (rows: { cents?: Cents; row: Row }[], opening: Cents | u
 
 interface WalkContext { kind: StatementKind; style: Style; repeated: Set<TLine>; unread: Map<TLine, string> }
 
+/** Where the walk through the lines is: the account, table, group and row being read. */
+interface Walker extends WalkContext {
+  lines: TLine[]
+  invests: boolean
+  segments: Segment[]
+  s: Segment
+  header: Header | null
+  section: Section | null
+  row: Row | null
+  above: TLine | null
+  /** Columns of a "this period / year to date" summary. */
+  spans: { x1: number; current: boolean }[]
+}
+
+const financial = (l: TLine) => l.tokens.some((t) => t.kind === 'money') || (l.tokens[0].kind === 'date' && l.tokens.length > 1 && !(l.tokens[2]?.kind === 'date' && /^(to|through|[-–—])$/i.test(l.tokens[1].text)))
+
 const walk = (lines: TLine[], ctx: WalkContext): Segment[] => {
   const { kind, style, unread } = ctx
-  const invests = kind === 'brokerage' || kind === 'retirement'
   const segments: Segment[] = [newSegment()]
-  let s = segments[0]
-  let header: Header | null = null
-  let section: Section | null = null
-  let row: Row | null = null
-  let above: TLine | null = null
-  /** Columns of a "this period / year to date" summary. */
-  let spans: { x1: number; current: boolean }[] = []
+  const w: Walker = { ...ctx, lines, invests: kind === 'brokerage' || kind === 'retirement', segments, s: segments[0], header: null, section: null, row: null, above: null, spans: [] }
 
-  const financial = (l: TLine) => l.tokens.some((t) => t.kind === 'money') || (l.tokens[0].kind === 'date' && l.tokens.length > 1 && !(l.tokens[2]?.kind === 'date' && /^(to|through|[-–—])$/i.test(l.tokens[1].text)))
   const leave = (l: TLine, reason = 'This line has an amount or date but was not understood.') => { if (financial(l) && !NOISE.test(l.text)) unread.set(l, reason) }
-  const finish = () => { row = null }
+  const finish = () => { w.row = null }
 
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
-    const previous = above
-    above = l
+    const previous = w.above
+    w.above = l
     if (NOISE.test(l.text)) continue
-    // A heading above a table is one cell; read it as a section before it can be taken for a column heading.
+    // A heading w.above a table is one cell; read it as a w.section before it can be taken for a column heading.
     const isTitle = cellsOf(l.tokens).length === 1 && sectionOf(l.text, kind) !== null
     let heading = isTitle ? null : headerAt(lines, i, kind, style.order)
     // A one-cell line over a complete heading is a caption, not part of a column name.
@@ -729,11 +737,11 @@ const walk = (lines: TLine[], ctx: WalkContext): Segment[] => {
     }
     if (heading && !l.tokens.some((t) => t.kind === 'money')) {
       finish()
-      header = heading
+      w.header = heading
       i += heading.lines - 1
-      if (heading.type === 'daily') section = { title: 'Daily balances', ignore: true }
-      else if (heading.section) section = section && section.title.toLowerCase() === heading.section.title.toLowerCase() ? section : heading.section
-      else if (section?.ignore) section = null
+      if (heading.type === 'daily') w.section = { title: 'Daily balances', ignore: true }
+      else if (heading.section) w.section = w.section && w.section.title.toLowerCase() === heading.section.title.toLowerCase() ? w.section : heading.section
+      else if (w.section?.ignore) w.section = null
       continue
     }
     if (ctx.repeated.has(l)) continue
@@ -741,80 +749,80 @@ const walk = (lines: TLine[], ctx: WalkContext): Segment[] => {
     const number = ACCOUNT_NUMBER.exec(l.text)
     if (number && l.tokens[0].kind !== 'date' && !l.tokens.some((t) => t.kind === 'money') && digits(number[1]).length >= 3 && !/\b(to|from|transfer|call|phone)( (your|my|the|an?))?\s*$/i.test(l.text.slice(0, number.index))) {
       const id = digits(number[1]).slice(-4)
-      const title = titleNear(lines, i, number.index)
-      if (s.number && digits(s.number).slice(-4) !== id) {
+      const title = titleNear(w, lines, i, number.index)
+      if (w.s.number && digits(w.s.number).slice(-4) !== id) {
         const known = segments.find((x) => x.number && digits(x.number).slice(-4) === id)
-        s = known ?? newSegment(number[1])
-        if (!known) segments.push(s)
-        header = section = null
+        w.s = known ?? newSegment(number[1])
+        if (!known) segments.push(w.s)
+        w.header = w.section = null
         finish()
       }
-      s.number ??= number[1]
-      if (title) s.title ??= title
+      w.s.number ??= number[1]
+      if (title) w.s.title ??= title
       continue
     }
 
     if (/year[- ]to[- ]date|\bytd\b|this year/i.test(l.text) && /this (period|month|quarter|statement)|current (period|month|quarter)|\bperiod\b|\bquarter\b/i.test(l.text) && !financial(l)) {
       finish()
-      spans = cellsOf(l.tokens).map((c) => ({ x1: c.x1, current: !/year|ytd/i.test(c.text) && /period|month|quarter|current|statement/i.test(c.text) }))
-      header = null
+      w.spans = cellsOf(l.tokens).map((c) => ({ x1: c.x1, current: !/year|ytd/i.test(c.text) && /period|month|quarter|current|statement/i.test(c.text) }))
+      w.header = null
       continue
     }
 
-    if (labelled(l, i)) { finish(); continue }
+    if (labelled(w, l, i)) { finish(); continue }
 
     const cells = cellsOf(l.tokens)
     const first = cells[0]
     if (TOTAL.test(l.text.replace(CARDHOLDER, ''))) {
       const value = l.tokens.filter((t) => t.kind === 'money')
-      if (header?.type === 'holdings') {
-        const t = assign(l.tokens.filter((x) => isNumeric(x)), header.columns).values.get('balance')
+      if (w.header?.type === 'holdings') {
+        const t = assign(l.tokens.filter((x) => isNumeric(x)), w.header.columns).values.get('balance')
         const cents = t && parseColumnMoney(t.text, style.mark)
-        if (typeof cents === 'number') s.totals.push({ section, cents, line: l, count: s.holdings.length, role: 'holdings' })
+        if (typeof cents === 'number') w.s.totals.push({ section: w.section, cents, line: l, count: w.s.holdings.length, role: 'holdings' })
         else leave(l)
-      } else if (/\b(20\d\d|year|ytd)\b/i.test(l.text)) s.facts.push(fact('summary', l.text, l, value[0]?.money!.cents))
-      else if (value.length === 1) s.totals.push({ section: section ?? s.rows.at(-1)?.section ?? null, cents: value[0].money!.cents, line: l, count: s.rows.length, role: 'rows' })
+      } else if (/\b(20\d\d|year|ytd)\b/i.test(l.text)) w.s.facts.push(fact('summary', l.text, l, value[0]?.money!.cents))
+      else if (value.length === 1) w.s.totals.push({ section: w.section ?? w.s.rows.at(-1)?.section ?? null, cents: value[0].money!.cents, line: l, count: w.s.rows.length, role: 'rows' })
       else leave(l)
       finish()
       continue
     }
 
     const money = l.tokens.filter((t) => t.kind === 'money')
-    const wraps = row && l.page === row.lines[0].page && continues(row, l)
+    const wraps = w.row && l.page === w.row.lines[0].page && continues(w, w.row, l)
     if (!wraps && l.tokens[0].kind === 'word' && money.length <= 1) {
       const title = cells.filter((c) => c.tokens.some((t) => t.kind === 'word'))
       const next = sectionOf(title.length === 1 ? first.tokens.filter((t) => t.kind !== 'money').map((t) => t.text).join(' ') : '', kind)
-      if (next && (!money.length || startsTable(i + 1))) {
+      if (next && (!money.length || startsTable(w, i + 1))) {
         finish()
         // A repeated heading after a page break continues the same group.
-        section = section && section.title.toLowerCase() === next.title.toLowerCase() ? section : next
-        if (!header || header.type === 'daily' || header.type === 'checks' || header.type === 'holdings') header = null
+        w.section = w.section && w.section.title.toLowerCase() === next.title.toLowerCase() ? w.section : next
+        if (!w.header || w.header.type === 'daily' || w.header.type === 'checks' || w.header.type === 'holdings') w.header = null
         continue
       }
-      if (next && money.length) { s.facts.push(fact('summary', next.title, l, money[0].money!.cents)); continue }
+      if (next && money.length) { w.s.facts.push(fact('summary', next.title, l, money[0].money!.cents)); continue }
     }
 
-    if (section?.ignore || header?.type === 'daily') continue
-    if (header?.type === 'side-by-side') { leave(l, 'Two tables sit side by side here; this layout is not supported.'); continue }
-    if (header?.type === 'checks' || (section?.kind === 'checks' && !header)) {
-      const checks = checksOn(l)
-      if (checks.length) { finish(); s.rows.push(...checks); continue }
+    if (w.section?.ignore || w.header?.type === 'daily') continue
+    if (w.header?.type === 'side-by-side') { leave(l, 'Two tables sit side by side here; this layout is not supported.'); continue }
+    if (w.header?.type === 'checks' || (w.section?.kind === 'checks' && !w.header)) {
+      const checks = checksOn(w, l)
+      if (checks.length) { finish(); w.s.rows.push(...checks); continue }
     }
-    if (header?.type === 'holdings') { if (holding(l, previous)) continue }
-    else if (l.tokens[0].kind === 'date' || dateColumnHit(l)) {
-      const started = startRow(l)
-      if (started) { row = started; s.rows.push(row); continue }
-    } else if (row && wraps) {
-      extend(row, l)
+    if (w.header?.type === 'holdings') { if (holding(w, l, previous)) continue }
+    else if (l.tokens[0].kind === 'date' || dateColumnHit(w, l)) {
+      const started = startRow(w, l)
+      if (started) { w.row = started; w.s.rows.push(w.row); continue }
+    } else if (w.row && wraps) {
+      extend(w, w.row, l)
       continue
-    } else if (row && header && money.length && sameTable(row, l)) {
-      const shared = startRow(l, row)
-      if (shared) { row = shared; s.rows.push(row); continue }
+    } else if (w.row && w.header && money.length && sameTable(w, w.row, l)) {
+      const shared = startRow(w, l, w.row)
+      if (shared) { w.row = shared; w.s.rows.push(w.row); continue }
     }
     finish()
     const amounts = l.tokens.filter((t) => t.kind === 'money')
     if (amounts.length && isSummary(cells.map((c) => c.tokens.filter((t) => t.kind === 'word').map((t) => t.text).join(' ')).filter(Boolean))) {
-      s.facts.push(fact('summary', l.text, l))
+      w.s.facts.push(fact('summary', l.text, l))
       continue
     }
     leave(l)
@@ -829,281 +837,292 @@ const walk = (lines: TLine[], ctx: WalkContext): Segment[] => {
   const used = segments.filter((x) => x.rows.length || x.holdings.length || x.opening || x.closing || x.contributions.length || x.vested)
   // Text before the first account number belongs to that account.
   return used.length ? used : segments.slice(0, 1)
+}
 
-  function startsTable(from: number) {
-    for (let k = from; k < Math.min(from + 5, lines.length); k++) {
-      if (lines[k].tokens[0].kind === 'date' && financial(lines[k])) return true
-      const h = headerAt(lines, k, kind, style.order)
-      if (h) return h.type !== 'daily'
-      if (k > from && lines[k].tokens.length < 9 && sectionOf(lines[k].text, kind)) return false
-      if (lines[k].tokens.some((t) => t.kind === 'money')) return false
+function startsTable(w: Walker, from: number) {
+  const { lines, kind, style } = w
+  for (let k = from; k < Math.min(from + 5, lines.length); k++) {
+    if (lines[k].tokens[0].kind === 'date' && financial(lines[k])) return true
+    const h = headerAt(lines, k, kind, style.order)
+    if (h) return h.type !== 'daily'
+    if (k > from && lines[k].tokens.length < 9 && sectionOf(lines[k].text, kind)) return false
+    if (lines[k].tokens.some((t) => t.kind === 'money')) return false
+  }
+  return false
+}
+
+function titleNear(w: Walker, all: TLine[], at: number, index: number): string | undefined {
+  const usable = (t: string) => /\b(checking|chequing|savings?|money market|current account|brokerage|ira|401\(?k\)?|403\(?b\)?|visa|mastercard|card|roth)\b/i.test(t) && t.length < 60 && !/number|statement|summary|\d{3}/i.test(t)
+  const before = clean(all[at].text.slice(0, index).replace(/[-–—:|]+\s*$/, ''))
+  if (before && usable(before)) return before
+  for (let k = at - 1; k >= Math.max(0, at - 2); k--) if (all[k].page === all[at].page && usable(all[k].text)) return all[k].text
+  return undefined
+}
+
+/** The money printed for a label: to its right, or directly below it. */
+function valueOf(w: Walker, l: TLine, i: number, end: number): { token?: Token; line: TLine; several?: boolean } | null {
+  const { lines, spans } = w
+  const after = l.starts.findIndex((at) => at >= end)
+  const labelCell = l.tokens[(after < 0 ? l.tokens.length : after) - 1]
+  if (after >= 0) {
+    let k = after
+    while (k < l.tokens.length && ['word', 'date', 'number', 'blank'].includes(l.tokens[k].kind) && (l.tokens[k].kind === 'date' || l.tokens[k].cell === labelCell.cell || FILLER.test(l.tokens[k].text))) k++
+    const values: Token[] = []
+    while (k < l.tokens.length && ['money', 'blank', 'percent'].includes(l.tokens[k].kind)) values.push(l.tokens[k++])
+    const money = values.filter((t) => t.kind === 'money' || t.kind === 'percent')
+    if (money.length === 1 && (values.length === 1 || !spans.length)) return { token: money[0], line: l }
+    if (values.length > 1) {
+      const span = spans.find((x) => x.current)
+      const nearest = span && [...values].sort((a, b) => abs(a.x1 - span.x1) - abs(b.x1 - span.x1))[0]
+      return nearest ? { token: nearest.kind === 'blank' ? undefined : nearest, line: l } : { line: l, several: true }
+    }
+  }
+  if (l.tokens.some((t) => t.kind === 'money')) return null
+  const cell = cellsOf(l.tokens).find((c) => c.tokens.includes(labelCell))!
+  for (let k = i + 1; k <= i + 2 && k < lines.length; k++) {
+    const b = lines[k]
+    if (b.page !== l.page || b.top - l.bottom > 3 * l.h) break
+    if (b.tokens.some((t) => t.kind === 'word' && t.cell === 0)) break
+    const hit = b.tokens.find((t) => t.kind === 'money' && t.x1 > cell.x0 - l.h && t.x0 < cell.x1 + l.h)
+    if (hit) return { token: hit, line: b }
+  }
+  return null
+}
+
+function labelled(w: Walker, l: TLine, i: number): boolean {
+  const { kind, style, unread, invests, s, header, row } = w
+  let hit = false
+  const inTable = header !== null && header.type !== 'holdings'
+  const match = (re: RegExp, use: (v: { token?: Token; line: TLine; several?: boolean }, label: string) => void, atCell = true) => {
+    const all = new RegExp(re.source, 'gi')
+    for (let m = all.exec(l.joined); m; m = all.exec(l.joined)) {
+      const k = l.starts.indexOf(m.index)
+      const leads = k >= 0 && (k === 0 || l.tokens[k].cell !== l.tokens[k - 1].cell || l.tokens[k - 1].kind === 'date')
+      if (atCell && !leads) continue
+      const v = valueOf(w, l, i, m.index + m[0].length)
+      if (!v) continue
+      hit = true
+      if (v.several) unread.set(l, 'Several amounts follow this label and the page does not say which is for this period.')
+      else use(v, clean(m[0]))
+      return
+    }
+  }
+  const asBalance = (v: { token?: Token; line: TLine }) => (v.token?.money ? { cents: v.token.money.cents, sign: v.token.money.sign, line: v.line } : undefined)
+  match(OPENING, (v) => { s.opening ??= asBalance(v) })
+  match(CLOSING, (v) => { s.closing ??= asBalance(v) })
+  match(CASH_OPENING, (v) => { s.cashOpening ??= v.token?.money?.cents })
+  match(CASH_CLOSING, (v) => { if (v.token?.money) { s.cashClosing ??= v.token.money.cents; s.facts.push(fact('cash', 'Cash', v.line, v.token.money.cents)) } })
+  match(CREDIT_LIMIT, (v) => { if (v.token?.money) { s.limit ??= v.token.money.cents; s.facts.push(fact('limit', 'Credit limit', v.line, v.token.money.cents)) } })
+  match(AVAILABLE, (v) => { s.available ??= v.token?.money?.cents })
+  if (hit) return true
+  if (inTable && (l.tokens[0].kind === 'date' || row && continues(w, row, l))) return false
+
+  match(NET_CHANGE, (v, label) => s.facts.push(fact('summary', label, v.line, v.token?.money?.cents)))
+  if (hit || !invests || header?.type === 'holdings') return hit
+  match(VESTED, (v) => {
+    if (v.token?.money) s.vested = { ...s.vested, cents: s.vested?.cents ?? v.token.money.cents, line: s.vested?.line ?? v.line }
+    else if (v.token?.kind === 'percent') s.vested = { ...s.vested, ratio: s.vested?.ratio ?? percentRatio(v.token.text, style), line: s.vested?.line ?? v.line }
+  })
+  if (hit) return true
+  const performance = (v: { token?: Token; line: TLine }, label: string) =>
+    s.facts.push(fact('performance', label, v.line, v.token?.money?.cents, v.token?.kind === 'percent' ? normal(v.token.text, style.mark).replace(/[%()]/g, '') : undefined))
+  match(GAIN, (v, label) => { performance(v, label); if (v.token?.money) s.gains.push(v.token.money.cents) })
+  if (!hit) match(RETURN, performance)
+  if (hit || kind !== 'retirement') return hit || fees()
+  match(CONTRIBUTION, (v, label) => { if (v.token?.money) s.contributions.push({ label: labelText(w, l, label), cents: v.token.money.cents, line: v.line }) })
+  if (!hit) match(WITHDRAWAL, (v, label) => { if (v.token?.money) s.flows.push({ kind: 'distribution', label, cents: v.token.money.cents, line: v.line }) })
+  return hit || fees()
+
+  function fees() {
+    match(FEES, (v, label) => { if (v.token?.money) s.flows.push({ kind: 'fee', label, cents: v.token.money.cents, line: v.line }) })
+    return hit
+  }
+}
+
+function labelText(w: Walker, l: TLine, fallback: string) {
+  const c = cellsOf(l.tokens)[0]
+  return c.tokens.every((t) => t.kind !== 'money') && c.text.length < 80 ? c.text.replace(/[:.…]+$/, '') : fallback
+}
+
+function sameTable(w: Walker, r: Row, l: TLine) {
+  return l.page === r.lines[0].page && abs(l.tokens[0].x0 - r.descX) < 1.5 * l.h
+}
+
+/** Wrapped descriptions sit under the description, close to the line before. */
+function continues(w: Walker, r: Row, l: TLine) {
+  const { header } = w
+  const last = r.lines.at(-1)!
+  if (l.page !== last.page || r.lines.length > 5 || l.top - last.bottom > 0.9 * l.h || l.tokens[0].x0 < r.descX - l.h || l.tokens[0].kind === 'date' && l.tokens.length === 1) return false
+  const aligned = l.tokens.filter((t) => t.kind === 'money' && header?.columns.some((c) => NUMERIC.has(c.role) && nearness(t, c) < 1.5 * l.h))
+  return !aligned.length || !r.values.size
+}
+
+function extend(w: Walker, r: Row, l: TLine) {
+  const { header } = w
+  r.lines.push(l)
+  let tokens = l.tokens
+  if (!r.values.size) {
+    const { values, rest, unclear } = pick(w, l, tokens)
+    if (values.size) { r.values = values; r.unclearColumn = unclear; tokens = rest }
+  }
+  const symbols = header?.columns.find((c) => c.role === 'symbol')
+  for (const c of cellsOf(tokens)) {
+    if (symbols && !r.symbol && c.tokens.length === 1 && abs(c.x0 - symbols.x0) < l.h) r.symbol = c.text
+    else r.desc.push(c.text)
+  }
+}
+
+function isNumeric(t: Token) { return t.kind === 'money' || t.kind === 'number' || t.kind === 'percent' || t.kind === 'blank' }
+
+/** Splits a line into figures that belong to number columns and everything else. */
+function pick(w: Walker, l: TLine, tokens: Token[]): { values: Map<Role, Token>; rest: Token[]; unclear: boolean } {
+  const { header } = w
+  const numeric = header?.columns.filter((c) => NUMERIC.has(c.role)) ?? []
+  const cells = cellsOf(tokens)
+  const figures: Token[] = []
+  for (const c of cells) {
+    const pure = c.tokens.every(isNumeric)
+    const last = c.tokens.at(-1)!
+    if (pure && header && ['transactions', 'checks'].includes(header.type)) figures.push(...c.tokens.filter((t) => t.kind === 'money' || t.kind === 'number' && numeric.some((n) => nearness(t, n) < l.h)))
+    else if (pure && header) figures.push(...c.tokens.filter((t) => numeric.some((n) => nearness(t, n) < 4 * l.h)))
+    else if (pure) figures.push(...c.tokens.filter((t) => t.kind === 'money'))
+    else if (last.kind === 'money' && (header ? numeric.some((n) => nearness(last, n) < 1.5 * l.h) : c === cells.at(-1))) figures.push(last)
+  }
+  if (header && numeric.length) {
+    const { values, used, unclear } = assign(figures, numeric)
+    return { values, rest: tokens.filter((t) => !used.has(t)), unclear }
+  }
+  const last = figures.slice(-2)
+  const values = new Map<Role, Token>()
+  if (last.length) values.set('amount', last[0])
+  if (last.length === 2) values.set('balance', last[1])
+  return { values, rest: tokens.filter((t) => !last.includes(t)), unclear: last.length === 2 }
+}
+
+function dateColumnHit(w: Walker, l: TLine) {
+  const { header } = w
+  const column = header?.columns.find((c) => c.role === 'date' || c.role === 'posted')
+  const at = l.tokens.findIndex((t) => t.kind === 'date')
+  return !!column && at > 0 && at <= 3 && abs(l.tokens[at].x0 - column.x0) < 1.5 * l.h
+}
+
+function startRow(w: Walker, l: TLine, sharing?: Row): Row | null {
+  const { invests, header, section } = w
+  let tokens = l.tokens
+  const r: Row = {
+    lines: [l], carried: !!sharing, desc: [], descX: 0, values: new Map(), section, table: header, unclearColumn: false,
+    ...(sharing ? { date: sharing.date, second: sharing.second } : {}),
+  }
+  if (!sharing) {
+    const at = tokens.findIndex((t) => t.kind === 'date')
+    r.date = tokens[at].date
+    let used = [tokens[at]]
+    const next = tokens[at + 1]
+    const roles = header?.columns.filter((c) => c.role === 'date' || c.role === 'posted' || c.role === 'settle') ?? []
+    if (next?.kind === 'date' && (roles.length > 1 || sameStyle(tokens[at], next) && (!header || header.columns.some((c) => c.role === 'desc' && c.x0 >= next.x1)))) {
+      const order = roles.map((c) => c.role)
+      if (order[0] === 'posted' && order[1] === 'date') { r.second = { role: 'posted', date: r.date! }; r.date = next.date }
+      else r.second = { role: order[1] === 'settle' || invests ? 'settle' : 'posted', date: next.date! }
+      used = [tokens[at], next]
+    }
+    tokens = tokens.filter((t) => !used.includes(t))
+  }
+  if (!tokens.length) return null
+  const { values, rest, unclear } = pick(w, l, tokens)
+  if (sharing && !values.size) return null
+  r.values = values
+  r.unclearColumn = unclear && !!header
+  const text = header?.columns.filter((c) => ['desc', 'type', 'symbol', 'ref', 'check'].includes(c.role)) ?? []
+  for (const c of cellsOf(rest)) {
+    const column = nearestText(c, text)
+    if (column?.role === 'symbol' && c.tokens.length === 1) r.symbol = c.text
+    else if (header?.type === 'activity' && c.tokens.every((t) => t.kind === 'money')) r.unclearColumn = true
+    else if (column?.role === 'type') r.type = r.type ? `${r.type} ${c.text}` : c.text
+    else if (column?.role === 'check' && /^\d{2,10}\*?$/.test(c.tokens[0].text)) { r.check = digits(c.tokens[0].text); if (c.tokens.length > 1) r.desc.push(c.tokens.slice(1).map((t) => t.text).join(' ')) }
+    else r.desc.push(c.text)
+  }
+  r.check ??= /^check (?:no\.? ?|number |# ?)?(\d{2,10})\b/i.exec(r.desc.join(' '))?.[1]
+  const desc = text.find((c) => c.role === 'desc')
+  r.descX = desc ? Math.min(desc.x0, rest[0]?.x0 ?? desc.x0) : rest[0]?.x0 ?? l.x0
+  if (header && desc && rest.length) {
+    const inDesc = rest.find((t) => t.x0 >= desc.x0 - l.h)
+    if (inDesc) r.descX = Math.min(inDesc.x0, desc.x0 + 4 * l.h)
+  }
+  return r
+}
+
+function sameStyle(a: Token, b: Token) { return (a.date!.a !== undefined) === (b.date!.a !== undefined) && (a.date!.year === undefined) === (b.date!.year === undefined) }
+
+/** "1234 01/05 100.00   1236* 01/09 45.10": several checks can share a line. */
+function checksOn(w: Walker, l: TLine): Row[] {
+  const { header, section } = w
+  const out: Row[] = []
+  const tokens = l.tokens.filter((t) => t.kind !== 'blank' && !/^[*^#]+$/.test(t.text))
+  for (let k = 0; k + 1 < tokens.length;) {
+    const group = tokens.slice(k, k + 3)
+    const date = group.find((t) => t.kind === 'date')
+    const amount = group.at(-1)
+    const number = group.find((t) => /^\d{2,10}[*^]?$/.test(t.text))
+    if (group.length < 3 || !date || amount?.kind !== 'money' || !number) return []
+    out.push({
+      lines: [l], date: date.date, carried: false, desc: [], descX: l.x0, check: digits(number.text), values: new Map([['amount', amount]]),
+      section: section?.kind === 'checks' ? section : CHECKS, table: header ?? CHECK_TABLE, unclearColumn: false,
+    })
+    k += 3
+  }
+  return out
+}
+
+function holding(w: Walker, l: TLine, previous: TLine | null): boolean {
+  const { style, s, header, section } = w
+  if (section?.pending || !header) return false
+  const { values, rest, unclear } = pick(w, l, l.tokens)
+  const figures = [...values.values()].filter((t) => t.kind !== 'blank')
+  const last = s.holdings.at(-1)
+  const name = header.columns.find((c) => c.role === 'desc') ?? header.columns[0]
+  if (!figures.length) {
+    // A second line of a long name.
+    const tail = last?.lines.at(-1)
+    if (last && tail?.page === l.page && l.top - tail.bottom < 0.9 * l.h && last.lines.length < 4 && l.tokens[0].x0 >= last.descX - l.h && !/^(total|account|page)\b/i.test(l.text) && last.table === header) {
+      last.lines.push(l)
+      for (const c of cellsOf(rest)) if (!placeSymbol(w, last, c)) last.desc.push(c.text)
+      return true
     }
     return false
   }
-
-  function titleNear(all: TLine[], at: number, index: number): string | undefined {
-    const usable = (t: string) => /\b(checking|chequing|savings?|money market|current account|brokerage|ira|401\(?k\)?|403\(?b\)?|visa|mastercard|card|roth)\b/i.test(t) && t.length < 60 && !/number|statement|summary|\d{3}/i.test(t)
-    const before = clean(all[at].text.slice(0, index).replace(/[-–—:|]+\s*$/, ''))
-    if (before && usable(before)) return before
-    for (let k = at - 1; k >= Math.max(0, at - 2); k--) if (all[k].page === all[at].page && usable(all[k].text)) return all[k].text
-    return undefined
+  if (!values.has('balance') && !(values.has('quantity') && values.has('price'))) return false
+  const r: Row = { lines: [l], carried: false, desc: [], descX: name.x0, values, section, table: header, unclearColumn: unclear }
+  for (const c of cellsOf(rest)) {
+    // A figure with no column of its own must not end up in the name.
+    if (c.tokens.every((t) => t.kind === 'money')) r.unclearColumn = true
+    else if (!placeSymbol(w, r, c)) r.desc.push(c.text)
   }
-
-  /** The money printed for a label: to its right, or directly below it. */
-  function valueOf(l: TLine, i: number, end: number): { token?: Token; line: TLine; several?: boolean } | null {
-    const after = l.starts.findIndex((at) => at >= end)
-    const labelCell = l.tokens[(after < 0 ? l.tokens.length : after) - 1]
-    if (after >= 0) {
-      let k = after
-      while (k < l.tokens.length && ['word', 'date', 'number', 'blank'].includes(l.tokens[k].kind) && (l.tokens[k].kind === 'date' || l.tokens[k].cell === labelCell.cell || FILLER.test(l.tokens[k].text))) k++
-      const values: Token[] = []
-      while (k < l.tokens.length && ['money', 'blank', 'percent'].includes(l.tokens[k].kind)) values.push(l.tokens[k++])
-      const money = values.filter((t) => t.kind === 'money' || t.kind === 'percent')
-      if (money.length === 1 && (values.length === 1 || !spans.length)) return { token: money[0], line: l }
-      if (values.length > 1) {
-        const span = spans.find((x) => x.current)
-        const nearest = span && [...values].sort((a, b) => abs(a.x1 - span.x1) - abs(b.x1 - span.x1))[0]
-        return nearest ? { token: nearest.kind === 'blank' ? undefined : nearest, line: l } : { line: l, several: true }
-      }
-    }
-    if (l.tokens.some((t) => t.kind === 'money')) return null
-    const cell = cellsOf(l.tokens).find((c) => c.tokens.includes(labelCell))!
-    for (let k = i + 1; k <= i + 2 && k < lines.length; k++) {
-      const b = lines[k]
-      if (b.page !== l.page || b.top - l.bottom > 3 * l.h) break
-      if (b.tokens.some((t) => t.kind === 'word' && t.cell === 0)) break
-      const hit = b.tokens.find((t) => t.kind === 'money' && t.x1 > cell.x0 - l.h && t.x0 < cell.x1 + l.h)
-      if (hit) return { token: hit, line: b }
-    }
-    return null
+  if (rest.length) r.descX = rest[0].x0
+  if (!r.desc.length && !r.symbol && previous && previous.page === l.page && l.top - previous.bottom < 0.9 * l.h && !financial(previous) && !last?.lines.includes(previous)) {
+    r.desc.push(previous.text)
+    r.lines.unshift(previous)
   }
-
-  function labelled(l: TLine, i: number): boolean {
-    let hit = false
-    const inTable = header !== null && header.type !== 'holdings'
-    const match = (re: RegExp, use: (v: { token?: Token; line: TLine; several?: boolean }, label: string) => void, atCell = true) => {
-      const all = new RegExp(re.source, 'gi')
-      for (let m = all.exec(l.joined); m; m = all.exec(l.joined)) {
-        const k = l.starts.indexOf(m.index)
-        const leads = k >= 0 && (k === 0 || l.tokens[k].cell !== l.tokens[k - 1].cell || l.tokens[k - 1].kind === 'date')
-        if (atCell && !leads) continue
-        const v = valueOf(l, i, m.index + m[0].length)
-        if (!v) continue
-        hit = true
-        if (v.several) unread.set(l, 'Several amounts follow this label and the page does not say which is for this period.')
-        else use(v, clean(m[0]))
-        return
-      }
-    }
-    const asBalance = (v: { token?: Token; line: TLine }) => (v.token?.money ? { cents: v.token.money.cents, sign: v.token.money.sign, line: v.line } : undefined)
-    match(OPENING, (v) => { s.opening ??= asBalance(v) })
-    match(CLOSING, (v) => { s.closing ??= asBalance(v) })
-    match(CASH_OPENING, (v) => { s.cashOpening ??= v.token?.money?.cents })
-    match(CASH_CLOSING, (v) => { if (v.token?.money) { s.cashClosing ??= v.token.money.cents; s.facts.push(fact('cash', 'Cash', v.line, v.token.money.cents)) } })
-    match(CREDIT_LIMIT, (v) => { if (v.token?.money) { s.limit ??= v.token.money.cents; s.facts.push(fact('limit', 'Credit limit', v.line, v.token.money.cents)) } })
-    match(AVAILABLE, (v) => { s.available ??= v.token?.money?.cents })
-    if (hit) return true
-    if (inTable && (l.tokens[0].kind === 'date' || row && continues(row, l))) return false
-
-    match(NET_CHANGE, (v, label) => s.facts.push(fact('summary', label, v.line, v.token?.money?.cents)))
-    if (hit || !invests || header?.type === 'holdings') return hit
-    match(VESTED, (v) => {
-      if (v.token?.money) s.vested = { ...s.vested, cents: s.vested?.cents ?? v.token.money.cents, line: s.vested?.line ?? v.line }
-      else if (v.token?.kind === 'percent') s.vested = { ...s.vested, ratio: s.vested?.ratio ?? percentRatio(v.token.text, style), line: s.vested?.line ?? v.line }
-    })
-    if (hit) return true
-    const performance = (v: { token?: Token; line: TLine }, label: string) =>
-      s.facts.push(fact('performance', label, v.line, v.token?.money?.cents, v.token?.kind === 'percent' ? normal(v.token.text, style.mark).replace(/[%()]/g, '') : undefined))
-    match(GAIN, (v, label) => { performance(v, label); if (v.token?.money) s.gains.push(v.token.money.cents) })
-    if (!hit) match(RETURN, performance)
-    if (hit || kind !== 'retirement') return hit || fees()
-    match(CONTRIBUTION, (v, label) => { if (v.token?.money) s.contributions.push({ label: labelText(l, label), cents: v.token.money.cents, line: v.line }) })
-    if (!hit) match(WITHDRAWAL, (v, label) => { if (v.token?.money) s.flows.push({ kind: 'distribution', label, cents: v.token.money.cents, line: v.line }) })
-    return hit || fees()
-
-    function fees() {
-      match(FEES, (v, label) => { if (v.token?.money) s.flows.push({ kind: 'fee', label, cents: v.token.money.cents, line: v.line }) })
-      return hit
-    }
-  }
-
-  function labelText(l: TLine, fallback: string) {
-    const c = cellsOf(l.tokens)[0]
-    return c.tokens.every((t) => t.kind !== 'money') && c.text.length < 80 ? c.text.replace(/[:.…]+$/, '') : fallback
-  }
-
-  function sameTable(r: Row, l: TLine) {
-    return l.page === r.lines[0].page && abs(l.tokens[0].x0 - r.descX) < 1.5 * l.h
-  }
-
-  /** Wrapped descriptions sit under the description, close to the line before. */
-  function continues(r: Row, l: TLine) {
-    const last = r.lines.at(-1)!
-    if (l.page !== last.page || r.lines.length > 5 || l.top - last.bottom > 0.9 * l.h || l.tokens[0].x0 < r.descX - l.h || l.tokens[0].kind === 'date' && l.tokens.length === 1) return false
-    const aligned = l.tokens.filter((t) => t.kind === 'money' && header?.columns.some((c) => NUMERIC.has(c.role) && nearness(t, c) < 1.5 * l.h))
-    return !aligned.length || !r.values.size
-  }
-
-  function extend(r: Row, l: TLine) {
-    r.lines.push(l)
-    let tokens = l.tokens
-    if (!r.values.size) {
-      const { values, rest, unclear } = pick(l, tokens)
-      if (values.size) { r.values = values; r.unclearColumn = unclear; tokens = rest }
-    }
-    const symbols = header?.columns.find((c) => c.role === 'symbol')
-    for (const c of cellsOf(tokens)) {
-      if (symbols && !r.symbol && c.tokens.length === 1 && abs(c.x0 - symbols.x0) < l.h) r.symbol = c.text
-      else r.desc.push(c.text)
-    }
-  }
-
-  function isNumeric(t: Token) { return t.kind === 'money' || t.kind === 'number' || t.kind === 'percent' || t.kind === 'blank' }
-
-  /** Splits a line into figures that belong to number columns and everything else. */
-  function pick(l: TLine, tokens: Token[]): { values: Map<Role, Token>; rest: Token[]; unclear: boolean } {
-    const numeric = header?.columns.filter((c) => NUMERIC.has(c.role)) ?? []
-    const cells = cellsOf(tokens)
-    const figures: Token[] = []
-    for (const c of cells) {
-      const pure = c.tokens.every(isNumeric)
-      const last = c.tokens.at(-1)!
-      if (pure && header && ['transactions', 'checks'].includes(header.type)) figures.push(...c.tokens.filter((t) => t.kind === 'money' || t.kind === 'number' && numeric.some((n) => nearness(t, n) < l.h)))
-      else if (pure && header) figures.push(...c.tokens.filter((t) => numeric.some((n) => nearness(t, n) < 4 * l.h)))
-      else if (pure) figures.push(...c.tokens.filter((t) => t.kind === 'money'))
-      else if (last.kind === 'money' && (header ? numeric.some((n) => nearness(last, n) < 1.5 * l.h) : c === cells.at(-1))) figures.push(last)
-    }
-    if (header && numeric.length) {
-      const { values, used, unclear } = assign(figures, numeric)
-      return { values, rest: tokens.filter((t) => !used.has(t)), unclear }
-    }
-    const last = figures.slice(-2)
-    const values = new Map<Role, Token>()
-    if (last.length) values.set('amount', last[0])
-    if (last.length === 2) values.set('balance', last[1])
-    return { values, rest: tokens.filter((t) => !last.includes(t)), unclear: last.length === 2 }
-  }
-
-  function dateColumnHit(l: TLine) {
-    const column = header?.columns.find((c) => c.role === 'date' || c.role === 'posted')
-    const at = l.tokens.findIndex((t) => t.kind === 'date')
-    return !!column && at > 0 && at <= 3 && abs(l.tokens[at].x0 - column.x0) < 1.5 * l.h
-  }
-
-  function startRow(l: TLine, sharing?: Row): Row | null {
-    let tokens = l.tokens
-    const r: Row = {
-      lines: [l], carried: !!sharing, desc: [], descX: 0, values: new Map(), section, table: header, unclearColumn: false,
-      ...(sharing ? { date: sharing.date, second: sharing.second } : {}),
-    }
-    if (!sharing) {
-      const at = tokens.findIndex((t) => t.kind === 'date')
-      r.date = tokens[at].date
-      let used = [tokens[at]]
-      const next = tokens[at + 1]
-      const roles = header?.columns.filter((c) => c.role === 'date' || c.role === 'posted' || c.role === 'settle') ?? []
-      if (next?.kind === 'date' && (roles.length > 1 || sameStyle(tokens[at], next) && (!header || header.columns.some((c) => c.role === 'desc' && c.x0 >= next.x1)))) {
-        const order = roles.map((c) => c.role)
-        if (order[0] === 'posted' && order[1] === 'date') { r.second = { role: 'posted', date: r.date! }; r.date = next.date }
-        else r.second = { role: order[1] === 'settle' || invests ? 'settle' : 'posted', date: next.date! }
-        used = [tokens[at], next]
-      }
-      tokens = tokens.filter((t) => !used.includes(t))
-    }
-    if (!tokens.length) return null
-    const { values, rest, unclear } = pick(l, tokens)
-    if (sharing && !values.size) return null
-    r.values = values
-    r.unclearColumn = unclear && !!header
-    const text = header?.columns.filter((c) => ['desc', 'type', 'symbol', 'ref', 'check'].includes(c.role)) ?? []
-    for (const c of cellsOf(rest)) {
-      const column = nearestText(c, text)
-      if (column?.role === 'symbol' && c.tokens.length === 1) r.symbol = c.text
-      else if (header?.type === 'activity' && c.tokens.every((t) => t.kind === 'money')) r.unclearColumn = true
-      else if (column?.role === 'type') r.type = r.type ? `${r.type} ${c.text}` : c.text
-      else if (column?.role === 'check' && /^\d{2,10}\*?$/.test(c.tokens[0].text)) { r.check = digits(c.tokens[0].text); if (c.tokens.length > 1) r.desc.push(c.tokens.slice(1).map((t) => t.text).join(' ')) }
-      else r.desc.push(c.text)
-    }
-    r.check ??= /^check (?:no\.? ?|number |# ?)?(\d{2,10})\b/i.exec(r.desc.join(' '))?.[1]
-    const desc = text.find((c) => c.role === 'desc')
-    r.descX = desc ? Math.min(desc.x0, rest[0]?.x0 ?? desc.x0) : rest[0]?.x0 ?? l.x0
-    if (header && desc && rest.length) {
-      const inDesc = rest.find((t) => t.x0 >= desc.x0 - l.h)
-      if (inDesc) r.descX = Math.min(inDesc.x0, desc.x0 + 4 * l.h)
-    }
-    return r
-  }
-
-  function sameStyle(a: Token, b: Token) { return (a.date!.a !== undefined) === (b.date!.a !== undefined) && (a.date!.year === undefined) === (b.date!.year === undefined) }
-
-  /** "1234 01/05 100.00   1236* 01/09 45.10": several checks can share a line. */
-  function checksOn(l: TLine): Row[] {
-    const out: Row[] = []
-    const tokens = l.tokens.filter((t) => t.kind !== 'blank' && !/^[*^#]+$/.test(t.text))
-    for (let k = 0; k + 1 < tokens.length;) {
-      const group = tokens.slice(k, k + 3)
-      const date = group.find((t) => t.kind === 'date')
-      const amount = group.at(-1)
-      const number = group.find((t) => /^\d{2,10}[*^]?$/.test(t.text))
-      if (group.length < 3 || !date || amount?.kind !== 'money' || !number) return []
-      out.push({
-        lines: [l], date: date.date, carried: false, desc: [], descX: l.x0, check: digits(number.text), values: new Map([['amount', amount]]),
-        section: section?.kind === 'checks' ? section : CHECKS, table: header ?? CHECK_TABLE, unclearColumn: false,
-      })
-      k += 3
-    }
-    return out
-  }
-
-  function holding(l: TLine, previous: TLine | null): boolean {
-    if (section?.pending || !header) return false
-    const { values, rest, unclear } = pick(l, l.tokens)
-    const figures = [...values.values()].filter((t) => t.kind !== 'blank')
-    const last = s.holdings.at(-1)
-    const name = header.columns.find((c) => c.role === 'desc') ?? header.columns[0]
-    if (!figures.length) {
-      // A second line of a long name.
-      const tail = last?.lines.at(-1)
-      if (last && tail?.page === l.page && l.top - tail.bottom < 0.9 * l.h && last.lines.length < 4 && l.tokens[0].x0 >= last.descX - l.h && !/^(total|account|page)\b/i.test(l.text) && last.table === header) {
-        last.lines.push(l)
-        for (const c of cellsOf(rest)) if (!placeSymbol(last, c)) last.desc.push(c.text)
-        return true
-      }
-      return false
-    }
-    if (!values.has('balance') && !(values.has('quantity') && values.has('price'))) return false
-    const r: Row = { lines: [l], carried: false, desc: [], descX: name.x0, values, section, table: header, unclearColumn: unclear }
-    for (const c of cellsOf(rest)) {
-      // A figure with no column of its own must not end up in the name.
-      if (c.tokens.every((t) => t.kind === 'money')) r.unclearColumn = true
-      else if (!placeSymbol(r, c)) r.desc.push(c.text)
-    }
-    if (rest.length) r.descX = rest[0].x0
-    if (!r.desc.length && !r.symbol && previous && previous.page === l.page && l.top - previous.bottom < 0.9 * l.h && !financial(previous) && !last?.lines.includes(previous)) {
-      r.desc.push(previous.text)
-      r.lines.unshift(previous)
-    }
-    const label = r.desc.join(' ')
-    const cents = values.get('balance') && parseColumnMoney(values.get('balance')!.text, style.mark)
-    if (/^(cash|core (account|position)|sweep|cash (and|&) (cash )?(investments?|equivalents?|sweep))\b/i.test(label) && !r.symbol && typeof cents === 'number' && values.get('quantity')?.kind !== 'number' && values.get('quantity')?.kind !== 'money') {
-      s.cashHeld += cents
-      s.facts.push(fact('cash', label, l, cents))
-      return true
-    }
-    if (/\btotals?$/i.test(label) && typeof cents === 'number' && !values.has('quantity')) {
-      s.totals.push({ section, cents, line: l, count: s.holdings.length, role: 'holdings' })
-      return true
-    }
-    s.holdings.push(r)
+  const label = r.desc.join(' ')
+  const cents = values.get('balance') && parseColumnMoney(values.get('balance')!.text, style.mark)
+  if (/^(cash|core (account|position)|sweep|cash (and|&) (cash )?(investments?|equivalents?|sweep))\b/i.test(label) && !r.symbol && typeof cents === 'number' && values.get('quantity')?.kind !== 'number' && values.get('quantity')?.kind !== 'money') {
+    s.cashHeld += cents
+    s.facts.push(fact('cash', label, l, cents))
     return true
   }
-
-  function placeSymbol(r: Row, c: Cell) {
-    const column = nearestText(c, header!.columns.filter((x) => !NUMERIC.has(x.role)))
-    if (column?.role !== 'symbol' || r.symbol || c.tokens.length > 1) return false
-    r.symbol = c.text
+  if (/\btotals?$/i.test(label) && typeof cents === 'number' && !values.has('quantity')) {
+    s.totals.push({ section, cents, line: l, count: s.holdings.length, role: 'holdings' })
     return true
   }
+  s.holdings.push(r)
+  return true
+}
+
+function placeSymbol(w: Walker, r: Row, c: Cell) {
+  const { header } = w
+  const column = nearestText(c, header!.columns.filter((x) => !NUMERIC.has(x.role)))
+  if (column?.role !== 'symbol' || r.symbol || c.tokens.length > 1) return false
+  r.symbol = c.text
+  return true
 }
 
 const CHECKS: Section = { title: 'Checks', sign: -1, kind: 'checks' }
