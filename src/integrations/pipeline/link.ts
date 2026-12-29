@@ -3,10 +3,10 @@ import { put, type Change } from '@/core/store'
 import type { Account, Activity, Cents, Decimal, ISODate, LedgerData, SourceRecord, Trade, Transaction } from '@/core/types'
 import { knownBalanceId } from '@/data/opening'
 import { balances, compareTx, Dec, investmentBook, type Book } from '@/engine'
+import { appliedOf, isTx } from './applied'
 import { same } from './equal'
 import { KnownRows } from './known'
 import { combineInvestments, combineTransactions, investmentsOf, pairInvestments, pairTransactions, type Held, type MergePair, type MergeValueChoices } from './pairs'
-import type { AppliedTransaction } from './types'
 import { isPosition, mergedCounts, settlePositions, statedCounts } from './positions'
 import { Work } from './work'
 
@@ -207,14 +207,16 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   })
   for (const r of records) {
     const target = r.targetId && (gone.get(r.targetId) ?? holdingIds.get(r.targetId))
-    let applied = r.applied as (Partial<AppliedTransaction> & Record<string, unknown>) | undefined
-    if (applied?.row) {
-      const { row: own, ...rest } = applied
+    const was = appliedOf(r)
+    let applied = r.applied
+    if (was?.t === 'entry' && was.v.row) {
+      const { row: own, ...rest } = was.v
       // The entry that stays is compared with what was last written to it, so that values the user entered are still seen as such.
-      const written = (target && known.applied<AppliedTransaction>(target)?.row) || own
-      applied = target && work.get('trades', target) ? rest : { ...rest, row: legacy(rewrite(written, target || own.id)) }
-    }
-    if (applied && typeof applied.holdingId === 'string') applied = { ...applied, holdingId: holdingOf(applied.holdingId) }
+      const written = (target && known.entry(target)?.row) || own
+      const moved = rewrite(written, target || own.id)
+      applied = target && work.get('trades', target) ? rest : { ...rest, row: isTx(moved) ? legacy(moved) : moved }
+    } else if (was?.t === 'snapshot' && was.v.row.accountId === from) applied = { ...was.v, row: { ...was.v.row, accountId: into } }
+    else if ((was?.t === 'count' || was?.t === 'note') && was.v.holdingId) applied = { ...was.v, holdingId: holdingOf(was.v.holdingId) }
     // The entry that this import created is gone. The one that stays was there without it, so undoing the import must not remove it.
     const outcome = r.targetId && gone.has(r.targetId) && r.outcome === 'created' ? 'matched' as const : r.outcome
     const next: SourceRecord = { ...r, outcome, ...(target ? { targetId: target } : {}), ...(applied ? { applied } : {}) }

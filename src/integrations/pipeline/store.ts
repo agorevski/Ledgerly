@@ -5,7 +5,8 @@ import { changedCounts, countsChanged, keepsToday, pricedOn, securityOf, startin
 import { emptyBatch, type SourceAccountInfo, type SourceBatch } from '@/integrations/core'
 import { MANUAL, resolveAccounts } from './accounts'
 import { buildSteps, type Built } from './build'
-import { isUndone, waitsFor, loadKnown, loadStated, recordsBy } from './known'
+import { countOf, heldOf, waitsFor, writtenRow } from './applied'
+import { isUndone, loadKnown, loadStated, recordsBy } from './known'
 import { isPosition, settleSteps, withClosed, type FullRead, type StatedCount } from './positions'
 import { MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
 import { planDifferences, planSteps, runResponsive, type Progress } from './plan'
@@ -306,11 +307,11 @@ const heldRecords = async (): Promise<SourceRecord[]> => {
   const batches = useLedger.getState().importBatches.filter((b) => b.counts.review).map((b) => b.id)
   return batches.length ? coldTable('sourceRecords').where('batchId').anyOf(batches).filter((r) => r.outcome === 'review').toArray() : []
 }
-const heldRow = (r: SourceRecord): HeldRow => ({
-  id: r.id, batchId: r.batchId, kind: (r.applied as Held).held, item: (r.applied as Held).item,
+const heldRow = (r: SourceRecord, { held, item }: Held): HeldRow => ({
+  id: r.id, batchId: r.batchId, kind: held, item,
   ...(r.sourceAccountId ? { sourceAccountId: r.sourceAccountId } : {}), ...(r.targetId ? { targetId: r.targetId } : {}), ...(r.message ? { message: r.message } : {}),
 })
-export const heldRows = async (): Promise<HeldRow[]> => (await heldRecords()).map(heldRow)
+export const heldRows = async (): Promise<HeldRow[]> => (await heldRecords()).flatMap((r) => { const h = heldOf(r); return h ? [heldRow(r, h)] : [] })
 
 /** Turns rows waiting for review back into a batch, one per connection, to go through the same plan and decisions as any import. */
 export const planReview = async (ids: string[], o: RunOptions = {}): Promise<ImportPlan[]> => {
@@ -329,12 +330,23 @@ export const planReview = async (ids: string[], o: RunOptions = {}): Promise<Imp
     if (s && !batch.accounts.some((a) => a.externalId === s.externalId)) batch.accounts.push({
       externalId: s.externalId, name: s.name, ...(s.mask ? { mask: s.mask } : {}), ...(s.kind ? { kind: s.kind } : {}), ...(s.currency ? { currency: s.currency } : {}),
     })
-    const { held, item } = r.applied as Held
-    if (held === 'removal' && s) (batch.removedAccounts ??= [])[batch.removed.length] = s.externalId
-    if (held === 'removal') { source.resolves![`removal:${batch.removed.length}`] = r.id; batch.removed.push(item as string); continue }
-    const list = { transaction: batch.transactions, activity: batch.activities, holding: batch.holdings, balance: batch.balances, retirement: batch.retirement }[held] as unknown[]
-    source.resolves![`${held}:${list.length}`] = r.id
-    list.push({ ...(item as object), original: r.original, ...(s ? { account: s.externalId } : {}) })
+    const h = heldOf(r)!
+    if (h.held === 'removal') {
+      if (s) (batch.removedAccounts ??= [])[batch.removed.length] = s.externalId
+      source.resolves![`removal:${batch.removed.length}`] = r.id
+      batch.removed.push(h.item)
+      continue
+    }
+    const more = { original: r.original, ...(s ? { account: s.externalId } : {}) }
+    const list = { transaction: batch.transactions, activity: batch.activities, holding: batch.holdings, balance: batch.balances, retirement: batch.retirement }[h.held]
+    source.resolves![`${h.held}:${list.length}`] = r.id
+    switch (h.held) {
+      case 'transaction': batch.transactions.push({ ...h.item, ...more }); break
+      case 'activity': batch.activities.push({ ...h.item, ...more }); break
+      case 'holding': batch.holdings.push({ ...h.item, ...more }); break
+      case 'balance': batch.balances.push({ ...h.item, ...more }); break
+      case 'retirement': batch.retirement.push({ ...h.item, ...more }); break
+    }
   }
   const plans: ImportPlan[] = []
   for (const { batch, source } of groups.values()) plans.push(await planImport(batch, source, {}, o))
@@ -393,7 +405,7 @@ const readRollback = async (batchId: string, data: LedgerData) => {
   for (const id of new Set([...records.flatMap((r) => (r.sourceAccountId ? [r.sourceAccountId] : [])), ...undo.flatMap((u) => (u.table === 'sourceAccounts' ? [u.id] : []))])) {
     if (await coldTable('sourceRecords').where('fingerprint').between(id + '|', id + '|' + HIGH).filter((r) => r.batchId !== batchId && !isUndone(r)).first()) busySources.add(id)
   }
-  const touched = [...records.map((r) => (r.applied as { row?: { holdingId?: string } } | undefined)?.row), ...undo.flatMap((u) => (u.table === 'activities' ? [u.before, u.after] as ({ holdingId?: string } | null)[] : [])), ...data.activities.filter((a) => a.batchId === batchId)]
+  const touched = [...records.map((r) => { const row = writtenRow(r); return row && 'holdingId' in row ? row : undefined }), ...undo.flatMap((u) => (u.table === 'activities' ? [u.before, u.after] as ({ holdingId?: string } | null)[] : [])), ...data.activities.filter((a) => a.batchId === batchId)]
   const stated = (await loadStated(touched.flatMap((x) => (x?.holdingId ? [merged[x.holdingId] ?? x.holdingId] : [])))).filter((f) => f.batchId !== batchId)
   return { records, undo, merged, absorbed, stated, waiting, unsure, others: [...others.values()], busySources }
 }
@@ -483,5 +495,5 @@ export const applyMerge = (from: string, into: string, options: MergeOptions = {
 export const holdingFacts = async (accountId: string): Promise<HoldingFact[]> => {
   const ids = snapshot().holdings.filter((h) => h.accountId === accountId).map((h) => h.id)
   return (await recordsBy('targetId', ids)).filter((r) => r.kind === 'holding' && !isUndone(r))
-    .map((r) => r.applied as HoldingFact).filter((f) => f?.quantity !== undefined)
+    .flatMap((r) => countOf(r) ?? [])
 }

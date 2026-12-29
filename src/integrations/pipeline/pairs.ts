@@ -4,7 +4,6 @@ import { Dec, dec, txEffect } from '@/engine'
 import { same } from './equal'
 import { push, type KnownRows } from './known'
 import { exactText, similarText } from './text'
-import type { AppliedActivity, AppliedTransaction } from './types'
 
 /* Which entries of two accounts are the same event, and what one entry made of the two contains. */
 
@@ -151,10 +150,10 @@ const assign = <T extends object>(row: T, keys: readonly (keyof T)[], values: Pa
 /** Whether the user entered or changed any of these values, as far as is known. What an import wrote is not the user's. */
 const entered = (known: KnownRows, row: { id: string; batchId?: string }, keys: readonly string[]): boolean => {
   if (!row.batchId) return true
-  const applied = known.applied<AppliedTransaction | AppliedActivity>(row.id)
+  const applied = known.entry(row.id)
   if (!applied?.row) return false
-  const chosen = 'chosen' in applied ? applied.chosen : undefined
-  return keys.some((k) => chosen?.includes(k) || !same((applied.row as unknown as Record<string, unknown>)[k], (row as Record<string, unknown>)[k]))
+  const written = applied.row as unknown as Record<string, unknown>
+  return keys.some((k) => applied.chosen?.includes(k) || !same(written[k], (row as Record<string, unknown>)[k]))
 }
 /** The user's value wins over one that was worked out. Undefined when both are the user's. */
 const suggest = (known: KnownRows, from: { id: string; batchId?: string }, into: { id: string; batchId?: string }, keys: readonly string[]): MergeSide | undefined => {

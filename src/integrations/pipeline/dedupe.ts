@@ -1,9 +1,10 @@
 import { addDays, diffDays } from '@/core/dates'
 import type { ISODate, SourceRecord } from '@/core/types'
+import { entryOf, heldOf, isTx } from './applied'
 import { same } from './equal'
 import { push, type KnownRows } from './known'
 import { bodyOf, merchantKey, similarText } from './text'
-import type { Candidate, Held, Reason, Target } from './types'
+import type { Candidate, Reason, Target } from './types'
 
 /** An incoming row, reduced to what can be compared. */
 export interface Incoming {
@@ -132,9 +133,10 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
   const outdated = new Map<string, SourceRecord>()
   const settle = (row: Incoming, record: SourceRecord, reason: Reason) => {
     used.add(record.id)
-    const held = record.outcome === 'review' ? (record.applied as Held | undefined)?.item as { pending?: boolean } | undefined : undefined
+    const held = record.outcome === 'review' ? heldOf(record) : undefined
+    const pending = held?.held === 'transaction' && !!held.item.pending
     // The source changed a row nobody has decided about yet, so the new version is looked at instead.
-    if (held && record.sourceAccountId === row.sourceId && (bodyOf(record.fingerprint) !== row.body || !!held.pending !== row.pending)) return void outdated.set(row.key, record)
+    if (held?.item && record.sourceAccountId === row.sourceId && (bodyOf(record.fingerprint) !== row.body || pending !== row.pending)) return void outdated.set(row.key, record)
     if (record.targetId) answered.add(record.targetId + record.batchId)
     const target = targetOf(record)
     if (record.outcome === 'review') return void out.set(row.key, { state: 'known', reason: 'waiting', record })
@@ -255,14 +257,15 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     const records = c.known.byBody.get(row.body)
     // Equal words about another holding are another event.
     const elsewhere = (r: SourceRecord) => {
-      const holding = r.kind === 'activity' ? (r.applied as { row?: { holdingId?: string } } | undefined)?.row?.holdingId : undefined
+      const written = r.kind === 'activity' ? entryOf(r)?.row : undefined
+      const holding = written && !isTx(written) ? written.holdingId : undefined
       return row.holdingId !== undefined && holding !== undefined && holding !== row.holdingId
     }
     const usable = (r: SourceRecord) => c.sources.has(r.sourceAccountId ?? '') && open(r) && !elsewhere(r)
     const question = JSON.stringify([pass, row.sourceId, row.externalId !== undefined, row.body, row.holdingId, pass === 'unchanged' && records ? row.values : 0])
     if (pass !== 'other') {
       const anonymous = next(records, question, (r) => r.sourceAccountId === row.sourceId && usable(r) && (row.externalId === undefined || r.externalId === undefined)
-        && (pass === 'own' || same((r.applied as { source?: unknown } | undefined)?.source, row.values)))
+        && (pass === 'own' || same(entryOf(r)?.source, row.values)))
       if (anonymous) settle(row, anonymous, 'same-row')
       continue
     }

@@ -6,6 +6,7 @@ import type { SourceActivity, SourceBalance, SourceBatch, SourceSecurity, Source
 import { accountKey, resolveAccounts } from './accounts'
 import { createClassifier, forMatching, PAYMENT_WORDS, recognise, TRANSFER_WORDS } from './classify'
 import { matchRows, type Existing, type Incoming, type Match } from './dedupe'
+import { entryOf, isTx, isTxValues } from './applied'
 import { same } from './equal'
 import { KnownRows, push, undecided } from './known'
 import {
@@ -15,7 +16,7 @@ import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket, share
 import { bodyOf, exactText, INVALID, securityKey, transactionBody } from './text'
 import { isPosition } from './positions'
 import { pairSides, WINDOW, type Side } from './transfers'
-import type { AppliedActivity, AppliedTransaction, ImportPlan, PlanInput, PlanItem, PlannedAccount, Reason, SourceValues, Target } from './types'
+import type { ImportPlan, PlanInput, PlanItem, PlannedAccount, Reason, SourceValues, Target } from './types'
 
 export interface Progress { step: 'checking' | 'comparing' | 'classifying' | 'saving'; done: number; total: number }
 type Steps<T> = Generator<Progress, T>
@@ -30,8 +31,8 @@ export const activityBody = (a: SourceActivity) =>
 
 /** Rows the user has not touched since the pipeline wrote them. Rows from elsewhere have nothing to compare with. */
 export const isUntouched = (known: KnownRows, row: Transaction | Activity) => {
-  const applied = known.applied<AppliedTransaction | AppliedActivity>(row.id)
-  return !!applied?.row && same(applied.row, row)
+  const written = known.entry(row.id)?.row
+  return !!written && same(written, row)
 }
 
 export const movesMoney = (t: { payee?: string; description: string; memo?: string }, account: Account | undefined, amount: number, classification?: string) => {
@@ -210,8 +211,9 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
         if (!list) continue
         const amount = txEffect(t, id)
         // A transfer shows the outgoing side. The sources of this account may have given another day and name.
-        const side = t.type === 'transfer' ? known.byTarget.get(t.id)?.findLast((r) => r.outcome !== 'review' && sources.get(id)?.has(r.sourceAccountId ?? '') && 'payee' in ((r.applied as AppliedTransaction | undefined)?.source ?? {})) : undefined
-        const { date, payee } = (side?.applied as AppliedTransaction | undefined)?.source ?? t
+        const side = t.type === 'transfer' ? known.byTarget.get(t.id)?.findLast((r) => r.outcome !== 'review' && sources.get(id)?.has(r.sourceAccountId ?? '') && isTxValues(entryOf(r)?.source)) : undefined
+        const said = entryOf(side)?.source
+        const { date, payee } = isTxValues(said) ? said : t
         const legacy = t.importId && !known.byTarget.has(t.id) ? legacyOf(t.importId) : undefined
         list.push({
           table: 'transactions', id: t.id, date, bucket: 'cash|' + amount, text: payee, pending: t.status === 'pending', amount, openTransfer: unconfirmed(t, id),
@@ -245,8 +247,8 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
   for (const [id, records] of known.byTarget) {
     const t = transactions.get(id)
     if (!t?.categoryId || !records.length) continue
-    const applied = known.applied<AppliedTransaction>(id)
-    if (applied?.row && 'tags' in applied.row && (applied.row.categoryId !== t.categoryId || applied.chosen?.includes('categoryId'))) corrections.add(id)
+    const applied = known.entry(id)
+    if (applied?.row && isTx(applied.row) && (applied.row.categoryId !== t.categoryId || applied.chosen?.includes('categoryId'))) corrections.add(id)
   }
   const classifier = createClassifier(data, corrections)
   const named = (t: SourceTransaction, from: Account) => {
@@ -325,13 +327,13 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
 
   function changed(item: PlanItem, record: SourceRecord, target: Target): boolean {
     if (item.kind === 'transaction' && target.table !== 'trades') {
-      const before = (record.applied as AppliedTransaction | undefined)?.source ?? known.applied<AppliedTransaction>(target.id, record.sourceAccountId)?.source
+      const before = entryOf(record)?.source ?? known.entry(target.id, record.sourceAccountId)?.source
       return !!before && !same(before, values.get(item.key)!)
     }
     if (item.kind !== 'activity' || target.table === 'trades') return false
-    const before = (record.applied as AppliedActivity | undefined)?.source ?? known.applied<AppliedActivity>(target.id, record.sourceAccountId)?.source
+    const before = entryOf(record)?.source ?? known.entry(target.id, record.sourceAccountId)?.source
     const a = batch.activities[item.index]
-    return !!before && !same(before, activityValues(a, a.cash ?? impliedCash(a) ?? (before as Activity).cash))
+    return !!before && !same(before, activityValues(a, a.cash ?? impliedCash(a) ?? ('cash' in before ? before.cash : undefined)))
   }
   function draftTransaction(item: PlanItem, t: SourceTransaction, account: Account) {
     const v = values.get(item.key)!

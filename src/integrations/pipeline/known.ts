@@ -5,7 +5,8 @@ import type { SourceBatch } from '@/integrations/core'
 import { statedCounts } from './positions'
 import { findHolding } from './securities'
 import { bodyOf, INVALID } from './text'
-import type { ImportSource, Repeats } from './types'
+import { entryOf, waitsFor } from './applied'
+import type { AppliedEntry, ImportSource } from './types'
 
 /** A pending charge can take weeks to post, and an entry can move by a few days, so more than the exact period is read. */
 const MARGIN = 45
@@ -14,8 +15,7 @@ const HIGH = '\uffff'
 /** Rolled-back rows lose their target. A row the source removed keeps it. */
 export const isUndone = (r: SourceRecord) => r.outcome === 'removed' && r.targetId === undefined
 
-/** The record under review that this one only repeats. */
-export const waitsFor = (r: SourceRecord) => (r.applied as Partial<Repeats> | undefined)?.waitsFor
+export { waitsFor }
 
 export const push = <V>(map: Map<string, V[]>, key: string, value: V) => {
   const list = map.get(key)
@@ -50,11 +50,11 @@ export class KnownRows {
     })
   }
 
-  /** What the pipeline last wrote to a row, optionally by one source. */
-  applied<T>(targetId: string, sourceAccountId?: string): T | undefined {
+  /** What the pipeline last wrote to an entry, optionally by one source. Undefined when that was not about an entry. */
+  entry(targetId: string, sourceAccountId?: string): AppliedEntry | undefined {
     const rows = this.byTarget.get(targetId) ?? []
     for (let i = rows.length - 1; i >= 0; i--) {
-      if (rows[i].applied !== undefined && rows[i].outcome !== 'review' && (!sourceAccountId || rows[i].sourceAccountId === sourceAccountId)) return rows[i].applied as T
+      if (rows[i].applied !== undefined && rows[i].outcome !== 'review' && (!sourceAccountId || rows[i].sourceAccountId === sourceAccountId)) return entryOf(rows[i])
     }
     return undefined
   }

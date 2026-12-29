@@ -9,6 +9,7 @@ import {
 import type { SourceHolding, SourceSecurity } from '@/integrations/core'
 import { createClassifier } from './classify'
 import { same } from './equal'
+import { countOf, entryOf, isTx, isTxValues, noteOf } from './applied'
 import { KnownRows, push, undecided } from './known'
 import { costOfPosition, isPosition, newPosition, settleSteps, startingShares, statedCounts, withClosed, type StatedCount } from './positions'
 import { activityValues, type Progress } from './plan'
@@ -146,6 +147,19 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
       work.changeRecord(waiting, { ...old, outcome: 'duplicate', message: 'Decided in a later review.', ...(r.targetId ? { targetId: r.targetId } : {}) })
     }
     return r
+  }
+
+  /** The row as it waits for review, without its original, which the record keeps. */
+  const kept = (item: PlanItem): Held => {
+    const strip = <T extends { original: unknown }>({ original: _o, ...rest }: T) => rest
+    switch (item.kind) {
+      case 'transaction': return { held: item.kind, item: strip(batch.transactions[item.index]) }
+      case 'activity': return { held: item.kind, item: strip(batch.activities[item.index]) }
+      case 'holding': return { held: item.kind, item: strip(batch.holdings[item.index]) }
+      case 'balance': return { held: item.kind, item: strip(batch.balances[item.index]) }
+      case 'retirement': return { held: item.kind, item: strip(batch.retirement[item.index]) }
+      case 'removal': return { held: item.kind, item: batch.removed[item.index] }
+    }
   }
 
   /* What happens to each row */
@@ -324,7 +338,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
     }
     // The investment side was recorded as cash activity. The transfer replaces it, so the money counts once.
     work.remove('activities', withId)
-    for (const r of known.byTarget.get(withId) ?? []) work.changeRecord(r, { ...r, targetId: row.id, applied: { row, source: (r.applied as AppliedActivity | undefined)?.source ?? {} } })
+    for (const r of known.byTarget.get(withId) ?? []) work.changeRecord(r, { ...r, targetId: row.id, applied: { row, source: entryOf(r)?.source ?? {} } })
     return true
   }
 
@@ -341,12 +355,12 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
   }
   const detach = (t: Transaction, accountId: string) => {
     const side = otherSide(t, accountId)!
-    const from = side.records.map((r) => (r.applied as AppliedTransaction | undefined)?.source).findLast((s) => s && 'payee' in s)
+    const from = side.records.map((r) => entryOf(r)?.source).findLast(isTxValues)
     const row = oneSide(t, side.accountId, from)
     work.put('transactions', row)
     accountsUsed.add(side.accountId)
     // The pipeline did this, so it must not look like an edit by the user.
-    for (const r of side.records) if ((r.applied as AppliedTransaction | undefined)?.row) work.changeRecord(r, { ...r, applied: { ...(r.applied as AppliedTransaction), row } })
+    for (const r of side.records) { const e = entryOf(r); if (e?.row) work.changeRecord(r, { ...r, applied: { ...e, row } }) }
   }
 
   const matchedTargets = new Set<string>()
@@ -354,21 +368,21 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
     const sourceId = places.get(item.accountKey)?.source?.id
     matchedTargets.add(targetId)
     accountsUsed.add(item.accountId!)
-    const latest = known.applied<AppliedTransaction>(targetId)
-    const prior = (records.get(item.recordId ?? '')?.applied as AppliedTransaction | undefined)?.source ?? known.applied<AppliedTransaction>(targetId, sourceId)?.source
+    const latest = known.entry(targetId)
+    const prior = entryOf(records.get(item.recordId ?? ''))?.source ?? known.entry(targetId, sourceId)?.source
     const t = work.get('transactions', targetId)
     const keepChosen = latest?.chosen?.length ? { chosen: latest.chosen } : {}
     if (t) {
       const values = valuesFor(item)
       const effect = txEffect(t, item.accountId!)
-      const before: SourceValues = prior && 'payee' in prior ? prior : { ...values, amount: item.reason === 'pending-posted' ? effect : values.amount, ...(t.status === 'pending' ? { pending: true } : {}) }
+      const before: SourceValues = isTxValues(prior) ? prior : { ...values, amount: item.reason === 'pending-posted' ? effect : values.amount, ...(t.status === 'pending' ? { pending: true } : {}) }
       const next = sourceFields(t, item.accountId!, before, values)
-      if ((outcome === 'updated' || item.reason === 'amount-changed') && prior && 'payee' in prior && prior.amount !== values.amount && t.status !== 'reconciled' && t.batchId && otherSide(t, item.accountId!) && item.draft?.table === 'transactions') {
+      if ((outcome === 'updated' || item.reason === 'amount-changed') && isTxValues(prior) && prior.amount !== values.amount && t.status !== 'reconciled' && t.batchId && otherSide(t, item.accountId!) && item.draft?.table === 'transactions') {
         detach(t, item.accountId!)
         const row: Transaction = { ...item.draft.row, batchId, createdAt: now + order++ }
         work.put('transactions', row)
         report.transactionIds.push(row.id)
-        for (const r of known.byTarget.get(targetId) ?? []) if (r.sourceAccountId === sourceId) work.changeRecord(r, { ...r, targetId: row.id, ...(r.applied ? { applied: { ...(r.applied as object), row } } : {}) })
+        for (const r of known.byTarget.get(targetId) ?? []) if (r.sourceAccountId === sourceId) { const e = entryOf(r); work.changeRecord(r, { ...r, targetId: row.id, ...(e ? { applied: { ...e, row } } : {}) }) }
         record(item, 'created', { targetId: row.id, applied: { row, source: values } })
         return true
       }
@@ -377,7 +391,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
       if (t.status === 'reconciled') delete next.status
       // An older pending copy never turns a cleared entry back.
       if (next.status === 'pending' && outcome === 'matched') delete next.status
-      const merged = mergeRow(t, latest?.row && 'payee' in latest.row ? latest.row : undefined, next, latest?.chosen, locked)
+      const merged = mergeRow(t, latest?.row && isTx(latest.row) ? latest.row : undefined, next, latest?.chosen, locked)
       report.conflicts.push(...merged.conflicts)
       if (!same(merged.row, t)) work.put('transactions', merged.row)
       record(item, outcome, { targetId, applied: { row: merged.base, source: item.draft?.table === 'activities' && item.kind === 'activity' ? sourceValues(item) as SourceValues : values, ...keepChosen } })
@@ -387,10 +401,10 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
     if (a) {
       const next: Partial<Activity> = {}
       const after = item.kind === 'activity' ? sourceValues(item) as Partial<Activity> : { date: valuesFor(item).date, cash: valuesFor(item).amount }
-      const old: Partial<Activity> = prior && 'payee' in prior ? { date: prior.date, cash: prior.amount } : (prior as Partial<Activity> | undefined) ?? {}
+      const old: Partial<Activity> = isTxValues(prior) ? { date: prior.date, cash: prior.amount } : prior ?? {}
       if (prior) for (const k of new Set([...Object.keys(old), ...Object.keys(after)]) as Set<keyof Activity>) if (!same(old[k], after[k])) Object.assign(next, { [k]: after[k] })
-      const base = known.applied<AppliedActivity>(targetId)?.row
-      const merged = mergeRow(a, base && !('payee' in base) ? base : undefined, next, [], a.lots?.length ? ['quantity'] : [])
+      const base = known.entry(targetId)?.row
+      const merged = mergeRow(a, base && !isTx(base) ? base : undefined, next, [], a.lots?.length ? ['quantity'] : [])
       report.conflicts.push(...merged.conflicts)
       if (!same(merged.row, a)) work.put('activities', merged.row)
       record(item, outcome, { targetId, applied: { row: merged.base, source: sourceValues(item) } })
@@ -497,17 +511,17 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
       if (item.kind === 'holding' || item.kind === 'balance' || item.kind === 'retirement') {
         const last = known.byBody.get(bodyOf(item.fingerprint))?.findLast((r) => r.targetId === target)
         const from = item.kind === 'holding' ? sinceOf(item.accountId!, target).since : undefined
-        const before = (last?.applied as StatedCount | undefined)?.since
-        if (from && last && (!before || from < before)) {
+        const fact = countOf(last) ?? noteOf(last)
+        if (from && last && (!fact?.since || from < fact.since)) {
           accountsUsed.add(item.accountId!)
-          return void record(item, 'duplicate', { targetId: target, applied: { ...(last.applied as StatedCount), since: from } })
+          return void record(item, 'duplicate', { targetId: target, applied: { ...fact, since: from } })
         }
         return void minor.push(() => record(item, 'duplicate', { targetId: target, ...(last?.applied !== undefined ? { applied: last.applied } : {}) }))
       }
       // Some connections send the same activity every day. One more import that has it is enough.
       if (item.kind === 'activity' && source.kind === 'sync' && new Set(known.byTarget.get(target)?.map((r) => r.batchId)).size > 1) return
     }
-    const row = target ? known.applied<AppliedTransaction>(target)?.row ?? work.get('transactions', target) ?? work.get('activities', target) : undefined
+    const row = target ? known.entry(target)?.row ?? work.get('transactions', target) ?? work.get('activities', target) : undefined
     record(item, 'duplicate', { ...(target ? { targetId: target } : {}), ...(row ? { applied: { row, source: sourceValues(item) } } : {}) })
   }
 
@@ -543,8 +557,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
       report.declined++
       // The row stays as it is, and the same change is not proposed again.
       if (item.action === 'update' && item.target && (item.kind === 'transaction' || item.kind === 'activity')) {
-        const applied = known.applied<AppliedTransaction>(item.target.id)
-        record(item, 'matched', { targetId: item.target.id, message: 'You kept your version.', applied: { ...applied, source: sourceValues(item) } })
+        record(item, 'matched', { targetId: item.target.id, message: 'You kept your version.', applied: { ...known.entry(item.target.id), source: sourceValues(item) } })
       } else record(item, 'rejected', { message: 'You chose not to import this row.' })
     } else if (op === 'keep') {
       counts.rejected++
@@ -554,9 +567,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
       counts.review++
       if (item.kind === 'transaction' && item.accountId) held.push({ accountId: item.accountId, date: batch.transactions[item.index].date, amount: batch.transactions[item.index].amount })
       if (source.resolves?.[item.key]) { report.reviewIds.push(source.resolves[item.key]); continue }
-      const from = original(item) as Record<string, unknown>
-      const { original: _o, ...rest } = from
-      report.reviewIds.push(record(item, 'review', { ...(item.target ? { targetId: item.target.id } : {}), applied: { held: item.kind, item: item.kind === 'removal' ? batch.removed[item.index] : rest } satisfies Held }).id)
+      report.reviewIds.push(record(item, 'review', { ...(item.target ? { targetId: item.target.id } : {}), applied: kept(item) }).id)
     } else if (op === 'remove') {
       const id = item.target?.id
       const table = id && work.get('transactions', id) ? 'transactions' as const : 'activities' as const
