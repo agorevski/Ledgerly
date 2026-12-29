@@ -1,6 +1,6 @@
 import { addDays, addMonths, diffDays, monthEnd, monthOf, monthStart, parts } from '@/core/dates'
 import type { Cents, Frequency, ISODate, LedgerData, Recurring, Transaction } from '@/core/types'
-import { advance, isDebt, isFinished, isLiquid, monthlyEquivalent, occurrences, payeeKey } from '@/engine'
+import { classifyFlow, firstScheduled, isFinished, isLiquid, kindLookup, monthlyEquivalent, outstanding, payeeKey } from '@/engine'
 
 export const FREQUENCY_LABELS: Record<Frequency, string> = {
   weekly: 'Weekly', biweekly: 'Every 2 weeks', semimonthly: 'Twice a month', monthly: 'Monthly', quarterly: 'Every 3 months', yearly: 'Yearly',
@@ -12,23 +12,6 @@ export const groupOf = (r: Recurring): Group =>
 
 /** A cost over a year. Rounded from the exact yearly amount, not from the rounded month. */
 export const yearlyCost = (r: Pick<Recurring, 'amount' | 'frequency'>): Cents => Math.round(monthlyEquivalent({ ...r, amount: r.amount * 12 }))
-
-/** First scheduled date on or after `from`, ignoring endDate. */
-export const firstScheduled = (r: Recurring, from: ISODate): ISODate => advance(r, addDays(from, -1)).nextDate
-
-/** Occurrence dates of a series that already have a transaction. */
-export const postedDates = (transactions: Transaction[], id: string): Set<ISODate> => {
-  const prefix = `rec:${id}:`
-  return new Set(transactions.filter((t) => t.recurringId === id).map((t) => (t.id.startsWith(prefix) ? t.id.slice(prefix.length) : t.date)))
-}
-
-/** The item with nextDate moved to its first scheduled, unposted date on or after `from`. */
-export const realign = (transactions: Transaction[], r: Recurring, from: ISODate): Recurring => {
-  const posted = postedDates(transactions, r.id)
-  let next = firstScheduled(r, from)
-  while (posted.has(next)) next = firstScheduled(r, addDays(next, 1))
-  return { ...r, nextDate: next }
-}
 
 export interface ScheduleInput { frequency: Frequency; nextDate: ISODate; /** Twice a month only: the day other than nextDate's. */ otherDay: number }
 
@@ -71,7 +54,7 @@ export interface SeriesStatus {
 /** Status of every series, from the same outstanding occurrences the calendar shows. */
 export const statuses = (data: LedgerData, today: ISODate): Map<string, SeriesStatus> => {
   const first = new Map<string, { next: ISODate; overdue: number }>()
-  for (const o of occurrences(data, '0001-01-01', addDays(today, 370))) {
+  for (const o of outstanding(data, addDays(today, 370))) {
     const s = first.get(o.recurring.id)
     if (!s) first.set(o.recurring.id, { next: o.date, overdue: o.date < today ? 1 : 0 })
     else if (o.date < today) s.overdue++
@@ -191,6 +174,7 @@ export const detectRecurring = (data: LedgerData, today: ISODate): Suggestion[] 
     else groups.set(k, [t])
   }
   const names = new Map(data.categories.map((c) => [c.id, c.name]))
+  const kindOf = kindLookup(data.accounts)
   const out: Suggestion[] = []
   for (const [key, all] of groups) {
     all.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt))
@@ -201,7 +185,7 @@ export const detectRecurring = (data: LedgerData, today: ISODate): Suggestion[] 
     for (const rows of candidates) {
       const r = rhythmOf(rows, today)
       // Transfers of a different size each time are top-ups, not a plan.
-      if (!r || (rows[0].type === 'transfer' && !isDebtPayment(data, rows[0]) && r.spread > 0.1)) continue
+      if (!r || (rows[0].type === 'transfer' && classifyFlow(kindOf, rows[0]) !== 'debtPayment' && r.spread > 0.1)) continue
       const last = rows[rows.length - 1]
       const { type, accountId, toAccountId, categoryId } = last
       const months = r.frequency === 'monthly' || r.frequency === 'quarterly' || r.frequency === 'yearly'
@@ -221,7 +205,3 @@ export const detectRecurring = (data: LedgerData, today: ISODate): Suggestion[] 
   }
   return out.sort((a, b) => monthlyEquivalent(b.recurring) - monthlyEquivalent(a.recurring))
 }
-
-/** Card and loan payments are bills to the user, although they are transfers in the ledger. */
-export const isDebtPayment = (data: Pick<LedgerData, 'accounts'>, r: Pick<Recurring, 'type' | 'toAccountId'>) =>
-  r.type === 'transfer' && isDebt(data.accounts.find((a) => a.id === r.toAccountId)?.kind)

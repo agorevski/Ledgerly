@@ -2,6 +2,7 @@
 export * from './ledger'
 export * from './accounting'
 export * from './aggregate'
+export * from './flows'
 export * from './recurring'
 export * from './budgets'
 export * from './goals'

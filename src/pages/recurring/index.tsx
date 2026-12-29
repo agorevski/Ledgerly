@@ -3,11 +3,11 @@ import { Check, Ellipsis, Pause, Pencil, Play, Plus, Repeat, SkipForward, Sparkl
 import { fmtDate, fmtDay, fmtRelative } from '@/core/dates'
 import type { LedgerData, Recurring } from '@/core/types'
 import { href, setQuery, useLedgerData, useRoute, useToday } from '@/app'
-import { isFinished, monthlyEquivalent, recurringTotals } from '@/engine'
+import { isFinished, monthlyEquivalent, recurringBalance, recurringTotals } from '@/engine'
 import { Badge, Button, Card, EmptyState, IconButton, LinkButton, Menu, MerchantAvatar, Money, Segmented, Stat, useMoneyText } from '@/ui'
 import { completeOccurrence, endRecurring, ignoreSuggestion, pauseRecurring, restoreSuggestions, resumeRecurring, skipOccurrence } from './actions'
 import { confirmDelete, DetailDialog } from './DetailDialog'
-import { detectRecurring, FREQUENCY_LABELS, groupOf, isDebtPayment, priceHistory, statuses, yearlyCost, type Group, type SeriesStatus, type Suggestion } from './logic'
+import { detectRecurring, FREQUENCY_LABELS, groupOf, priceHistory, statuses, yearlyCost, type Group, type SeriesStatus, type Suggestion } from './logic'
 import { PayDialog } from './PayDialog'
 import { RecurringDialog, type RecurringDialogProps } from './RecurringDialog'
 import { StatusBadge } from './StatusBadge'
@@ -38,14 +38,8 @@ export default function RecurringPage() {
   const running = data.recurring.filter((r) => !r.paused && !isFinished(r))
   const stopped = data.recurring.filter((r) => r.paused || isFinished(r)).filter((r) => show === 'all' || groupOf(r) === show)
   const byDate = (a: Recurring, b: Recurring) => (status.get(a.id)!.next! < status.get(b.id)!.next! ? -1 : 1)
-  const debt = running.filter((r) => isDebtPayment(data, r)).reduce((s, r) => s + monthlyEquivalent(r), 0)
   const subsYear = running.filter((r) => groupOf(r) === 'subscription').reduce((s, r) => s + yearlyCost(r), 0)
-  // Card payments repay purchases already counted as bills, subscriptions or other spending.
-  const cards = new Set(data.accounts.filter((a) => a.kind === 'credit').map((a) => a.id))
-  const cardPayments = running
-    .filter((r) => r.type === 'transfer' && r.toAccountId && cards.has(r.toAccountId))
-    .reduce((sum, r) => sum + monthlyEquivalent(r), 0)
-  const left = totals.income - totals.expenses - (totals.transfers - cardPayments)
+  const { debtPayments: debt, leftOver: left } = useMemo(() => recurringBalance(data), [data])
   const close = () => setQuery({ item: null })
   const add = () => setForm(show === 'all' ? {} : { defaults: { type: show === 'income' ? 'income' : show === 'transfer' ? 'transfer' : 'expense', isSubscription: show === 'subscription' } })
   const pay = (item: Recurring) => { const next = status.get(item.id)?.next; if (next) setPaying({ item, due: next }) }
@@ -59,7 +53,7 @@ export default function RecurringPage() {
           <Stat label="Bills" value={<Money value={totals.expenses - totals.subscriptions} precision="whole" />} sub="a month" size="lg" />
           <Stat label="Subscriptions" value={<Money value={totals.subscriptions} precision="whole" />} sub={`a month, ${money0(subsYear)} a year`} size="lg" />
           <Stat label="Transfers" value={<Money value={totals.transfers} precision="whole" />} sub={debt ? `a month, ${money0(debt)} to cards and loans` : 'a month'} size="lg" />
-          <Stat label={left < 0 ? 'Short by' : 'Left over'} value={<Money value={left} sign="never" tone={left < 0 ? 'negative' : undefined} precision="whole" />} sub={cardPayments ? 'a month, before other spending. Card payments are not subtracted.' : 'a month, before other spending'} size="lg" />
+          <Stat label={left < 0 ? 'Short by' : 'Left over'} value={<Money value={left} sign="never" tone={left < 0 ? 'negative' : undefined} precision="whole" />} sub={debt ? 'a month, before other spending. Card and loan payments count beyond the recurring charges on them.' : 'a month, before other spending'} size="lg" />
         </Card>
       )}
 

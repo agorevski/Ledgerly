@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest'
 import { addDays, addMonths } from '@/core/dates'
-import { scheduleDates } from '@/engine'
+import { realign, scheduleDates } from '@/engine'
 import { ledger, rec, tx } from '@/engine/fixtures'
 import { deleteChanges } from './actions'
-import { detectRecurring, otherDayOf, previewDates, priceHistory, realign, resolveSchedule, statuses, yearlyCost } from './logic'
+import { detectRecurring, otherDayOf, previewDates, priceHistory, resolveSchedule, statuses, yearlyCost } from './logic'
 
 const today = '2026-12-27'
 
@@ -25,7 +25,7 @@ test('twice a month follows the edited second day', () => {
 test('realigned next dates are scheduled and never already posted', () => {
   const r = rec({ id: 'r', startDate: '2026-01-31' })
   const paid = [tx({ id: 'rec:r:2026-02-28', date: '2026-02-20', amount: 1, recurringId: 'r' })]
-  const next = realign(paid, r, '2026-02-05').nextDate
+  const next = realign({ transactions: paid }, r, '2026-02-05').nextDate
   expect(next).toBe('2026-03-31')
   expect(scheduleDates(r, next, next)).toEqual([next])
 })

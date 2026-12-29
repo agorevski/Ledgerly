@@ -1,11 +1,10 @@
 import { addDays } from '@/core/dates'
 import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, TxType } from '@/core/types'
-import { isLiquid, LOW_BALANCE, occurrences, sampleDates, valuesAt, type Forecast, type ForecastPoint } from '@/engine'
+import { isLiquid, isSpendable, kindLookup, liquidFlow, LOW_BALANCE, outstanding, sampleDates, valuesAt, type Forecast, type ForecastPoint } from '@/engine'
 
 /** 'all' is checking, savings and cash. 'spendable' leaves out savings. */
 export type Measure = 'all' | 'spendable'
 export const valueOf = (p: ForecastPoint, m: Measure): Cents => (m === 'all' ? p.balance : p.spendable)
-const isSpendable = (k: AccountKind | undefined) => k === 'checking' || k === 'cash'
 
 /** Actual balances for up to `days` before today, ending with today. */
 export const pastBalances = (data: LedgerData, today: ISODate, days: number): ForecastPoint[] => {
@@ -55,29 +54,20 @@ export interface CashEvent {
   cardPayment: boolean
 }
 
-/** Scheduled and future-dated items that move the chosen balance, by date. Everyday spending is not listed. */
+/** Scheduled and future-dated items that move the chosen balance, by date, counted as the forecast counts them. Everyday spending is not listed. */
 export const cashEvents = (data: LedgerData, today: ISODate, end: ISODate, measure: Measure): CashEvent[] => {
-  const kind = new Map(data.accounts.map((a) => [a.id, a.kind]))
-  const inside = (k: AccountKind | undefined) => (measure === 'all' ? isLiquid(k) : isSpendable(k))
+  const kindOf = kindLookup(data.accounts)
   const rows = [
-    ...occurrences(data, '0001-01-01', end).map((o) => ({ ...o.recurring, id: `${o.recurring.id}|${o.date}`, date: o.date })),
+    ...outstanding(data, end).map((o) => ({ ...o.recurring, id: `${o.recurring.id}|${o.date}`, date: o.date })),
     ...data.transactions.filter((t) => t.date > today && t.date <= end).map((t) => ({ ...t, name: t.payee })),
   ]
   return rows.flatMap((r): CashEvent[] => {
-    const from = kind.get(r.accountId)
-    const to = r.toAccountId ? kind.get(r.toAccountId) : undefined
-    const cardPayment = r.type === 'transfer' && isLiquid(from) && to === 'credit'
-    let amount = 0
-    // Card purchases lower the balance on the day, as in the forecast.
-    if (r.type !== 'transfer') amount = inside(from) || from === 'credit' ? (r.type === 'income' ? r.amount : -r.amount) : 0
-    else if (from && to && r.accountId !== r.toAccountId) {
-      if (from === 'credit') amount = isLiquid(to) ? (inside(to) ? r.amount : 0) : to === 'credit' ? 0 : -r.amount
-      else amount = (inside(to) ? r.amount : 0) - (inside(from) ? r.amount : 0)
-    }
+    const f = liquidFlow(kindOf, r)
+    const amount = !f ? 0 : measure === 'all' ? f.amount : f.amount - f.savings
     if (!amount) return []
     return [{
       id: r.id, date: r.date > today ? r.date : addDays(today, 1), ...(r.date <= today ? { late: r.date } : {}),
-      name: r.name || 'Unnamed', type: r.type, amount, accountId: r.accountId, toAccountId: r.toAccountId, cardPayment,
+      name: r.name || 'Unnamed', type: r.type, amount, accountId: r.accountId, toAccountId: r.toAccountId, cardPayment: f!.cardPayment,
     }]
   }).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount))
 }

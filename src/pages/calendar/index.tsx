@@ -4,7 +4,7 @@ import { addDays, addMonths, fmtDate, fmtDay, fmtMonth, fmtRelative, monthEnd, m
 import type { ISODate, LedgerData, Recurring, Reminder } from '@/core/types'
 import { signedAmount } from '@/core/text'
 import { openTransaction, setQuery, useLedgerData, useMedia, useRoute, useToday } from '@/app'
-import { summary } from '@/engine'
+import { EARLIEST, summary } from '@/engine'
 import { Button, CategoryIcon, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, Segmented, useMoneyText } from '@/ui'
 import { completeOccurrence, setReminderDone } from '../recurring/actions'
 import { PayDialog } from '../recurring/PayDialog'
@@ -222,7 +222,7 @@ function DayPanel({ ref, data, day, today, add, onOpen }: { ref: React.Ref<HTMLE
   const balance = useMemo(() => checkingBalance(data, day, today), [data, day, today])
   const others = useMemo(() => data.transactions.filter((t) => t.date === day && !t.recurringId && t.date <= today).sort((a, b) => b.amount - a.amount), [data, day, today])
   const spent = useMemo(() => summary({ ...data, transactions: others }).expenses, [data, others])
-  const late = useMemo(() => calendarEvents(data, '0001-01-01', addDays(today, -1), today).filter((e) => e.state === 'overdue'), [data, today])
+  const late = useMemo(() => calendarEvents(data, EARLIEST, addDays(today, -1), today).filter((e) => e.state === 'overdue'), [data, today])
   const ahead = useMemo(() => calendarEvents(data, today, addDays(today, 31), today).filter((e) => e.state === 'expected' && !e.tx), [data, today])
   const categories = new Map(data.categories.map((c) => [c.id, c]))
   const seen = new Set<string>()
