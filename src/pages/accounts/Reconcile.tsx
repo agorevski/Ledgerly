@@ -6,7 +6,7 @@ import { put } from '@/core/store'
 import { openingChanges, planOpenings } from '@/data/opening'
 import type { Account, Cents, LedgerData } from '@/core/types'
 import { plural } from '@/core/text'
-import { clearedBalance, isDebt, onlyAccount } from '@/engine'
+import { clearedBalance, isDebt, isKnownBalance, onlyAccount } from '@/engine'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { AccountIcon, Badge, Button, Card, Checkbox, confirm, DatePicker, EmptyState, Masked, MerchantAvatar, Money, MoneyInput, useMoneyText } from '@/ui'
 import { Causes, SOURCE_LABEL, useEvidence } from './Causes'
@@ -47,7 +47,7 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
   const known = useMemo(() => {
     if (started || account.kind === 'investment') return []
     const own = onlyAccount(data, account.id)
-    return data.balanceSnapshots.filter((s) => s.accountId === account.id && !s.id.startsWith('opening-') && s.date >= earliest && s.date <= today)
+    return data.balanceSnapshots.filter((s) => s.accountId === account.id && !isKnownBalance(s) && s.date >= earliest && s.date <= today)
       .sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5).map((s) => ({ s, difference: s.balance - clearedBalance(own, account.id, s.date) }))
   }, [data, account, earliest, today, started])
 

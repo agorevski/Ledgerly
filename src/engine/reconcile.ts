@@ -1,4 +1,5 @@
 import { addDays } from '@/core/dates'
+import { isKnownBalance } from '@/core/ids'
 import type { BalanceSnapshot, Cents, Holding, ISODate, ImportBatch, LedgerData, Transaction } from '@/core/types'
 import { Dec, dec } from './accounting'
 import { positions } from './investments'
@@ -13,9 +14,7 @@ import type { HoldingFact } from './retirement'
 /** Share counts closer than this differ only by rounding. */
 export const ROUNDING = new Dec('0.0005')
 
-/** The balance snapshot that remembers the starting balance of an account. It is not a statement. */
-export const knownBalanceId = (accountId: string) => `opening-${accountId}`
-export const isKnownBalance = (s: Pick<BalanceSnapshot, 'id'>) => s.id.startsWith('opening-')
+export { isKnownBalance, knownBalanceId } from '@/core/ids'
 
 /** Only this account's rows, so that repeated balance calculations stay fast. */
 export const onlyAccount = (data: LedgerData, accountId: string): LedgerData => {

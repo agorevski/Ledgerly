@@ -17,7 +17,8 @@ import { withFallback, type ImportProgress } from './steps'
 import { reconcileBalance, type StatedBalance, type HeldAmount } from './reconcile'
 import { applyEdits, balanceDate, isDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
 import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
-import { bodyOf, securityKey } from './text'
+import { bodyOf, invalidFingerprint } from './fingerprint'
+import { securityKey } from './text'
 import { oneSide } from './sides'
 import type {
   AppliedActivity, AppliedTransaction, Decision, Decisions, Edits, Held, ImportAudit, ImportOpening, ImportPlan, ImportReport, PlanItem, Repeats, SourceValues,
@@ -642,7 +643,7 @@ function* applyRows(c: Ctx): Generator<ImportProgress, void> {
     counts.processed++
     tally('rejected')
     report.rejected.push({ message: e.message, ...(e.location ? { location: e.location } : {}) })
-    work.addRecord({ id: createId(), batchId, kind: 'transaction', fingerprint: 'invalid|', original: e.original ?? null, outcome: 'rejected', message: e.message, ...(e.location ? { location: e.location } : {}) })
+    work.addRecord({ id: createId(), batchId, kind: 'transaction', fingerprint: invalidFingerprint(), original: e.original ?? null, outcome: 'rejected', message: e.message, ...(e.location ? { location: e.location } : {}) })
     state.written++
   }
 

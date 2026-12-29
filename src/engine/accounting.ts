@@ -7,12 +7,7 @@ import type { Activity, ActivityKind, Cents, Decimal, Holding, ISODate, LedgerDa
  * Sales use first in, first out, unless they choose lots or ask for average cost.
  */
 
-/**
- * Shares known only because a source stated how many there are. No activity explains them, so the day they are dated is
- * the first day they are known to be there, and not the day they were bought.
- */
-export const POSITION = 'position-'
-export const isPosition = (id: string) => id.startsWith(POSITION)
+export { isPosition, positionId } from '@/core/ids'
 
 /** Rounds halves up, as Math.round does. */
 export const Dec = DecimalJs.clone({ precision: 40, rounding: DecimalJs.ROUND_HALF_CEIL, toExpNeg: -40, toExpPos: 40 })

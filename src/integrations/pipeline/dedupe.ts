@@ -1,19 +1,12 @@
 import { addDays, diffDays } from '@/core/dates'
 import type { ISODate, SourceRecord } from '@/core/types'
-import type { SourceTransaction } from '@/integrations/core'
 import { entryOf, heldOf, isTx } from './applied'
 import { same } from './equal'
 import { push, type KnownRows } from './known'
-import { bodyOf, merchantKey, similarText } from './text'
+import { bodyCore, bodyDate, bodyOf, bodyWords } from './fingerprint'
+import { merchantKey, similarText } from './text'
 import type { Candidate, Reason, Target } from './types'
 
-/**
- * Versions before the pipeline gave each imported row an `importId`: this key followed by `|` and a number for equal rows.
- * Only rows saved then have one, and a file row still finds such a row by it.
- */
-export const legacyKey = (accountId: string, t: Pick<SourceTransaction, 'externalId' | 'date' | 'amount' | 'description'>) =>
-  t.externalId ? `fit|${accountId}|${t.externalId}|${t.amount}` : `row|${accountId}|${t.date}|${t.amount}|${t.description.toLowerCase().replace(/\s+/g, ' ').trim()}`
-export const legacyOf = (importId: string) => importId.slice(0, importId.lastIndexOf('|'))
 
 /** An incoming row, reduced to what can be compared. */
 export interface Incoming {
@@ -102,16 +95,6 @@ const firstFrom = (list: Existing[], date: ISODate) => {
   return lo
 }
 
-/** The part of a fingerprint that a changed description leaves alone. */
-const core = (body: string) => {
-  const parts = body.split('|')
-  return parts[1] === 't' ? parts[2] : parts.slice(2, 4).join('|')
-}
-/** What a fingerprint says in words, with the kind of activity. */
-const wordsOf = (body: string) => {
-  const parts = body.split('|')
-  return parts[1] === 't' ? parts.slice(3).join('|') : [parts[4], ...parts.slice(6)].join(' ')
-}
 const idOf = (sourceId: string, externalId: string) => sourceId + '|' + externalId
 const family = (legacy: string | undefined) => legacy?.slice(0, 3)
 
@@ -166,13 +149,13 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
    * the same row when the payee agrees and the date did not move, or when this file covers the old day without the row.
    */
   const reused = (row: Incoming, old: string): 'same' | 'maybe' | 'different' => {
-    const date = old.slice(0, 10)
+    const date = bodyDate(old)
     const gap = Math.abs(diffDays(date, row.date))
     const [from, to] = range.get(row.sourceId)!
     const moved = date >= from && date <= to && !present.has(idOf(row.sourceId, old))
     if (gap > POSTING && !moved) return 'different'
-    const payee = merchantKey(wordsOf(old))
-    return gap <= POSTING && (!gap || moved) && (payee === merchantKey(wordsOf(row.body)) || payee === merchantKey(row.text)) ? 'same' : 'maybe'
+    const payee = merchantKey(bodyWords(old))
+    return gap <= POSTING && (!gap || moved) && (payee === merchantKey(bodyWords(row.body)) || payee === merchantKey(row.text)) ? 'same' : 'maybe'
   }
 
   /* 1 and 2: the source's own id */
@@ -190,7 +173,7 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     // Another posted row may have taken its place in an earlier import.
     const last = sourcesOf(before.targetId ?? '').findLast((x) => x.sourceAccountId === r.sourceId && x.externalId !== undefined)
     if (last && last.externalId !== r.replaces) continue
-    const off = (x: Incoming) => Math.abs((x.amount ?? 0) - Number(core(bodyOf(before.fingerprint))))
+    const off = (x: Incoming) => Math.abs((x.amount ?? 0) - Number(bodyCore(bodyOf(before.fingerprint))))
     // Another source may already have brought the final amount. Then that is the entry, and the pending one only goes away.
     if (off(r)) {
       if (!posted) for (const e of (posted = new Map()) && c.existing) if (!e.pending) push(posted, e.bucket, e)
@@ -230,7 +213,7 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
       else if (heir) settle(row, c.known.byId.get(idOf(row.sourceId, row.replaces!))!.at(-1)!, 'pending-posted')
       continue
     }
-    const options = optionsFor(row).map((r) => ({ r, body: bodyOf(r.fingerprint) })).map((o) => ({ ...o, equal: core(o.body) === core(row.body), verdict: reused(row, o.body) }))
+    const options = optionsFor(row).map((r) => ({ r, body: bodyOf(r.fingerprint) })).map((o) => ({ ...o, equal: bodyCore(o.body) === bodyCore(row.body), verdict: reused(row, o.body) }))
     const same = options.find((o) => o.equal && o.verdict === 'same')
     const maybe = options.find((o) => o.equal && o.verdict === 'maybe') ?? (twins.length === 1 ? options.find((o) => !o.equal && o.verdict !== 'different' && targetOf(o.r)) : undefined)
     if (same) claim(row, same.r)
@@ -313,7 +296,7 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     if (target) taken.add(target.id)
     out.set(row.key, {
       state: 'review', reason: equal ? 'possible' : 'amount-changed',
-      candidates: target ? [{ ...target, score: 0.6, gap: Math.abs(diffDays(old.slice(0, 10), row.date)), similar: similarText(wordsOf(old), row.text) }] : [],
+      candidates: target ? [{ ...target, score: 0.6, gap: Math.abs(diffDays(bodyDate(old), row.date)), similar: similarText(bodyWords(old), row.text) }] : [],
     })
   }
 

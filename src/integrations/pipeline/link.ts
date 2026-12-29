@@ -4,6 +4,7 @@ import type { Account, Activity, Cents, Decimal, ISODate, LedgerData, SourceReco
 import { knownBalanceId } from '@/data/opening'
 import { balances, compareTx, Dec, investmentBook, type Book } from '@/engine'
 import { appliedOf, isTx } from './applied'
+import { legacyMoved } from './fingerprint'
 import { same } from './equal'
 import { KnownRows } from './known'
 import { combineInvestments, combineTransactions, investmentsOf, pairInvestments, pairTransactions, type InvestmentRow, type MergePair, type MergeValueChoices } from './pairs'
@@ -71,10 +72,8 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   const dropped: MergePlan['dropped'] = []
   const swap = <T extends { accountId: string; toAccountId?: string }>(r: T): T => ({ ...r, accountId: r.accountId === from ? into : r.accountId, ...(r.toAccountId === from ? { toAccountId: into } : {}) })
   const legacy = (t: Transaction): Transaction => {
-    const parts = t.importId?.split('|')
-    if (!parts || parts[1] !== from) return t
-    parts[1] = into
-    return { ...t, importId: parts.join('|') }
+    const importId = t.importId && legacyMoved(t.importId, from, into)
+    return importId && importId !== t.importId ? { ...t, importId } : t
   }
   const internal: string[] = []
   let moved = 0

@@ -2,7 +2,7 @@ import { addDays } from '@/core/dates'
 import { del, emptyData, put } from '@/core/ledger'
 import { snapshot, useLedger } from '@/core/store'
 import type { Account, ISODate, LedgerData } from '@/core/types'
-import { balances } from '@/engine'
+import { balances, isPosition } from '@/engine'
 import { emptyBatch, type SourceActivity, type SourceBatch, type SourceHolding } from '@/integrations/core'
 import { applyImport, connectAccounts, planImport, storeSync } from './index'
 
@@ -99,7 +99,7 @@ export const play = async (seed: number): Promise<Scene> => {
   }
   /** The user changes or deletes shares that came from a statement. */
   const touch = async (k: string) => {
-    const a = snapshot().activities.find((x) => x.accountId === ids[k] && x.id.startsWith('position-'))
+    const a = snapshot().activities.find((x) => x.accountId === ids[k] && isPosition(x.id))
     if (!a) return
     const how = pick(3)
     trail.push(`stated shares in ${k} ${['deleted', 'dated anew', 'counted anew'][how]}`)

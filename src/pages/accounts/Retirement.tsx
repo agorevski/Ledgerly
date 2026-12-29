@@ -15,7 +15,7 @@ import { decimalText, toDecimal } from '../investments/activity'
 import { ActivityDialog } from '../investments/ActivityDialog'
 import '../investments/investments.css'
 import { SOURCES } from '../investments/parts'
-import { onlyAccount } from '@/engine'
+import { isKnownBalance, onlyAccount } from '@/engine'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { DifferenceDialog, SOURCE_LABEL, useEvidence } from './Causes'
 import { parseNumber, signed } from './logic'
@@ -226,8 +226,8 @@ export function StatedBalances({ account, data }: { account: Account; data: Ledg
   const [open, setOpen] = useState<BalanceSnapshot | 'new' | null>(null)
   const [why, setWhy] = useState<string | null>(null)
   const [limit, setLimit] = useState(8)
-  // Rows named "opening-" remember a starting balance and are not statements.
-  const all = useMemo(() => data.balanceSnapshots.filter((s) => s.accountId === account.id && !s.id.startsWith('opening-')).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)), [data.balanceSnapshots, account.id])
+  // Known balances remember a starting balance and are not statements.
+  const all = useMemo(() => data.balanceSnapshots.filter((s) => s.accountId === account.id && !isKnownBalance(s)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)), [data.balanceSnapshots, account.id])
   const { held, facts } = useEvidence(account, data)
   const checks = useMemo(() => {
     const own = onlyAccount(data, account.id)
