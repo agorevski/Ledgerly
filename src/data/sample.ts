@@ -1,8 +1,7 @@
-import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
+import { addDays, addMonths, addMonthsToMonth, byDate, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthsBetween, monthStart, parts, weekday } from '@/core/dates'
 import { defaultSettings, emptyData, movement } from '@/core/ledger'
 import type { Account, Activity, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Movement, Recurring, RecurringFields, Transaction, TxBase } from '@/core/types'
 import Decimal from 'decimal.js'
-import type { EmployerStock } from '@/engine'
 import { defaultCategories } from './categories'
 
 const MONTHS_BACK = 24
@@ -365,7 +364,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
   }
 
   // --- Balances that depend on the activity above ---
-  const cashSpending = txs.filter((t) => t.accountId === 'wallet').sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  const cashSpending = txs.filter((t) => t.accountId === 'wallet').sort(byDate)
   let cash = opening.wallet
   for (const t of cashSpending) {
     if (cash < t.amount + 1000) {
@@ -465,7 +464,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
       record(quarter, 'fee', cents(4.5), { description: 'Quarterly recordkeeping fee' })
     }
   }
-  activities.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).forEach((a, i) => { a.id = `act-${String(i + 1).padStart(3, '0')}`; a.createdAt = diffDays('1970-01-01', a.date) * 86400000 + i })
+  activities.sort(byDate).forEach((a, i) => { a.id = `act-${String(i + 1).padStart(3, '0')}`; a.createdAt = diffDays('1970-01-01', a.date) * 86400000 + i })
 
   // Purchases and sales in the brokerage accounts, in whole thousandths of a share, so the cash always covers them.
   const trades: Activity[] = []
@@ -544,7 +543,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
     holdings,
     activities: [...activities, ...trades],
     retirementDetails: [
-      { id: 'plan-stock', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', employerStockId: 'h-bwds' } as EmployerStock,
+      { id: 'plan-stock', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', employerStockId: 'h-bwds' },
       { id: 'plan-stated', accountId: 'plan', asOf: monthEnd(addMonthsToMonth(thisMonth, -1)), origin: 'imported', vestedRatio: '0.4' },
       { id: 'plan-estimate', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', serviceStart: addMonths(openingDate, -5), vestingSchedule: [1, 2, 3, 4, 5].map((years) => ({ years, ratio: String(years / 5) })), matchFormula: '50% of what you put in' },
       { id: 'plan-limit', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', contributionLimit: { year: Number(thisMonth.slice(0, 4)), amount: cents(6000) } },

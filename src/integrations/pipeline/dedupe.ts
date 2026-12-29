@@ -1,4 +1,4 @@
-import { addDays, diffDays } from '@/core/dates'
+import { addDays, byDate, diffDays } from '@/core/dates'
 import type { ISODate, SourceRecord } from '@/core/types'
 import { entryOf, heldOf, isTx } from './applied'
 import { same } from './equal'
@@ -306,7 +306,7 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     const left = c.existing.filter((e) => !taken.has(e.id) && !c.leaving.has(e.id))
     const buckets = new Map<string, Existing[]>()
     for (const e of left) push(buckets, e.bucket, e)
-    for (const list of buckets.values()) list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    for (const list of buckets.values()) list.sort(byDate)
     const pending = left.filter((e) => e.pending && e.amount !== undefined)
     const habits = new Map<string, number>()
     const habit = (e: { bucket: string; text: string }) => e.bucket + '|' + merchantKey(e.text)

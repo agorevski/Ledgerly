@@ -1,7 +1,7 @@
 import { diffDays } from '@/core/dates'
 import { del, newId, put, type Change } from '@/core/store'
 import type { Activity, Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
-import { Dec, priceCents, toCents, type EmployerStock, type Position } from '@/engine'
+import { Dec, priceCents, toCents, type Position } from '@/engine'
 import { pricedRows, removalChanges } from './activity'
 
 /** One price per date, ascending. */
@@ -87,8 +87,8 @@ export const removeEntry = (data: LedgerData, activity: Activity): Change[] => {
 
 export const removeHolding = (data: LedgerData, id: string): Change[] => [
   ...data.activities.filter((a) => a.holdingId === id).map((a) => del('activities', a.id)),
-  ...data.retirementDetails.filter((r: EmployerStock) => r.employerStockId === id).map((r) => {
-    const { employerStockId: _, ...rest } = r as EmployerStock
+  ...data.retirementDetails.filter((r) => r.employerStockId === id).map((r) => {
+    const { employerStockId: _, ...rest } = r
     return put('retirementDetails', rest)
   }),
   del('holdings', id),

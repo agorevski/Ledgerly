@@ -10,7 +10,7 @@ export type Moved = Transaction | Activity
 export interface EntryChange { before?: Moved; after?: Moved }
 const isActivity = (e: Moved): e is Activity => 'cash' in e
 /** Signed change an entry makes to an account's cash. */
-export const entryEffect = (e: Moved, accountId: string): Cents => (isActivity(e) ? (e.accountId === accountId ? e.cash : 0) : txEffect(e, accountId))
+const entryEffect = (e: Moved, accountId: string): Cents => (isActivity(e) ? (e.accountId === accountId ? e.cash : 0) : txEffect(e, accountId))
 
 /** Whether the known balance already counts the entries dated before it. */
 export type OpeningChoice = 'included' | 'added'

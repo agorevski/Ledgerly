@@ -8,7 +8,7 @@ import type { Account, BalanceSnapshot, Cents, ContributionSource, ISODate, Ledg
 import { plural } from '@/core/text'
 import {
   contributionYears, Dec, dec, employerStockId, isDebt, planFees, positions, unmarkedTransfers, vesting,
-  type EmployerStock, type VestingFact,
+  type VestingFact,
 } from '@/engine'
 import { Badge, Button, Card, DatePicker, Dialog, EmptyState, IconButton, Money, MoneyInput, ProgressBar, Select, TextField } from '@/ui'
 import { decimalText, toDecimal } from '../investments/activity'
@@ -123,11 +123,11 @@ function EmployerStockCard({ account, data, today }: { account: Account; data: L
   const p = held.find((x) => x.holding.id === id)
   const total = held.reduce((s, x) => s + x.value, 0)
   const choose = (holdingId: string) => {
-    const existing = (data.retirementDetails as EmployerStock[]).filter((r) => r.accountId === account.id && r.employerStockId !== undefined)
+    const existing = data.retirementDetails.filter((r) => r.accountId === account.id && r.employerStockId !== undefined)
     const row = existing[0] ?? { id: newId(), accountId: account.id, asOf: today, origin: 'user-estimate' as const }
-    const { employerStockId: _, ...rest } = row as EmployerStock
+    const { employerStockId: _, ...rest } = row
     const bare = Object.keys(rest).every((k) => ['id', 'accountId', 'asOf', 'origin'].includes(k))
-    save('Choose employer stock', [holdingId ? put('retirementDetails', { ...rest, employerStockId: holdingId } as EmployerStock) : bare ? del('retirementDetails', rest.id) : put('retirementDetails', rest)], { undo: holdingId ? 'Employer stock chosen' : 'Employer stock cleared' })
+    save('Choose employer stock', [holdingId ? put('retirementDetails', { ...rest, employerStockId: holdingId }) : bare ? del('retirementDetails', rest.id) : put('retirementDetails', rest)], { undo: holdingId ? 'Employer stock chosen' : 'Employer stock cleared' })
   }
   if (!held.length) return null
   return (
@@ -145,7 +145,7 @@ function EmployerStockCard({ account, data, today }: { account: Account; data: L
 }
 
 const estimateRow = (data: LedgerData, accountId: string) =>
-  data.retirementDetails.find((r) => r.accountId === accountId && r.origin === 'user-estimate' && !r.contributionLimit && !(r as EmployerStock).employerStockId)
+  data.retirementDetails.find((r) => r.accountId === accountId && r.origin === 'user-estimate' && !r.contributionLimit && !r.employerStockId)
 
 function VestingDialog({ account, data, onClose }: { account: Account; data: LedgerData; onClose: () => void }) {
   const today = useToday()

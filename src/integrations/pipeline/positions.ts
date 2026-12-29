@@ -1,4 +1,4 @@
-import { addDays } from '@/core/dates'
+import { addDays, byDate } from '@/core/dates'
 import type { Change } from '@/core/ledger'
 import type { Activity, Cents, ISODate, LedgerData, SourceRecord } from '@/core/types'
 import { Dec, dec, investmentBook, investmentEntries, isPosition, knownBalanceId, positionId, ROUNDING, toCents, type HoldingFact } from '@/engine'
@@ -24,7 +24,7 @@ export const statedCounts = (records: SourceRecord[]): StatedCount[] =>
   records.flatMap((r) => {
     const fact = countOf(r)
     return r.kind === 'holding' && r.targetId && fact?.quantity !== undefined && r.outcome !== 'review' && r.outcome !== 'rejected' && r.outcome !== 'removed' ? [{ ...fact, holdingId: r.targetId, batchId: r.batchId }] : []
-  }).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  }).sort(byDate)
 
 export const newPosition = (id: string, more: Pick<Activity, 'accountId' | 'date' | 'kind' | 'quantity' | 'createdAt'> & Partial<Activity>): Activity =>
   ({ id: positionId(id), fee: 0, cash: 0, description: 'Shares stated by the source', ...more })

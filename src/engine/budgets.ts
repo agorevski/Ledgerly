@@ -4,9 +4,9 @@ import { lines, type Line } from './aggregate'
 
 export type BudgetState = 'on-track' | 'close' | 'over'
 /** A budget is "close" from this share of its limit. */
-export const CLOSE_AT = 0.85
+const CLOSE_AT = 0.85
 
-export const budgetState = (spent: Cents, limit: Cents): BudgetState =>
+const budgetState = (spent: Cents, limit: Cents): BudgetState =>
   spent > Math.max(0, limit) ? 'over' : limit > 0 && spent >= limit * CLOSE_AT ? 'close' : 'on-track'
 
 interface Figures {

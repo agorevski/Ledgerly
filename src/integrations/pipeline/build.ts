@@ -1,4 +1,4 @@
-import { addDays } from '@/core/dates'
+import { addDays, byDate } from '@/core/dates'
 import { newId, type Change, put } from '@/core/ledger'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, SourceRecord, Transaction, TxClass } from '@/core/types'
 import { knownBalanceId, openingChanges, planOpenings, type EntryChange, type Moved, type OpeningChoice } from '@/data/opening'
@@ -669,7 +669,7 @@ const applyPrices = (c: Ctx) => {
     // A price that is already there stays: the user may have entered it.
     const priced = new Set(h.prices.map((p) => p.date))
     const added = [...days].filter(([d]) => !priced.has(d)).map(([date, price]) => ({ date, price }))
-    if (added.length) work.put('holdings', { ...h, prices: [...h.prices, ...added].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) })
+    if (added.length) work.put('holdings', { ...h, prices: [...h.prices, ...added].sort(byDate) })
   }
 
 }

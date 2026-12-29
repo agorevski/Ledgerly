@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { fromDate } from '../src/core/dates.ts'
 import { SYMBOL } from '../src/data/exposure-format.ts'
-import { readTables, TABLES, type Entry, type TableName } from '../src/data/fund-table.ts'
+import { readTables, TABLES, type Entry, type FundTableName } from '../src/data/fund-table.ts'
 import { CLIS, type Cli } from '../src/data/fund-tools.ts'
 
 /**
@@ -52,7 +52,7 @@ const readSmallFile = (path: string) => {
 /** Every row of both tables, or what keeps a table from being read. */
 const readEntries = (root: string, today: string): Entry[] => {
   const problems: Entry[] = []
-  const texts: Partial<Record<TableName, string>> = {}
+  const texts: Partial<Record<FundTableName, string>> = {}
   try { if (!isOwnDir(root, 'data', 'exposure')) return [] } catch { return [{ file: 'data/exposure', problems: ['is not a folder that can be read'] }] }
   for (const table of TABLES) {
     const file = join(root, 'data', 'exposure', table)

@@ -1,4 +1,4 @@
-import { addDays, fmtDate } from '@/core/dates'
+import { addDays, byDate, fmtDate } from '@/core/dates'
 import { put, type Change } from '@/core/ledger'
 import type { Account, Activity, Cents, Decimal, ISODate, LedgerData, SourceRecord, Transaction } from '@/core/types'
 import { knownBalanceId } from '@/data/opening'
@@ -44,7 +44,6 @@ export interface MergePlan {
   changes: Change[]
 }
 
-const byDay = (a: { date: ISODate }, b: { date: ISODate }) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)
 
 /**
  * Merges an account into another. History from both is kept, entries both have are combined, and the balance today is
@@ -116,7 +115,7 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
     if (h.name !== twin.name) dropped.push({ label: `Name of ${title}`, from: h.name, into: twin.name })
     if (h.assetClass !== twin.assetClass) dropped.push({ label: `Type of ${title}`, from: h.assetClass, into: twin.assetClass })
     if (h.exposure && current.exposure && h.exposure.source === 'user' && !same(h.exposure, current.exposure)) dropped.push({ label: `Exposure of ${title}`, from: 'Entered by you', into: current.exposure.source === 'user' ? 'Entered by you' : 'From reference data' })
-    if (extra.length || (!current.exposure && h.exposure)) work.put('holdings', { ...current, prices: [...current.prices, ...extra].sort(byDay), ...(current.exposure ?? h.exposure ? { exposure: current.exposure ?? h.exposure } : {}) })
+    if (extra.length || (!current.exposure && h.exposure)) work.put('holdings', { ...current, prices: [...current.prices, ...extra].sort(byDate), ...(current.exposure ?? h.exposure ? { exposure: current.exposure ?? h.exposure } : {}) })
     work.remove('holdings', h.id)
   }
   const holdingOf = (id: string | undefined) => (id ? holdingIds.get(id) ?? id : undefined)

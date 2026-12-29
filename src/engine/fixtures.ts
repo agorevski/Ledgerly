@@ -1,4 +1,4 @@
-import { emptyData } from '@/core/ledger'
+import { defaultSettings, emptyData } from '@/core/ledger'
 import type { Account, Budget, Category, Goal, LedgerData, Recurring, RecurringFields, Transaction, TransactionFields } from '@/core/types'
 
 /** Test data builders. Not exported from the engine index. */
@@ -23,9 +23,6 @@ export const ledger = (d: Partial<LedgerData> = {}): LedgerData => ({
   ...emptyData(),
   accounts: [account({ id: 'chk', kind: 'checking' }), account({ id: 'sav', kind: 'savings' }), account({ id: 'card', kind: 'credit' }), account({ id: 'loan', kind: 'loan' })],
   categories: [cat('food'), cat('home'), cat('pay', 'income')],
-  settings: {
-    id: 'settings', name: '', currency: 'USD', locale: 'en-US', theme: 'system', accent: 'green', density: 'comfortable', privacy: false,
-    sidebarCollapsed: false, weekStart: 0, widgets: [], dismissed: [], onboarded: true, isSample: false,
-  },
+  settings: { ...defaultSettings(), widgets: [], onboarded: true },
   ...d,
 })

@@ -63,7 +63,7 @@ interface Kept {
 }
 const sameFigures = (a: FundFile, b: FundFile) => JSON.stringify(profileOf(a)) === JSON.stringify(profileOf(b))
 /** What a good read leaves in place: its own funds, plus the last good copy of any whose row or table is damaged now. */
-export const afterRead = (read: Files, problems: FileProblem[], before: Files, builtIn: Files): Kept => {
+const afterRead = (read: Files, problems: FileProblem[], before: Files, builtIn: Files): Kept => {
   const damaged = new Set(problems.map((p) => p.symbol))
   const hidden = [...new Set(problems.flatMap((p) => (p.local && p.symbol ? [p.symbol] : [])))].sort()
   const all = damaged.has(undefined)
@@ -80,7 +80,7 @@ export const afterRead = (read: Files, problems: FileProblem[], before: Files, b
 
 const isOlder = (a: FundFile, b: FundFile) => a.asOf < b.asOf || (a.asOf === b.asOf && a.fetchedOn < b.fetchedOn)
 /** Copies kept from an earlier read, without those that an update of the app has overtaken. */
-export const stillNewest = (cached: Files, builtIn: Files): Files =>
+const stillNewest = (cached: Files, builtIn: Files): Files =>
   Object.fromEntries(Object.entries(cached).filter(([symbol, f]) => !Object.hasOwn(builtIn, symbol) || !isOlder(f, builtIn[symbol])))
 
 const CACHE = 'ledgerly:published-funds'

@@ -1,5 +1,5 @@
 import DecimalJs from 'decimal.js'
-import { addMonths } from '@/core/dates'
+import { addMonths, byDate } from '@/core/dates'
 import type { Activity, ActivityKind, Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
 
 /*
@@ -151,7 +151,7 @@ const INCOMING: ActivityKind[] = ['buy', 'reinvest', 'transfer-in', 'contributio
 const amountOf = (quantity?: Dec, price?: Dec): Dec | undefined => quantity && price && quantity.times(price)
 
 /** Price and cost are derived only from amounts the row itself states. */
-export const activityEntry = (a: Activity): Entry => {
+const activityEntry = (a: Activity): Entry => {
   const raw = dec(a.quantity)?.abs()
   const quantity = raw && !raw.isZero() ? raw : undefined
   const stated = priceCents(a.price)
@@ -522,7 +522,7 @@ const valued = new WeakMap<HoldingState, Valued[]>()
 export const valueSteps = (s: HoldingState): Valued[] => {
   const known = valued.get(s)
   if (known) return known
-  const quotes = [...s.holding.prices].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+  const quotes = [...s.holding.prices].sort(byDate)
   const out: Valued[] = []
   let price: Dec | undefined
   let priceDate: ISODate | undefined

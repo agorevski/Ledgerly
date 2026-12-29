@@ -7,7 +7,7 @@ import { EXPOSURE_KEYS } from './exposure-keys.ts'
  * The only definition of their format: .github/skills/fund-data/scripts/table.py reads and writes them through this file.
  */
 export const TABLES = ['stocks.csv', 'funds.csv'] as const
-export type TableName = (typeof TABLES)[number]
+export type FundTableName = (typeof TABLES)[number]
 
 const FIRST = ['symbol', 'name', 'local', 'asOf']
 const ORIGIN = ['fetchedOn', 'updated_date', 'sourceUrl', 'data_source', 'note']
@@ -15,7 +15,7 @@ const ORIGIN = ['fetchedOn', 'updated_date', 'sourceUrl', 'data_source', 'note']
 const STOCK_BREAKDOWNS: ExposureDimension[] = ['region', 'country', 'sector', 'industry', 'currency']
 const BREAKDOWNS = Object.keys(EXPOSURE_KEYS) as ExposureDimension[]
 
-export const COLUMNS: Record<TableName, string[]> = {
+export const COLUMNS: Record<FundTableName, string[]> = {
   'stocks.csv': [...FIRST, 'company', ...STOCK_BREAKDOWNS, ...ORIGIN],
   // A breakdown has a column for each key, such as country:US, that holds a fraction. Blank is unknown.
   'funds.csv': [...FIRST, 'expenseRatio', 'basis', ...ORIGIN, 'companies', ...BREAKDOWNS.flatMap((d) => EXPOSURE_KEYS[d].map((k) => `${d}:${k.key}`))],
@@ -87,7 +87,7 @@ const parseCompanies = (text: string, problems: string[]) => {
   return Object.fromEntries(out)
 }
 
-const toFund = (table: TableName, cell: (column: string) => string, problems: string[]): FundFile => {
+const toFund = (table: FundTableName, cell: (column: string) => string, problems: string[]): FundFile => {
   const text = (column: string) => cell(column) || undefined
   const weights: FundFile['weights'] = {}
   let companies: Record<string, number> | undefined
@@ -112,7 +112,7 @@ const toFund = (table: TableName, cell: (column: string) => string, problems: st
 export type Cells = Record<string, string>
 
 /** The cells of each row by column, or what is wrong with the table as a whole. */
-const parseTable = (table: TableName, text: string): { rows: { cells: string[]; line: number }[]; header: string[] } | { problems: string[] } => {
+const parseTable = (table: FundTableName, text: string): { rows: { cells: string[]; line: number }[]; header: string[] } | { problems: string[] } => {
   let rows: ReturnType<typeof parseRows>
   try { rows = parseRows(text) } catch (e) { return { problems: [(e as Error).message] } }
   const header = rows.shift()?.cells ?? []
@@ -125,7 +125,7 @@ const parseTable = (table: TableName, text: string): { rows: { cells: string[]; 
 }
 
 /** `keep` keeps the fund of a row with problems too, so that the scripts can repair it. The app never uses such a row. */
-const readTable = (table: TableName, text: string, today: string, keep: boolean): Entry[] => {
+const readTable = (table: FundTableName, text: string, today: string, keep: boolean): Entry[] => {
   const parsed = parseTable(table, text)
   if ('problems' in parsed) return [{ file: table, problems: parsed.problems }]
   const { rows, header } = parsed
@@ -149,7 +149,7 @@ const readTable = (table: TableName, text: string, today: string, keep: boolean)
  * Every row of the tables given. A symbol that has several rows is a problem in each of them, because nothing says which is right.
  * Only a row without problems has a fund, unless `keep` is set.
  */
-export const readTables = (texts: Partial<Record<TableName, string>>, today: string, keep = false): Entry[] => {
+export const readTables = (texts: Partial<Record<FundTableName, string>>, today: string, keep = false): Entry[] => {
   const entries = TABLES.flatMap((t) => (texts[t] === undefined ? [] : readTable(t, texts[t], today, keep)))
   const rowsOf = new Map<string, number>()
   for (const { symbol } of entries) if (symbol) rowsOf.set(symbol, (rowsOf.get(symbol) ?? 0) + 1)
@@ -167,11 +167,11 @@ const quoted = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"
 const numberText = (n: number) => n.toFixed(6).replace(/\.?0+$/, '')
 
 /** A table with these rows in this order. Cells of other columns are left out, and missing ones are blank. */
-export const writeTable = (table: TableName, rows: Cells[]): string =>
+export const writeTable = (table: FundTableName, rows: Cells[]): string =>
   [COLUMNS[table], ...rows.map((r) => COLUMNS[table].map((c) => r[c] ?? ''))].map((r) => `${r.map(quoted).join(',')}\n`).join('')
 
 /** The cells of a fund. Throws for what the table has no place for, rather than losing it. */
-export const fundCells = (table: TableName, fund: FundFile, local: boolean): Cells => {
+export const fundCells = (table: FundTableName, fund: FundFile, local: boolean): Cells => {
   const row: Cells = { local: local ? 'yes' : '' }
   for (const f of ['symbol', 'name', 'asOf', 'sourceUrl', 'fetchedOn', 'updated_date', 'basis', 'note'] as const) if (fund[f]) row[f] = fund[f]
   const sources = fund.data_source ?? []
@@ -203,9 +203,9 @@ export const fundCells = (table: TableName, fund: FundFile, local: boolean): Cel
  * Both tables with the row of `fund` in `table`, in order of symbol, and every other row as it was. A code that is not a listed ticker is always
  * local. Throws when a table cannot be read as a whole.
  */
-export const putRow = (texts: Record<TableName, string>, table: TableName, fund: FundFile, local: boolean): { texts: Record<TableName, string>; row: Cells } => {
+export const putRow = (texts: Record<FundTableName, string>, table: FundTableName, fund: FundFile, local: boolean): { texts: Record<FundTableName, string>; row: Cells } => {
   const row = fundCells(table, fund, local || !isListed(fund.symbol))
-  const out = {} as Record<TableName, string>
+  const out = {} as Record<FundTableName, string>
   for (const t of TABLES) {
     const parsed = parseTable(t, texts[t])
     if ('problems' in parsed) throw new Error(`${t} ${parsed.problems.join('; ')}. Repair it first, see git diff`)
