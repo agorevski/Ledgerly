@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Empty, PALETTE, SvgText, Tooltip, activate, axisLabels, clamp, cx, formatters, labelWidth, rove, useDismiss, useSize, type Formatter, type FrameProps, type TipRow, type ValueProps } from './common'
+import { Empty, PALETTE, SvgText, Tooltip, activate, axisLabels, clamp, cx, formatters, labelWidth, rove, useDismiss, useHidden, useSize, type Formatter, type FrameProps, type TipRow, type ValueProps } from './common'
 import { niceScale, placeLabels, textWidth, truncate } from './scale'
 
 export interface BarDatum<K extends string = string> {
@@ -33,8 +33,9 @@ const barPath = (x: number, w: number, base: number, end: number, round: number)
 }
 
 export function BarChart<K extends string, D extends BarDatum<K>>({
-  data, series, label, mode = 'grouped', height = 260, highlight, onSelect, formatValue, formatAxis, hideValues, axis = true, showTotal = true, emptyText, className,
+  data, series, label, mode = 'grouped', height = 260, highlight, onSelect, formatValue, formatAxis, hideValues: hideProp, axis = true, showTotal = true, emptyText, className,
 }: BarChartProps<K, D>) {
+  const hideValues = useHidden(hideProp, formatValue)
   const [ref, size] = useSize<HTMLDivElement>()
   const [active, setActive] = useState<number | null>(null)
   const [stop, setStop] = useState<number | null>(null)

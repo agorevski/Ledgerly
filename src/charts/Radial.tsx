@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { pct } from '../core/money'
 import { Masked } from '../ui/masked'
-import { PALETTE, activate, clamp, cx, formatters, labelWidth, rove, useDismiss, useSize, type ValueProps } from './common'
+import { PALETTE, activate, clamp, cx, formatters, labelWidth, rove, useDismiss, useHidden, useSize, type ValueProps } from './common'
 import { sliceAngles } from './scale'
 
 export interface DonutItem { key: string; label: string; value: number; color?: string }
@@ -52,8 +52,9 @@ function sector(c: number, R: number, r: number, a0: number, a1: number, gap: nu
 }
 
 export function Donut<T extends DonutItem>({
-  items, label, size = 200, thickness, centerLabel = 'Total', total, center, selected, onSelect, activeKey, onActiveChange, formatValue, hideValues, className,
+  items, label, size = 200, thickness, centerLabel = 'Total', total, center, selected, onSelect, activeKey, onActiveChange, formatValue, hideValues: hideProp, className,
 }: DonutProps<T>) {
+  const hideValues = useHidden(hideProp, formatValue)
   const [ref, box] = useSize<HTMLDivElement>()
   const [own, setOwn] = useState<string | null>(null)
   const [stop, setStop] = useState(0)
@@ -135,7 +136,8 @@ export interface GaugeProps extends ValueProps {
 
 const ratio = (value: number, max: number) => (max > 0 && Number.isFinite(value) ? Math.max(0, value / max) : value > 0 ? 1 : 0)
 
-export function Gauge({ value, max, label, marker, markerLabel = 'Time elapsed', color, size = 300, thickness, formatValue, hideValues, children, className }: GaugeProps) {
+export function Gauge({ value, max, label, marker, markerLabel = 'Time elapsed', color, size = 300, thickness, formatValue, hideValues: hideProp, children, className }: GaugeProps) {
+  const hideValues = useHidden(hideProp, formatValue)
   const [ref, box] = useSize<HTMLDivElement>()
   const { say } = formatters(formatValue, hideValues)
   const W = box.width

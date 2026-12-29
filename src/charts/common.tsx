@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import { HIDDEN_AMOUNT, money, money0, moneyK } from '../core/money'
+import { usePrivacy } from '../ui/display'
 import { Masked } from '../ui/masked'
 import { axisMoneyLabels, textWidth } from './scale'
 
@@ -8,7 +9,10 @@ export type Formatter = (value: number) => string
 export interface ValueProps {
   /** Default: money(). A custom formatter is also used on the axis unless formatAxis is given. */
   formatValue?: Formatter
-  /** Privacy mode: replaces every amount, including in accessible text. */
+  /**
+   * Replaces every amount, including in accessible text. Default: in privacy mode, when the values are money (no formatValue,
+   * or money, money0 or moneyK). Pass it for a custom formatter of money.
+   */
   hideValues?: boolean
 }
 export interface FrameProps {
@@ -27,10 +31,18 @@ export const formatters = (format: Formatter = money, hide = false) => ({
   say: hide ? () => 'amount hidden' : format,
 })
 
+const isMoney = (format?: Formatter) => !format || [money, money0, moneyK].includes(format)
+
+/** Whether a chart hides its values: `hideValues` when given, otherwise privacy mode for money. */
+export function useHidden(hideValues: boolean | undefined, formatValue?: Formatter) {
+  const privacy = usePrivacy()
+  return hideValues ?? (privacy && isMoney(formatValue))
+}
+
 export function axisLabels(ticks: number[], formatValue?: Formatter, formatAxis?: Formatter, hide?: boolean) {
   if (hide) return ticks.map(() => HIDDEN_AMOUNT)
   if (formatAxis) return ticks.map(formatAxis)
-  if (formatValue && ![money, money0, moneyK].includes(formatValue)) return ticks.map(formatValue)
+  if (!isMoney(formatValue)) return ticks.map(formatValue!)
   return axisMoneyLabels(ticks)
 }
 
