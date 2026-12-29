@@ -1,16 +1,14 @@
 import { useMemo, useState } from 'react'
-import { useToday } from '@/app'
+import { save, useLedgerData, useToday } from '@/app'
 import { openingChanges, planOpenings } from '@/data/opening'
 import { newId, put, snapshot } from '@/core/store'
 import type { Account, Cents, ISODate, Transaction } from '@/core/types'
 import { balanceAt, isDebt, portfolio } from '@/engine'
-import { Button, CategoryIcon, confirm, DatePicker, Dialog, Money, MoneyInput, Segmented, Select, toastUndo } from '@/ui'
+import { Button, CategoryIcon, confirm, DatePicker, Dialog, Money, MoneyInput, Segmented, Select } from '@/ui'
 import '../transactions/transactions.css'
 import { undecided, type OpeningChoices } from '../transactions/opening'
 import { OpeningNote } from '../transactions/OpeningNote'
-import { save } from './actions'
 import { signed } from './logic'
-import { useData } from './shared'
 
 /** Income or expense that moves a balance by `change`. */
 export const adjustment = (accountId: string, date: ISODate, change: Cents, extra: Partial<Transaction> = {}): Transaction => ({
@@ -18,7 +16,7 @@ export const adjustment = (accountId: string, date: ISODate, change: Cents, extr
 })
 
 export function AdjustDialog({ account, onClose }: { account: Account; onClose: () => void }) {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const [date, setDate] = useState(today)
   const [typed, setTyped] = useState<Cents | null>(null)
@@ -44,9 +42,8 @@ export function AdjustDialog({ account, onClose }: { account: Account; onClose: 
     const after = adjustment(account.id, date, change, category ? { categoryId: category } : {})
     save('Adjust balance', mode === 'entry'
       ? [put('transactions', after), ...openingChanges(latest, [{ after }], planOpenings(latest, [{ after }], today), openings)]
-      : [put('accounts', { ...account, openingBalance: account.openingBalance + change })])
+      : [put('accounts', { ...account, openingBalance: account.openingBalance + change })], { undo: `${account.name} balance adjusted` })
     onClose()
-    toastUndo(`${account.name} balance adjusted`)
   }
   const what = debt ? 'amount owed' : invested ? 'cash balance' : 'balance'
   return (
@@ -89,9 +86,8 @@ export function ValuationDialog({ account, original, onClose }: { account: Accou
   const commit = (valuations: { date: ISODate; value: Cents }[], label: string, message: string) => {
     const { valuations: _, ...rest } = account
     const sorted = valuations.sort((a, b) => (a.date < b.date ? -1 : 1))
-    save(label, [put('accounts', sorted.length ? { ...rest, valuations: sorted } : rest)])
+    save(label, [put('accounts', sorted.length ? { ...rest, valuations: sorted } : rest)], { undo: message })
     onClose()
-    toastUndo(message)
   }
   const submit = () => {
     setTried(true)

@@ -1,6 +1,6 @@
 import { Copy, Ellipsis, ExternalLink, FileUp, Link2, Plus, Plug, RefreshCw, TriangleAlert, Unplug } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { href, navigate } from '@/app'
+import { href, navigate, useLedgerData } from '@/app'
 import { clearInterrupted, isActive, loadSync, patchConnection, useSyncProgress } from '@/app/sync'
 import { useLedger } from '@/core/store'
 import type { Connection, SyncRun } from '@/core/types'
@@ -169,7 +169,7 @@ const TRIGGER: Record<SyncRun['trigger'], string> = { initial: 'First update', m
 function ConnectionCard({ connection: c, source, onReconnect, onDisconnect, onMove, onLink }: {
   connection: Connection; source?: Source; onReconnect: (provider: IntegrationProvider) => void; onDisconnect: () => void; onMove: (sourceId: string) => void; onLink: (linking: Linking) => void
 }) {
-  const { sourceAccounts, accounts, syncRuns, importBatches, institutions } = useLedger()
+  const { sourceAccounts, accounts, syncRuns, importBatches, institutions } = useLedgerData()
   const progress = useSyncProgress((s) => s[c.id])
   const provider = source?.provider
   const name = provider?.name ?? c.providerId

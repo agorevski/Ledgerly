@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useToday } from '@/app'
+import { save, useLedgerData, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { currencySymbol } from '@/core/money'
 import { coldTable, newId, put, snapshot, type Change } from '@/core/store'
 import type { ActivityKind, Cents, ContributionSource, Holding, LedgerData, Trade } from '@/core/types'
 import { bookRows, Dec, investmentBook, openLots, portfolio, type OpenLot } from '@/engine'
-import { AccountIcon, Button, Checkbox, DatePicker, Dialog, Masked, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, toastUndo, useMoneyText } from '@/ui'
+import { AccountIcon, Button, Checkbox, DatePicker, Dialog, Masked, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, useMoneyText } from '@/ui'
 import { openingChanges, planOpenings } from '@/data/opening'
 import { statedCounts, withStatedShares, type StatedCount } from '@/integrations/pipeline/positions'
 import '../transactions/transactions.css'
 import { undecided, type OpeningChoices } from '../transactions/opening'
 import { OpeningNote } from '../transactions/OpeningNote'
-import { save } from '../accounts/actions'
-import { inOrder, useData } from '../accounts/shared'
+import { inOrder } from '../accounts/shared'
 import {
   chosenShares, decimalText, disposalOf, emptyForm, formChanges, grossOf, moved, partnerOf, preview, pricedRows, removalChanges, shortage, staysTrade, toDecimal, toForm, uses, validate,
   type ActivityForm, type FormErrors, type Original,
@@ -28,7 +27,7 @@ const centsOf = (price: string) => new Dec(price).times(100).toNumber()
 export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, onClose }: {
   original?: Original; kind?: ActivityKind; accountId?: string; holdingId?: string; onClose: () => void
 }) {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const text = useMoneyText()
   const priceText = usePriceText()
@@ -98,9 +97,8 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
     const changes = settle(latest, formChanges(latest, form, original, Date.now()))
     const entries = moved(latest, changes)
     const next = plan && (quote ? plan.accept : plan.decline)
-    save(original ? 'Edit activity' : `Add ${KINDS[form.kind].label.toLowerCase()}`, [...changes, ...openingChanges(latest, entries, planOpenings(latest, entries, today), choices), ...(next && next !== holding ? [put('holdings', next)] : [])])
+    save(original ? 'Edit activity' : `Add ${KINDS[form.kind].label.toLowerCase()}`, [...changes, ...openingChanges(latest, entries, planOpenings(latest, entries, today), choices), ...(next && next !== holding ? [put('holdings', next)] : [])], { undo: original ? 'Activity saved' : `${KINDS[form.kind].label} added` })
     onClose()
-    toastUndo(original ? 'Activity saved' : `${KINDS[form.kind].label} added`)
   }
   const remove = async () => {
     const entry = bookRows(investmentBook(data)).find((e) => e.id === original!.id)

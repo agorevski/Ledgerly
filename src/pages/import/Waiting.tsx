@@ -1,8 +1,7 @@
 import { ListChecks } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { fmtDate, fromDate } from '@/core/dates'
-import { href, navigate } from '@/app'
-import { useLedger } from '@/core/store'
+import { href, navigate, useLedgerData } from '@/app'
 import { heldRows, type HeldRow } from '@/integrations/pipeline'
 import { Button, Checkbox, EmptyState, toast } from '@/ui'
 import { openHeld } from './flow'
@@ -12,7 +11,7 @@ import { useTarget } from './Compare'
 
 /** Rows that earlier imports and syncs set aside. They go through the same check as a new file. */
 export function Waiting({ connection }: { connection?: string }) {
-  const { importBatches, accounts, sourceAccounts, connections } = useLedger()
+  const { importBatches, accounts, sourceAccounts, connections } = useLedgerData()
   const target = useTarget()
   const [all, setAll] = useState<HeldRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)

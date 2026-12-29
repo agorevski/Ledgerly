@@ -4,18 +4,18 @@ import { href, navigate, openTransaction, saveSettings } from '@/app'
 import { BarChart, Donut, GoalScene, Legend, LineChart, ProgressRing, Sparkline } from '@/charts'
 import { addDays, addMonths, addMonthsToMonth, fmtDay, fmtDate, fmtMonth, fmtMonthShort, fmtRelative, monthEnd, monthStart } from '@/core/dates'
 import { money0 as whole, pct } from '@/core/money'
-import { put, snapshot, useLedger } from '@/core/store'
+import { useLedger } from '@/core/store'
 import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, Transaction } from '@/core/types'
-import { unattendedOpenings } from '@/data/opening'
 import {
   balances, budgetOverview, byCategory, byMonth, compareTx, goalStatus, insights, investmentSeries, monthToDate,
-  netWorthSeries, portfolio, postOccurrence, summary, trackedFrom, worthChange, type BudgetStatus, type Forecast, type Insight, type Summary,
+  netWorthSeries, portfolio, summary, trackedFrom, worthChange, type BudgetStatus, type Forecast, type Insight, type Summary,
 } from '@/engine'
 import {
   AccountIcon, Button, Card, CategoryIcon, EmptyState, Icon, IconButton, Masked, MerchantAvatar, Money, ProgressBar, Segmented,
-  toast, toastUndo, usePrivacy,
+  toast, usePrivacy,
 } from '@/ui'
 import { EstimateNote, TrackedNote } from '../accounts/shared'
+import { completeOccurrence } from '../recurring/actions'
 import { billsDue, billsOfMonth, totalOf, type BillRow } from './bills'
 import { monthFilter, monthName, monthReview } from './review'
 
@@ -251,14 +251,7 @@ export function BillsWidget({ view }: Props) {
   const more = rows.length - SHOWN_BILLS
 
   const pay = (b: BillRow, index: number) => {
-    const s = snapshot()
-    const recurring = s.recurring.find((r) => r.id === b.recurring?.id)
-    const posted = recurring && postOccurrence(s, recurring, b.date, { date: b.date < today ? b.date : today, status: 'cleared', createdAt: Date.now() })
-    if (!posted) return void toast({ tone: 'info', message: `${b.name} was already recorded` })
-    // A failed save is reported by the shell.
-    void useLedger.getState().commit(`Mark ${b.name} as paid`, [put('transactions', posted.transaction), put('recurring', posted.recurring), ...unattendedOpenings(s, [posted.transaction], today)]).catch(() => undefined)
-    toastUndo(`${b.name} marked as paid`)
-    keepFocus(index)
+    if (b.recurring && completeOccurrence(b.recurring.id, b.date)) keepFocus(index)
   }
   const status = (b: BillRow) => {
     if (b.transaction) return <span className="hint">Paid {fmtDay(b.transaction.date)}</span>

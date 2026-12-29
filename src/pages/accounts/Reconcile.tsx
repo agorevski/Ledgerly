@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleCheck, Info, PartyPopper, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { href, navigate, openTransaction, usePageTitle, useRoute, useToday } from '@/app'
+import { href, navigate, openTransaction, save, usePageTitle, useRoute, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
 import { openingChanges, planOpenings } from '@/data/opening'
@@ -8,8 +8,7 @@ import type { Account, Cents, LedgerData } from '@/core/types'
 import { clearedBalance, isDebt } from '@/engine'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { onlyAccount } from '@/integrations/pipeline/reconcile'
-import { AccountIcon, Badge, Button, Card, Checkbox, confirm, DatePicker, EmptyState, Masked, MerchantAvatar, Money, MoneyInput, toastUndo, useMoneyText } from '@/ui'
-import { save } from './actions'
+import { AccountIcon, Badge, Button, Card, Checkbox, confirm, DatePicker, EmptyState, Masked, MerchantAvatar, Money, MoneyInput, useMoneyText } from '@/ui'
 import { Causes, SOURCE_LABEL, useEvidence } from './Causes'
 import { finishReconcile, reconcile, signed } from './logic'
 import { useDescribe } from './Register'
@@ -53,17 +52,15 @@ export function ReconcilePage({ account, data }: { account: Account; data: Ledge
 
   const finish = (withAdjustment = false) => {
     const fix = withAdjustment ? adjustment(account.id, date, difference, { status: 'reconciled', payee: 'Reconciliation adjustment' }) : undefined
-    save('Reconcile account', finishReconcile(account, date, items, fix, fix ? openingChanges(data, [{ after: fix }], planOpenings(data, [{ after: fix }], today)) : []))
+    save('Reconcile account', finishReconcile(account, date, items, fix, fix ? openingChanges(data, [{ after: fix }], planOpenings(data, [{ after: fix }], today)) : []), { undo: `${account.name} reconciled through ${fmtDate(date)}` })
     navigate(back)
-    toastUndo(`${account.name} reconciled through ${fmtDate(date)}`)
   }
   const later = () => {
     save('Save reconcile progress', items.flatMap(({ tx, ticked }) => {
       const status = ticked ? (tx.status === 'reconciled' ? tx.status : 'cleared') : 'pending'
       return status === tx.status ? [] : [put('transactions', { ...tx, status })]
-    }))
+    }), { undo: 'Progress saved. Your ticked entries are marked as cleared.' })
     navigate(back)
-    toastUndo('Progress saved. Your ticked entries are marked as cleared.')
   }
   const adjust = async () => {
     const [plan] = planOpenings(data, [{ after: adjustment(account.id, date, difference) }], today)

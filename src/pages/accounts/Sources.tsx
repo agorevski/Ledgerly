@@ -1,20 +1,19 @@
 import { Ellipsis, FileUp, GitMerge, Link2Off, ListTree, Plug, Star } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { href, navigate } from '@/app'
+import { href, navigate, save } from '@/app'
 import { isActive } from '@/app/sync'
 import { fmtDate, fromDate } from '@/core/dates'
 import { del } from '@/core/store'
 import type { Account, BalanceSnapshot, LedgerData, SourceAccount } from '@/core/types'
 import { isDebt } from '@/engine'
 import { balanceConflicts, linkSource, setPrimarySource } from '@/integrations/pipeline'
-import { Badge, Button, Card, confirm, IconButton, Menu, Money, toast, toastUndo } from '@/ui'
+import { Badge, Button, Card, confirm, IconButton, Menu, Money, toast } from '@/ui'
 import { failed } from '../integrations/actions'
 import { MoveSourceDialog } from '../integrations/Connect'
 import { SourceRowsDialog } from '../integrations/Provenance'
 import { balanceSource, entriesBySource, MANUAL, when } from '../integrations/sources'
 import { useProvidersOf } from '../settings/providers'
 import '../integrations/integrations.css'
-import { save } from './actions'
 import { plural } from './shared'
 
 /** Where an account's data comes from, which source leads, and days on which they disagree. */
@@ -100,7 +99,7 @@ function Conflicts({ account, data, primary, onLead }: { account: Account; data:
   const open = conflicts.filter(({ preferred, others }) => sourceOf(preferred) !== account.primarySource || others.some((o) => sourceOf(o) === sourceOf(preferred) && o.balance !== preferred.balance))
   const settled = conflicts.length - open.length
   const nameOf = (s: BalanceSnapshot) => (s.source === 'user' ? 'Entered by you' : s.source === 'statement' ? 'Statement' : data.connections.find((c) => c.id === sourceOf(s))?.name ?? 'Institution')
-  const remove = (s: BalanceSnapshot) => { save('Delete stated balance', [del('balanceSnapshots', s.id)]); toastUndo('Balance deleted') }
+  const remove = (s: BalanceSnapshot) => { save('Delete stated balance', [del('balanceSnapshots', s.id)], { undo: 'Balance deleted' }) }
   if (!open.length) return settled ? <p className="hint">Sources gave different balances on {plural(settled, 'day')}. The main source is used{primary === MANUAL ? ': files and your own figures' : ''}.</p> : null
   return (
     <div className="acc-conflict" role="group" aria-label="Balances that disagree">

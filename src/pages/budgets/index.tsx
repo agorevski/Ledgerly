@@ -2,9 +2,8 @@ import { useMemo, useState } from 'react'
 import { LayoutTemplate, PiggyBank, Plus, TriangleAlert } from 'lucide-react'
 import { fmtDay, fmtMonth, monthEnd, monthOf, monthStart, addMonthsToMonth } from '@/core/dates'
 import { pct } from '@/core/money'
-import { snapshot, useLedger } from '@/core/store'
 import type { Budget, Category, Cents, ISODate, ISOMonth } from '@/core/types'
-import { HeaderControls, href, MonthSwitcher, setQuery, useMedia, useMonth, useRoute, useToday } from '@/app'
+import { HeaderControls, href, MonthSwitcher, setQuery, useLedgerData, useMedia, useMonth, useRoute, useToday } from '@/app'
 import { DayHeatmap, Gauge, Legend, LineChart } from '@/charts'
 import { budgetOverview, budgetPace, byCategory, byDay, type BudgetStatus, type BudgetTotal, type CategoryGroup } from '@/engine'
 import { Badge, Button, Card, CategoryIcon, EmptyState, Masked, Money, ProgressBar, Segmented, useMoneyText, usePrivacy } from '@/ui'
@@ -18,10 +17,8 @@ const PERIOD = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
 const STATE_ORDER = { over: 0, close: 1, 'on-track': 2 }
 
 export default function BudgetsPage() {
-  const transactions = useLedger((s) => s.transactions)
-  const budgets = useLedger((s) => s.budgets)
-  const categories = useLedger((s) => s.categories)
-  const weekStart = useLedger((s) => s.settings.weekStart)
+  const data = useLedgerData()
+  const { budgets, categories, settings: { weekStart } } = data
   const [month] = useMonth()
   const today = useToday()
   const hidden = usePrivacy()
@@ -30,8 +27,6 @@ export default function BudgetsPage() {
   const [form, setForm] = useState<{ item?: Budget; categoryId?: string } | null>(null)
   const [templates, setTemplates] = useState(false)
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const data = useMemo(() => snapshot(), [transactions, budgets, categories, weekStart])
   const last = today < monthEnd(month) ? today : monthEnd(month)
   const { budgets: list, total } = useMemo(() => budgetOverview(data, month, today), [data, month, today])
   const pace = useMemo(() => budgetPace(data, month, today), [data, month, today])

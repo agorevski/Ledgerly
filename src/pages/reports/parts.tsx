@@ -1,23 +1,13 @@
 import { ArrowDown, ArrowDownRight, ArrowRight, ArrowUp, ArrowUpRight, ChartNoAxesColumn, FileDown, FileSpreadsheet, Printer } from 'lucide-react'
-import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { href, navigate, openTransaction } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
-import { snapshot, useLedger } from '@/core/store'
+import { useLedger } from '@/core/store'
 import type { Account, Cents, ISODate, LedgerData } from '@/core/types'
 import type { Filter } from '@/engine'
 import { Button, Card, EmptyState, Menu, Money, Stat, toast, usePrivacy } from '@/ui'
 import { fmtSpan, sortRows, tableCsv, type Column, type Comparison, type Sort, type Span, type Value } from './logic'
-
-/** Stable while nothing in the ledger changes, so it can be a memo dependency. */
-export const useData = (): LedgerData => {
-  const s = useLedger()
-  return useMemo(
-    () => snapshot(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [s.accounts, s.categories, s.transactions, s.recurring, s.budgets, s.goals, s.holdings, s.trades, s.activities, s.balanceSnapshots, s.retirementDetails, s.institutions, s.reminders, s.rules, s.scenarios, s.settings],
-  )
-}
 
 export interface ReportContext {
   data: LedgerData

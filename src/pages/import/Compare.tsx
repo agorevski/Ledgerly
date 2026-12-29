@@ -7,6 +7,7 @@ import { txEffect } from '@/engine'
 import type { Decision, ImportPlan, PlanItem, Target } from '@/integrations/pipeline'
 import { Button, IconButton, Money, MoneyInput, Segmented } from '@/ui'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useLedgerData } from '@/app'
 import { KINDS } from '../investments/parts'
 import { STATUS_LABEL } from '../transactions/shared'
 import { needsCash, needsDirection, outcomeOf, sourceRow } from './logic'
@@ -16,7 +17,7 @@ interface Side { date: string; title: string; amount?: Cents; unknown?: string; 
 
 /** An existing row, seen from the account the incoming row belongs to. */
 export const useTarget = () => {
-  const data = useLedger()
+  const data = useLedgerData()
   return (t: Target | undefined, accountId?: string): Side | null => {
     if (!t) return null
     const account = (id?: string) => data.accounts.find((a) => a.id === id)?.name

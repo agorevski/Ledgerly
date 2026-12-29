@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, ChevronRight, History, PieChart, Scissors } from 'lucide-react'
 import { todayISO } from '@/core/dates'
-import { del, newId, put, useLedger, type Change } from '@/core/store'
+import { del, newId, put, type Change } from '@/core/store'
 import type { Cents, ISOMonth, LedgerData } from '@/core/types'
-import { Button, CategoryIcon, Checkbox, Dialog, Money, MoneyInput, toastUndo } from '@/ui'
+import { Button, CategoryIcon, Checkbox, Dialog, Money, MoneyInput } from '@/ui'
+import { save } from '@/app'
 import { incomeEstimate, isNeed, monthlyAverages, perMonth, planRows, templatePlan, type TemplateId } from './logic'
 
 export function TemplatesDialog({ data, month, onClose }: { data: LedgerData; month: ISOMonth; onClose: () => void }) {
@@ -49,8 +50,7 @@ export function TemplatesDialog({ data, month, onClose }: { data: LedgerData; mo
       if (isSame(r)) return []
       return [put('budgets', r.current ? { ...r.current, amount: r.next!, period: 'monthly', startMonth: r.current.startMonth < month ? r.current.startMonth : month } : { id: newId(), categoryId: r.categoryId, amount: r.next!, period: 'monthly', rollover: false, startMonth: month })]
     })
-    void useLedger.getState().commit('Apply budget template', changes).catch(() => undefined)
-    toastUndo('Budgets updated')
+    save('Apply budget template', changes, { undo: 'Budgets updated' })
     onClose()
   }
 

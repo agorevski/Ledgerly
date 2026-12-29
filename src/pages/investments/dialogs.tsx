@@ -1,16 +1,15 @@
 import { useMemo, useState } from 'react'
-import { useToday } from '@/app'
+import { save, useLedgerData, useToday } from '@/app'
 import { fmtDate, todayISO } from '@/core/dates'
 import { currencySymbol, pct } from '@/core/money'
 import { coldTable, newId, put, snapshot } from '@/core/store'
 import type { Account, AssetClass, Holding, ISODate } from '@/core/types'
 import { investmentBook, positions, type Entry } from '@/engine'
-import { AccountIcon, Badge, Button, confirm, DatePicker, Dialog, Masked, MerchantAvatar, Select, Switch, TextField, toast, toastUndo, usePrivacy } from '@/ui'
+import { AccountIcon, Badge, Button, confirm, DatePicker, Dialog, Masked, MerchantAvatar, Select, Switch, TextField, toast, usePrivacy } from '@/ui'
 import { openingChanges, planOpenings } from '@/data/opening'
 import { statedCounts, withStatedShares } from '@/integrations/pipeline/positions'
-import { save } from '../accounts/actions'
 import { parseNumber } from '../accounts/logic'
-import { ColorField, COLORS, inOrder, plural, useData } from '../accounts/shared'
+import { ColorField, COLORS, inOrder, plural } from '../accounts/shared'
 import { moveHolding, preview, shortage, toDecimal } from './activity'
 import { addHolding, removeEntry, removeHolding, staleFor, withPrice } from './logic'
 import { CLASSES, priceInput, usePriceText } from './parts'
@@ -24,7 +23,7 @@ export const toPrice = (s: string) => {
 }
 
 export function HoldingDialog({ holding, accountId, onClose }: { holding?: Holding; accountId?: string; onClose: () => void }) {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const accounts = investmentAccounts(data.accounts, holding?.accountId)
   const [account, setAccount] = useState(holding?.accountId ?? (accounts.find((a) => a.id === accountId) ?? accounts[0])?.id ?? '')
@@ -54,14 +53,13 @@ export function HoldingDialog({ holding, accountId, onClose }: { holding?: Holdi
     setTried(true)
     if (Object.values(errors).some(Boolean)) return
     const base: Holding = { ...holding, id: holding?.id ?? newId(), accountId: account, name: name.trim() || symbol.trim(), symbol: symbol.trim().toUpperCase(), assetClass, color, prices: holding?.prices ?? [] }
-    if (holding) save('Edit holding', [put('holdings', base), ...moveHolding(data, holding, account)])
+    if (holding) save('Edit holding', [put('holdings', base), ...moveHolding(data, holding, account)], { undo: `${nameOf(base)} saved` })
     else {
       let row = starting && price !== null && cost.trim() ? withPrice(base, date, price) : base
       if (current !== null && now.trim()) row = withPrice(row, today, current)
-      save('Add holding', addHolding(row, starting ? { quantity: toDecimal(shares)!, price: cost.trim() ? toDecimal(cost) : null, date, fee: 0 } : null, owned))
+      save('Add holding', addHolding(row, starting ? { quantity: toDecimal(shares)!, price: cost.trim() ? toDecimal(cost) : null, date, fee: 0 } : null, owned), { undo: `${nameOf(base)} added` })
     }
     onClose()
-    toastUndo(`${nameOf(base)} ${holding ? 'saved' : 'added'}`)
   }
   const symbolText = currencySymbol()
   return (
@@ -126,8 +124,7 @@ export async function deleteEntry(entry: Entry): Promise<boolean> {
   const ok = await confirm({ title: 'Delete this activity?', message, confirmLabel: 'Delete', tone: 'danger' })
   if (!ok) return false
   const entries = changes.flatMap((c) => (c.table === 'activities' && !c.row ? [{ before: data.activities.find((a) => a.id === c.id) }] : []))
-  save('Delete activity', [...changes, ...openingChanges(data, entries, planOpenings(data, entries, todayISO()))])
-  toastUndo('Activity deleted')
+  save('Delete activity', [...changes, ...openingChanges(data, entries, planOpenings(data, entries, todayISO()))], { undo: 'Activity deleted' })
   return true
 }
 
@@ -144,8 +141,7 @@ export async function deleteHolding(h: Holding): Promise<boolean> {
       : 'Its price history is deleted too.',
   })
   if (!ok) return false
-  save('Delete holding', removeHolding(data, h.id))
-  toastUndo(`${nameOf(h)} deleted`)
+  save('Delete holding', removeHolding(data, h.id), { undo: `${nameOf(h)} deleted` })
   return true
 }
 
@@ -159,14 +155,12 @@ export function PriceDialog({ holding, original, onClose }: { holding: Holding; 
   const submit = () => {
     setTried(true)
     if (price === null) return
-    save('Update price', [put('holdings', withPrice(rest, date, price))])
+    save('Update price', [put('holdings', withPrice(rest, date, price))], { undo: `${nameOf(holding)} price saved` })
     onClose()
-    toastUndo(`${nameOf(holding)} price saved`)
   }
   const remove = () => {
-    save('Delete price', [put('holdings', rest)])
+    save('Delete price', [put('holdings', rest)], { undo: 'Price deleted' })
     onClose()
-    toastUndo('Price deleted')
   }
   return (
     <Dialog
@@ -183,7 +177,7 @@ export function PriceDialog({ holding, original, onClose }: { holding: Holding; 
 
 /** One field per holding still held. Empty fields keep their price. */
 export function BulkPrices({ onClose }: { onClose: () => void }) {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const priceText = usePriceText()
   const [date, setDate] = useState(today)
@@ -195,9 +189,8 @@ export function BulkPrices({ onClose }: { onClose: () => void }) {
   const submit = () => {
     setTried(true)
     if (!filled.length || filled.some((e) => e.price === null)) return
-    save('Update prices', filled.map((e) => put('holdings', withPrice(e.p.holding, date, e.price!))))
+    save('Update prices', filled.map((e) => put('holdings', withPrice(e.p.holding, date, e.price!))), { undo: `${plural(filled.length, 'price')} updated` })
     onClose()
-    toastUndo(`${plural(filled.length, 'price')} updated`)
   }
   return (
     <Dialog

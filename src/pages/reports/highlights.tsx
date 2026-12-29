@@ -1,12 +1,12 @@
 import { X } from 'lucide-react'
 import { useMemo } from 'react'
-import { href, navigate } from '@/app'
+import { href, navigate, save } from '@/app'
 import { BarChart, Legend, LineChart } from '@/charts'
 import { fmtDate, fmtMonth, monthEnd, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import { put, useLedger } from '@/core/store'
 import { byCategory, byDay, byMerchant, insights, summary, type Insight } from '@/engine'
-import { Card, CategoryIcon, EmptyState, Icon, IconButton, Masked, MerchantAvatar, Money, toastUndo, useMoneyText, usePrivacy } from '@/ui'
+import { Card, CategoryIcon, EmptyState, Icon, IconButton, Masked, MerchantAvatar, Money, useMoneyText, usePrivacy } from '@/ui'
 import { annualReview, categoryChanges, elapsedDays, fmtSpan, type CategoryChange } from './logic'
 import { categoryParam, CompareNote, defineTable, Delta, drillTo as drill, NoActivity, RankedBars, Report, type ReportContext } from './parts'
 import { EstimateNote } from '../accounts/shared'
@@ -35,9 +35,8 @@ export function Insights({ ctx }: { ctx: ReportContext }) {
   }, [data, filter, before, span, today, ctx.accountId, ctx.compare.first])
   const icons = useMemo(() => new Map(data.categories.map((c) => [c.id, c])), [data.categories])
   const dismiss = (i: Insight) => {
-    const { settings, commit } = useLedger.getState()
-    void commit('Dismiss insight', [put('settings', { ...settings, dismissed: [...settings.dismissed, i.id].slice(-500) })]).catch(() => undefined)
-    toastUndo('Insight dismissed')
+    const { settings } = useLedger.getState()
+    save('Dismiss insight', [put('settings', { ...settings, dismissed: [...settings.dismissed, i.id].slice(-500) })], { undo: 'Insight dismissed' })
   }
   return (
     <Report

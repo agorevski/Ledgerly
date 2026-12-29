@@ -5,6 +5,7 @@ import { coldTable, useLedger } from '@/core/store'
 import type { SourceAccount, SourceRecord } from '@/core/types'
 import { recordsOf } from '@/integrations/pipeline'
 import { Button, Dialog, Masked, usePrivacy } from '@/ui'
+import { useLedgerData } from '@/app'
 import { MANUAL } from './sources'
 import './integrations.css'
 
@@ -39,7 +40,7 @@ function Original({ record }: { record: SourceRecord }) {
 }
 
 function useOrigins() {
-  const { connections, importBatches, sourceAccounts } = useLedger()
+  const { connections, importBatches, sourceAccounts } = useLedgerData()
   return useMemo(() => {
     const names = new Map(connections.map((c) => [c.id, c.name]))
     const batches = new Map(importBatches.map((b) => [b.id, b]))

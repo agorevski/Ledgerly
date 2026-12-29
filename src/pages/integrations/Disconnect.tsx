@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react'
 import { loadSync } from '@/app/sync'
-import { useLedger } from '@/core/store'
 import type { Connection } from '@/core/types'
 import type { IntegrationProvider } from '@/integrations/core'
 import { Button, Dialog, toast } from '@/ui'
+import { useLedgerData } from '@/app'
 import { saveBackup } from '../settings/Backup'
 import { count, endAtProvider, endConnection, failed, messageOf, removeImported } from './actions'
 import { plainError } from './sources'
 
 /** Also finishes a disconnection that the provider does not know about yet, and later takes out the entries of an ended connection. */
 export function DisconnectDialog({ connection: c, provider, onClose }: { connection: Connection; provider?: IntegrationProvider; onClose: () => void }) {
-  const { importBatches, transactions, activities } = useLedger()
+  const { importBatches, transactions, activities } = useLedgerData()
   const rows = useMemo(() => {
     const mine = new Set(importBatches.filter((b) => b.connectionId === c.id).map((b) => b.id))
     return [...transactions, ...activities].filter((t) => t.batchId && mine.has(t.batchId)).length

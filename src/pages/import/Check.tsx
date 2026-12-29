@@ -6,6 +6,7 @@ import { useLedger } from '@/core/store'
 import { dec } from '@/engine'
 import { messageOf, previewImport, type Decision, type ImportPlan, type ImportPreview, type PlanItem, type Reason, type Reconciliation } from '@/integrations/pipeline'
 import { Badge, Button, Checkbox, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
+import { useLedgerData } from '@/app'
 import { OpeningNote } from '../transactions/OpeningNote'
 import { undecided } from '../transactions/opening'
 import { Compare, useTarget } from './Compare'
@@ -244,7 +245,7 @@ function Review({ plan, list, items, onSet }: ListProps) {
 }
 
 function Incoming({ plan, list, items, onSet }: ListProps) {
-  const { accounts, categories } = useLedger()
+  const { accounts, categories } = useLedgerData()
   const many = plan.accounts.filter((a) => a.rows).length > 1
   const names = useMemo(() => new Map([...accounts, ...plan.accounts.flatMap((a) => (a.account ? [a.account] : []))].map((a) => [a.id, a.name])), [accounts, plan])
   const cats = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories])

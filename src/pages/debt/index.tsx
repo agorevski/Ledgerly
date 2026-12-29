@@ -1,16 +1,15 @@
 import { CircleCheck, Pencil, Plus, TrendingDown, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { href, navigate, setQuery, useRoute, useToday } from '@/app'
+import { href, navigate, save, setQuery, useLedgerData, useRoute, useToday } from '@/app'
 import { Legend, LineChart } from '@/charts'
 import { fmtMonth, fmtMonthYear, monthOf } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import { put } from '@/core/store'
 import type { Account, Cents, LedgerData } from '@/core/types'
 import { debtsFrom, type Debt, type Strategy } from '@/engine'
-import { AccountIcon, Button, Card, EmptyState, Masked, Money, MoneyInput, PopoverTrigger, ProgressBar, Segmented, Slider, Stat, TextField, toastUndo, useMoneyText, usePrivacy } from '@/ui'
-import { save } from '../accounts/actions'
+import { AccountIcon, Button, Card, EmptyState, Masked, Money, MoneyInput, PopoverTrigger, ProgressBar, Segmented, Slider, Stat, TextField, useMoneyText, usePrivacy } from '@/ui'
 import { numberText, parseNumber } from '../accounts/logic'
-import { inOrder, plural, useData } from '../accounts/shared'
+import { inOrder, plural } from '../accounts/shared'
 import { chartMonths, chartPoints, compare, duration, peaks, shortfalls } from './logic'
 import './debt.css'
 
@@ -21,7 +20,7 @@ const ABOUT: Record<Strategy, string> = {
 const amount = (s: string | null) => Math.max(0, Math.min(1e10, Math.round(Number(s)) || 0))
 
 export default function DebtPage() {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const debts = useMemo(() => {
     const order = new Map(inOrder(data.accounts).map((a, i) => [a.id, i]))
@@ -236,9 +235,8 @@ function EditField({ account, field, label, close }: { account: Account; field: 
     const n = parseNumber(rate)
     if (field === 'apr' && (n === null || n < 0 || n > 200)) return setError('Enter a rate between 0 and 200.')
     if (field === 'minPayment' && !payment) return setError('Enter an amount above zero.')
-    save(`Change ${label}`, [put('accounts', field === 'apr' ? { ...account, apr: n! } : { ...account, minPayment: payment! })])
+    save(`Change ${label}`, [put('accounts', field === 'apr' ? { ...account, apr: n! } : { ...account, minPayment: payment! })], { undo: `${account.name} ${label} saved` })
     close()
-    toastUndo(`${account.name} ${label} saved`)
   }
   const title = label[0].toUpperCase() + label.slice(1)
   return (

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { addMonthsToMonth, fmtMonth, monthOf, monthRange, todayISO } from '@/core/dates'
-import { del, newId, put, useLedger } from '@/core/store'
+import { del, newId, put } from '@/core/store'
 import type { Budget, Cents, ISOMonth, LedgerData } from '@/core/types'
-import { href } from '@/app'
-import { Button, CategoryIcon, Dialog, EmptyState, Masked, MoneyInput, Segmented, Select, Switch, toastUndo, useMoneyText } from '@/ui'
+import { href, save } from '@/app'
+import { Button, CategoryIcon, Dialog, EmptyState, Masked, MoneyInput, Segmented, Select, Switch, useMoneyText } from '@/ui'
 import { monthlyAverages, toPeriod } from './logic'
 
 const UNIT = { weekly: 'week', monthly: 'month', yearly: 'year' }
@@ -34,24 +34,22 @@ export function BudgetDialog({ item, categoryId: initial, month, data, onClose }
     category: categoryId ? (taken.has(categoryId) ? 'This category already has a budget that starts later.' : null) : 'Choose a category.',
     amount: amount === null ? 'Enter an amount.' : amount <= 0 ? 'Enter an amount above zero.' : null,
   }
-  const save = () => {
+  const submit = () => {
     setTried(true)
     if (errors.category || errors.amount) return
     const row: Budget = { id: item?.id ?? newId(), categoryId: categoryId!, amount: amount!, period, rollover, startMonth }
-    void useLedger.getState().commit(item ? 'Edit budget' : 'Add budget', [put('budgets', row)]).catch(() => undefined)
-    toastUndo(`${category?.name ?? 'Budget'} budget ${item ? 'saved' : 'added'}`)
+    save(item ? 'Edit budget' : 'Add budget', [put('budgets', row)], { undo: `${category?.name ?? 'Budget'} budget ${item ? 'saved' : 'added'}` })
     onClose()
   }
   const remove = () => {
-    void useLedger.getState().commit('Delete budget', [del('budgets', item!.id)]).catch(() => undefined)
-    toastUndo(`${category?.name ?? 'Budget'} budget deleted`)
+    save('Delete budget', [del('budgets', item!.id)], { undo: `${category?.name ?? 'Budget'} budget deleted` })
     onClose()
   }
   if (!item && !options.length)
     return <Dialog open onClose={onClose} title="New budget"><EmptyState compact title="Every category has a budget">Edit an existing one, or add a category in Settings.</EmptyState></Dialog>
   return (
     <Dialog
-      open onClose={onClose} title={item ? `Edit ${category?.name ?? ''} budget` : 'New budget'} onSubmit={save} closeOnBackdrop={false}
+      open onClose={onClose} title={item ? `Edit ${category?.name ?? ''} budget` : 'New budget'} onSubmit={submit} closeOnBackdrop={false}
       footer={<>{item && <Button variant="danger-ghost" icon={<Trash2 size={16} />} onClick={remove}>Delete</Button>}<span className="grow" /><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">{item ? 'Save changes' : 'Add budget'}</Button></>}
     >
       <div className="stack">

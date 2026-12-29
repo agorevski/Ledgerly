@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
-import { href, openTransaction } from '@/app'
+import { href, openTransaction, useLedgerData } from '@/app'
 import { fmtDate } from '@/core/dates'
-import { useLedger } from '@/core/store'
 import type { Category, Transaction } from '@/core/types'
 import { txEffect } from '@/engine'
 import { correctCategory } from '@/integrations/pipeline'
@@ -18,7 +17,7 @@ interface Group { key: string; name: string; rows: Transaction[]; total: number;
 
 /** The imported records, with quick category changes that can be remembered. */
 export function Corrections({ job }: { job: Job }) {
-  const { transactions, activities, holdings, categories } = useLedger()
+  const { transactions, activities, holdings, categories } = useLedgerData()
   const [remember, setRemember] = useState(true)
   const [show, setShow] = useState<'open' | 'all'>('open')
   const ids = useMemo(() => new Set([...job.report!.transactionIds, ...job.report!.activityIds]), [job.report])

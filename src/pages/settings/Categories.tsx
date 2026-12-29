@@ -2,14 +2,12 @@ import { Archive, ArchiveRestore, Check, Ellipsis, GitMerge, Pencil, Plus, Searc
 import { useMemo, useState, type CSSProperties } from 'react'
 import { del, newId, put, snapshot, useLedger } from '@/core/store'
 import type { Category } from '@/core/types'
-import { Badge, Button, Card, CategoryIcon, confirm, Dialog, EmptyState, Field, Icon, ICON_KEYS, IconButton, Menu, Segmented, Select, TextField, toastUndo } from '@/ui'
+import { Badge, Button, Card, CategoryIcon, confirm, Dialog, EmptyState, Field, Icon, ICON_KEYS, IconButton, Menu, Segmented, Select, TextField } from '@/ui'
+import { save } from '@/app'
 import { budgetOutcome, categoryUsage, isUsed, mergeCategory, nameError, usageOf, usageText, type Usage } from './logic'
 
 const COLORS = ['#3b74d8', '#2f8fd0', '#1b95a8', '#109c6c', '#6b9440', '#b98d14', '#d67b2a', '#e0685a', '#d9534f', '#d4557d', '#c653b5', '#8a5fd3', '#6673d6', '#5b7fa6', '#a9743f', '#88868f']
 const COLOR_NAMES = ['Blue', 'Sky', 'Teal', 'Green', 'Olive', 'Gold', 'Orange', 'Coral', 'Red', 'Rose', 'Magenta', 'Purple', 'Indigo', 'Slate', 'Brown', 'Grey']
-/** Failed saves already show in the sidebar and as a toast. */
-const commit = (label: string, changes: Parameters<ReturnType<typeof useLedger.getState>['commit']>[1]) =>
-  void useLedger.getState().commit(label, changes).catch(() => undefined)
 
 type Editing = { category?: Category; kind: Category['kind'] }
 
@@ -28,14 +26,12 @@ export function Categories() {
   const archived = ofKind.filter((c) => c.archived)
 
   const archive = (c: Category) => {
-    commit(c.archived ? 'Restore category' : 'Archive category', [put('categories', { ...c, archived: !c.archived })])
-    toastUndo(c.archived ? `${c.name} restored` : `${c.name} archived`)
+    save(c.archived ? 'Restore category' : 'Archive category', [put('categories', { ...c, archived: !c.archived })], { undo: c.archived ? `${c.name} restored` : `${c.name} archived` })
   }
   const remove = async (c: Category) => {
     if (isUsed(usageOf(usage, c.id))) return setMerging({ category: c, deleting: true })
     if (!(await confirm({ title: `Delete ${c.name}?`, message: 'Nothing uses this category.', confirmLabel: 'Delete', tone: 'danger' }))) return
-    commit('Delete category', [del('categories', c.id)])
-    toastUndo(`${c.name} deleted`)
+    save('Delete category', [del('categories', c.id)], { undo: `${c.name} deleted` })
   }
   const row = (c: Category) => (
     <li key={c.id} className="list-row st-row">
@@ -83,17 +79,16 @@ function CategoryDialog({ category, kind: initial, usage, onClose, onSaved }: Ed
   const error = nameError(categories, name, kind, category?.id)
   const icons = ICON_KEYS.filter((k) => k.replace(/-/g, ' ').includes(find.trim().toLowerCase()))
   const locked = !!category && isUsed(usage)
-  const save = () => {
+  const submit = () => {
     setTried(true)
     if (error) return
     const next: Category = { ...(category ?? { id: newId() }), name: name.trim(), kind, icon, color }
-    commit(category ? 'Edit category' : 'Add category', [put('categories', next)])
-    toastUndo(category ? `${next.name} saved` : `${next.name} added`)
+    save(category ? 'Edit category' : 'Add category', [put('categories', next)], { undo: category ? `${next.name} saved` : `${next.name} added` })
     onSaved(next)
   }
   return (
     <Dialog
-      open onClose={onClose} title={category ? 'Edit category' : 'New category'} onSubmit={save} closeOnBackdrop={false}
+      open onClose={onClose} title={category ? 'Edit category' : 'New category'} onSubmit={submit} closeOnBackdrop={false}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">{category ? 'Save' : 'Add category'}</Button></>}
     >
       <div className="stack-sm">
@@ -137,16 +132,15 @@ function MergeDialog({ category, deleting, usage, options, onClose }: { category
   const budgets = useLedger((s) => s.budgets)
   const target = options.find((c) => c.id === to)
   const outcome = to ? budgetOutcome({ budgets }, category.id, to) : 'none'
-  const save = () => {
+  const submit = () => {
     setTried(true)
     if (!target) return
-    commit(deleting ? 'Delete category' : 'Merge category', mergeCategory(snapshot(), category.id, target.id))
-    toastUndo(deleting ? `${category.name} deleted` : `${category.name} merged into ${target.name}`)
+    save(deleting ? 'Delete category' : 'Merge category', mergeCategory(snapshot(), category.id, target.id), { undo: deleting ? `${category.name} deleted` : `${category.name} merged into ${target.name}` })
     onClose()
   }
   return (
     <Dialog
-      open onClose={onClose} size="sm" title={deleting ? `Delete ${category.name}?` : `Merge ${category.name}`} onSubmit={save}
+      open onClose={onClose} size="sm" title={deleting ? `Delete ${category.name}?` : `Merge ${category.name}`} onSubmit={submit}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant={deleting ? 'danger' : 'primary'} disabled={!options.length}>{deleting ? 'Move and delete' : 'Merge'}</Button></>}
     >
       <div className="stack-sm">

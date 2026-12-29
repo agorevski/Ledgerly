@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Clock, Ellipsis, Info, Pencil, Plus, RefreshCw, ShoppingCart, Tag, Trash2, TrendingUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { HeaderControls, href, navigate, RangePicker, setQuery, useMedia, useRange, useRoute, useToday } from '@/app'
+import { HeaderControls, href, navigate, RangePicker, setQuery, useLedgerData, useMedia, useRange, useRoute, useToday } from '@/app'
 import { Donut, Legend, LineChart } from '@/charts'
 import { fmtDate } from '@/core/dates'
 import { money, money0, pct } from '@/core/money'
@@ -8,7 +8,7 @@ import type { ActivityKind, AssetClass, LedgerData } from '@/core/types'
 import { investmentBook, investmentReturn, investmentSeries, portfolio, type Position } from '@/engine'
 import { Badge, Button, Card, CategoryIcon, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, ProgressBar, Segmented, Stat, Tooltip, usePrivacy } from '@/ui'
 import { baseDate, stepFor } from '../accounts/logic'
-import { Change, EstimateNote, plural, TrackedNote, useData } from '../accounts/shared'
+import { Change, EstimateNote, plural, TrackedNote } from '../accounts/shared'
 import { ActivityDialog } from './ActivityDialog'
 import { BulkPrices, deleteHolding, HoldingDialog } from './dialogs'
 import { ActivityPage } from './History'
@@ -19,7 +19,7 @@ import './investments.css'
 
 export default function InvestmentsPage() {
   const { path } = useRoute()
-  const data = useData()
+  const data = useLedgerData()
   if (!path[0]) return <Overview data={data} />
   if (path[0] === 'activity') return <ActivityPage data={data} />
   const holding = data.holdings.find((h) => h.id === path[0])

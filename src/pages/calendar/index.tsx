@@ -1,9 +1,8 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Bell, Check, ChevronLeft, ChevronRight, Plus, Receipt, Repeat } from 'lucide-react'
 import { addDays, addMonths, fmtDate, fmtDay, fmtMonth, fmtRelative, monthEnd, monthOf, monthStart, parts, toDate, weekday } from '@/core/dates'
-import { snapshot, useLedger } from '@/core/store'
 import type { ISODate, LedgerData, Recurring, Reminder } from '@/core/types'
-import { openTransaction, setQuery, useMedia, useRoute, useToday } from '@/app'
+import { openTransaction, setQuery, useLedgerData, useMedia, useRoute, useToday } from '@/app'
 import { summary } from '@/engine'
 import { Button, CategoryIcon, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, Segmented, useMoneyText } from '@/ui'
 import { completeOccurrence, setReminderDone } from '../recurring/actions'
@@ -26,13 +25,8 @@ type Editing =
   | { kind: 'reminder'; item?: Reminder; date: ISODate }
 
 export default function CalendarPage() {
-  const recurring = useLedger((s) => s.recurring)
-  const transactions = useLedger((s) => s.transactions)
-  const reminders = useLedger((s) => s.reminders)
-  const accounts = useLedger((s) => s.accounts)
-  const weekStart = useLedger((s) => s.settings.weekStart)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const data = useMemo(() => snapshot(), [recurring, transactions, reminders, accounts])
+  const data = useLedgerData()
+  const weekStart = data.settings.weekStart
   const today = useToday()
   const { query } = useRoute()
   const { money0 } = useMoneyText()

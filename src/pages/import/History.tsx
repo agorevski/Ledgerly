@@ -1,6 +1,6 @@
 import { ArrowLeft, FileUp, History as Clock, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { href, navigate } from '@/app'
+import { href, navigate, useLedgerData } from '@/app'
 import { fmtDate, fromDate } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { ImportBatch, SourceRecord } from '@/core/types'
@@ -20,7 +20,7 @@ const useSourceName = () => {
 const formatName = (b: ImportBatch) => (b.kind === 'sync' ? 'Sync' : b.format ? FORMAT_LABEL[b.format as FileFormat] ?? b.format : 'File')
 
 export function HistoryList() {
-  const { importBatches, accounts } = useLedger()
+  const { importBatches, accounts } = useLedgerData()
   const nameOf = useSourceName()
   const rows = useMemo(() => [...importBatches].sort((a, b) => b.createdAt - a.createdAt), [importBatches])
   if (!rows.length) return <section className="card"><EmptyState icon={<Clock size={22} />} title="No imports yet" action={<Button variant="primary" icon={<FileUp size={16} />} onClick={() => navigate(href('import'))}>Import files</Button>}>Every import is listed here with its original rows, and can be undone.</EmptyState></section>
@@ -143,7 +143,7 @@ export function BatchDetail({ id }: { id: string }) {
 }
 
 function RecordDialog({ record: r, onClose }: { record: SourceRecord; onClose: () => void }) {
-  const data = useLedger()
+  const data = useLedgerData()
   const hidden = usePrivacy()
   const [text] = OUTCOMES[r.outcome]
   const t = data.transactions.find((x) => x.id === r.targetId)

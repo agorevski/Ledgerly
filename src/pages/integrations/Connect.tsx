@@ -1,6 +1,6 @@
 import { ExternalLink, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { href, navigate } from '@/app'
+import { href, navigate, useLedgerData } from '@/app'
 import { useLedger } from '@/core/store'
 import type { AccountKind, Connection, Institution } from '@/core/types'
 import { ProviderError, type ConnectAdvice, type IntegrationProvider, type SourceAccountInfo } from '@/integrations/core'
@@ -187,7 +187,7 @@ export function LinkAccountsDialog({ connection, infos, institution, first, onCl
 
 /** Points one source at another account. */
 export function MoveSourceDialog({ sourceId, onClose }: { sourceId: string; onClose: () => void }) {
-  const { sourceAccounts, accounts } = useLedger()
+  const { sourceAccounts, accounts } = useLedgerData()
   const source = sourceAccounts.find((s) => s.id === sourceId)
   const [to, setTo] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)

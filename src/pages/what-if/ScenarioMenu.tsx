@@ -1,12 +1,11 @@
 import { BookmarkPlus, FolderOpen, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { useToday } from '@/app'
+import { save, useToday } from '@/app'
 import { fmtDate, fromDate } from '@/core/dates'
 import { del, newId, put, useLedger } from '@/core/store'
 import type { LedgerData, Scenario, ScenarioItem } from '@/core/types'
 import { Button, Dialog, EmptyState, IconButton, Menu, TextField } from '@/ui'
 import { plural } from '../goals/logic'
-import { save } from '../goals/save'
 import { exampleItems, pruneItems } from './decisions'
 import { replaceDraft, useDraft } from './draft'
 
@@ -24,10 +23,10 @@ export function ScenarioMenu({ data, items }: { data: LedgerData; items: Scenari
   const load = (s: Scenario) => { setListing(false); replaceDraft({ items: pruneItems(s.items, data), scenarioId: s.id, example: false }, `${s.name} opened`) }
   const saveName = (name: string) => {
     const target = naming?.scenario
-    if (target) save('Rename scenario', [put('scenarios', { ...target, name })], 'Scenario renamed')
+    if (target) save('Rename scenario', [put('scenarios', { ...target, name })], { undo: 'Scenario renamed' })
     else {
       const row: Scenario = { id: newId(), name, createdAt: Date.now(), items }
-      save('Save scenario', [put('scenarios', row)], `${name} saved`)
+      save('Save scenario', [put('scenarios', row)], { undo: `${name} saved` })
       useDraft.setState({ scenarioId: row.id, example: false })
     }
     setNaming(null)
@@ -41,7 +40,7 @@ export function ScenarioMenu({ data, items }: { data: LedgerData; items: Scenari
           <Button size="sm" variant="ghost" icon={<FolderOpen size={16} />} onClick={() => setListing(true)}>Saved</Button>
           {loaded
             ? <Menu label="Save" trigger={saveButton} items={[
-                { label: `Save changes to ${loaded.name}`, disabled: !changed, onSelect: () => save('Save scenario', [put('scenarios', { ...loaded, items })], `${loaded.name} saved`) },
+                { label: `Save changes to ${loaded.name}`, disabled: !changed, onSelect: () => save('Save scenario', [put('scenarios', { ...loaded, items })], { undo: `${loaded.name} saved` }) },
                 { label: 'Save as new…', onSelect: () => setNaming({}) },
               ]} />
             : <Button size="sm" variant="ghost" icon={<BookmarkPlus size={16} />} disabled={!items.length} onClick={() => setNaming({})}>Save</Button>}
@@ -63,7 +62,7 @@ export function ScenarioMenu({ data, items }: { data: LedgerData; items: Scenari
                   <span className="hint">{plural(s.items.length, 'decision')}, saved {fmtDate(fromDate(new Date(s.createdAt)))}{s.id === scenarioId ? ', open now' : ''}</span>
                 </button>
                 <IconButton size="sm" label={`Rename ${s.name}`} icon={<Pencil size={16} />} onClick={() => setNaming({ scenario: s })} />
-                <IconButton size="sm" label={`Delete ${s.name}`} icon={<Trash2 size={16} />} onClick={() => save('Delete scenario', [del('scenarios', s.id)], `${s.name} deleted`)} />
+                <IconButton size="sm" label={`Delete ${s.name}`} icon={<Trash2 size={16} />} onClick={() => save('Delete scenario', [del('scenarios', s.id)], { undo: `${s.name} deleted` })} />
               </li>
             ))}
           </ul>

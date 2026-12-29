@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ReceiptText, SearchX, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
-  HeaderControls, openImport, openTransaction, RangePicker, resolveRange, setQuery, useMedia, useRange, useRoute, useToday, type RangeChoice,
+  HeaderControls, openImport, openTransaction, RangePicker, resolveRange, save, setQuery, useMedia, useRange, useRoute, useToday, type RangeChoice,
 } from '@/app'
 import { emptyData, put, useLedger } from '@/core/store'
 import type { Transaction } from '@/core/types'
@@ -21,7 +21,7 @@ const open = (id: string) => openTransaction({ id })
 const toggleStatus = async (id: string) => {
   const t = useLedger.getState().transactions.find((x) => x.id === id)
   if (!t || (t.status === 'reconciled' && !(await confirmReconciled(1, 1, 'change')))) return
-  useLedger.getState().commit('Change status', [put('transactions', { ...t, status: t.status === 'cleared' ? 'pending' : 'cleared' })]).catch(() => undefined)
+  save('Change status', [put('transactions', { ...t, status: t.status === 'cleared' ? 'pending' : 'cleared' })])
 }
 
 export default function TransactionsPage() {

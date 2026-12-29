@@ -1,6 +1,6 @@
 import { Plus, Target } from 'lucide-react'
 import { useMemo, useState, type CSSProperties } from 'react'
-import { href, navigate, useIsMobile, useRoute, useToday } from '@/app'
+import { href, navigate, useIsMobile, useLedgerData, useRoute, useToday } from '@/app'
 import { GoalScene } from '@/charts'
 import { fmtMonthYear, monthOf } from '@/core/dates'
 import { balances, goalStatus, type GoalStatus } from '@/engine'
@@ -13,7 +13,6 @@ import { GoalForm } from './GoalForm'
 import './goals.css'
 import { byOrder, cardSpans, nextToFinish, overcommitted, plural, statusText } from './logic'
 import { GoalMenu, GoalRing } from './parts'
-import { useLedgerData } from './use-ledger-data'
 
 export default function GoalsPage() {
   const data = useLedgerData()

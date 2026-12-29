@@ -1,14 +1,12 @@
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
-import { useShallow } from 'zustand/react/shallow'
 import { pct } from '@/core/money'
-import { snapshot, useLedger } from '@/core/store'
-import type { Account, AccountKind, Cents, LedgerData } from '@/core/types'
+import type { Account, AccountKind, Cents } from '@/core/types'
 import { Money } from '@/ui'
 import './shared.css'
 
-/** Every table as one stable object, for memoised engine calls. */
-export const useData = (): LedgerData => useLedger(useShallow(snapshot))
+/** Still imported from here by the exposure page. */
+export { useLedgerData as useData } from '@/app'
 
 export const KIND_LABEL: Record<AccountKind, string> = {
   checking: 'Checking', savings: 'Savings', cash: 'Cash', credit: 'Credit card', investment: 'Investment', loan: 'Loan', asset: 'Property or other asset',

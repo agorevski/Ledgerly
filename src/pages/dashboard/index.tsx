@@ -1,8 +1,8 @@
 import { Download, LayoutDashboard, NotebookPen } from 'lucide-react'
 import { useMemo, useState, type ComponentType, type CSSProperties } from 'react'
-import { HeaderControls, href, MonthSwitcher, navigate, openImport, useMonth, useToday } from '@/app'
+import { HeaderControls, href, MonthSwitcher, navigate, openImport, useLedgerData, useMonth, useToday } from '@/app'
 import { monthEnd, monthOf, monthStart } from '@/core/dates'
-import { defaultSettings, snapshot, useLedger } from '@/core/store'
+import { defaultSettings, useLedger } from '@/core/store'
 import type { WidgetId } from '@/core/types'
 import { budgetOverview, forecast, summary } from '@/engine'
 import { Button, EmptyState, Masked, useMoneyText } from '@/ui'
@@ -27,20 +27,8 @@ const partOfDay = () => {
   return h < 5 || h >= 18 ? 'evening' : h < 12 ? 'morning' : 'afternoon'
 }
 
-/** Changes only when something the calculations use changes, not on every settings change. */
-const useData = () => {
-  const s = useLedger()
-  const { accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities } = s
-  const { privacy, weekStart, dismissed, currency, locale } = s.settings
-  return useMemo(
-    () => snapshot(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities, privacy, weekStart, dismissed, currency, locale],
-  )
-}
-
 export default function Dashboard() {
-  const data = useData()
+  const data = useLedgerData()
   const saved = useLedger((s) => s.settings.widgets)
   const fullName = useLedger((s) => s.settings.name)
   const today = useToday()

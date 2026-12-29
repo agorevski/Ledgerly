@@ -1,6 +1,6 @@
 import { Plus, Scale } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { HeaderControls, href, navigate, RangePicker, useRange, useToday } from '@/app'
+import { HeaderControls, href, navigate, RangePicker, useLedgerData, useRange, useToday } from '@/app'
 import { Legend, LineChart } from '@/charts'
 import { addDays, fmtDate, fmtMonth, monthOf, monthStart } from '@/core/dates'
 import { money, pct } from '@/core/money'
@@ -8,11 +8,11 @@ import type { Cents } from '@/core/types'
 import { changeRatio, netWorthSeries, trackedValues, worthChange, type Changed } from '@/engine'
 import { AccountIcon, Button, Card, EmptyState, Money, Segmented, Stat, usePrivacy } from '@/ui'
 import { baseDate, stepFor } from '../accounts/logic'
-import { Change, EstimateNote, GROUPS, inOrder, TrackedNote, useData } from '../accounts/shared'
+import { Change, EstimateNote, GROUPS, inOrder, TrackedNote } from '../accounts/shared'
 import './net-worth.css'
 
 export default function NetWorthPage() {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const privacy = usePrivacy()
   const [range, setRange] = useRange('net-worth', 'last-12-months')

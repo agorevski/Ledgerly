@@ -1,5 +1,5 @@
 import { ArrowRight, CircleCheckBig, ListChecks } from 'lucide-react'
-import { href, navigate } from '@/app'
+import { href, navigate, useLedgerData } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { ImportReport } from '@/integrations/pipeline'
@@ -68,7 +68,7 @@ export function Outcome({ report: r }: { report: Pick<ImportReport, 'counts' | '
 
 /** Where the file and the ledger do not say the same, and which one was kept. */
 export function Differences({ report: r }: { report: Pick<ImportReport, 'conflicts' | 'quantities'> }) {
-  const data = useLedger()
+  const data = useLedgerData()
   const { money } = useMoneyText()
   if (!r.conflicts.length && !r.quantities.length) return null
   const show = (field: string, v: unknown) => v === undefined || v === null || v === '' ? 'nothing' : field === 'amount' || field === 'cash' ? money(v as number) : field === 'date' || field === 'authorizedDate' ? fmtDate(v as string) : /ccountId$/.test(field) ? data.accounts.find((a) => a.id === v)?.name ?? 'another account' : String(v)
