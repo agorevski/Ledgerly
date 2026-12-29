@@ -46,6 +46,6 @@ export const fundCosts = (data: LedgerData, today: ISODate, accountId?: string) 
   const kinds = new Map(data.accounts.map((a) => [a.id, a.kind]))
   return positions(data, today, accountId)
     .filter((p) => p.value > 0 && kinds.get(p.holding.accountId) === 'investment' && (p.holding.exposure?.expenseRatio !== undefined || looksLikeFund(p.holding, false)))
-    .map((p) => ({ holding: p.holding, value: p.value, ratio: p.holding.exposure?.expenseRatio, cost: p.value * (p.holding.exposure?.expenseRatio ?? 0) }))
+    .map((p) => ({ holding: p.holding, value: p.value, ratio: p.holding.exposure?.expenseRatio, cost: Math.round(p.value * (p.holding.exposure?.expenseRatio ?? 0)) }))
     .sort((a, b) => Number(a.ratio === undefined) - Number(b.ratio === undefined) || b.cost - a.cost || b.value - a.value)
 }
