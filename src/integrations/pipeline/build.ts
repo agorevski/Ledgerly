@@ -98,6 +98,18 @@ export function* buildSteps(input: BuildInput): Generator<ImportProgress, Built>
   return result
 }
 function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress, Tried> {
+  const c = start(input, limits)
+  yield* applyRows(c)
+  applyPrices(c)
+  const held = yield* applyPositions(c)
+  const opened = yield* applyOpenings(c, held)
+  return yield* finish(c, held, opened)
+}
+
+const saving = (c: Ctx): ImportProgress => ({ step: 'saving', done: c.state.done, total: c.plan.items.length })
+/** What all phases of building share: the plan and decisions, the changes so far, the report, and the facts collected on the way. */
+type Ctx = ReturnType<typeof start>
+const start = (input: BuildInput, limits: Limits) => {
   const { plan, data, now, createId = newId, unattended } = input
   const { batch, source, today } = plan
   const decisions = input.decisions?.items ?? {}
@@ -114,7 +126,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
   }
   const warn = (text: string) => { if (!report.warnings.includes(text)) report.warnings.push(text) }
   for (const n of limits.notes ?? []) warn(n)
-  let written = 0
+  const state = { written: 0, order: 0, done: 0 }
   /** Repeats that alone do not make an update of a connection worth keeping. */
   const minor: (() => void)[] = []
 
@@ -151,7 +163,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
       ...(from.location ? { location: from.location } : {}), ...(item.message && outcome !== 'created' ? { message: item.message } : {}), ...rest,
     }
     work.addRecord(r)
-    written++
+    state.written++
     // The row that kept this for review has done its work.
     const waiting = records.get(source.resolves?.[item.key] ?? item.heldBy ?? '')
     if (waiting) {
@@ -194,22 +206,6 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
   const editsOf = (item: PlanItem) => { const d = decisions[item.key]; return d?.do === 'import' ? d.edits : undefined }
   /** The user turned the row into something other than the proposed transfer. */
   const declines = (item: PlanItem) => { const e = editsOf(item); return !!e && (e.categoryId !== undefined || e.transferAccountId !== undefined) }
-  const pairs = new Map<string, string>()
-  const joined = new Set<string>()
-  for (const item of plan.items) {
-    const d = decisions[item.key]
-    if (d?.do !== 'pair') continue
-    pairs.set(item.key, d.with)
-    if (byKey.has(d.with)) { pairs.set(d.with, item.key); joined.add(d.with) }
-  }
-  for (const item of plan.items) {
-    const t = item.transfer
-    if (t?.state !== 'certain' || pairs.has(item.key) || opFor(item) !== 'create' || declines(item)) continue
-    const other = t.key ? byKey.get(t.key) : undefined
-    if (other && !pairs.has(other.key) && opFor(other) === 'create' && !declines(other)) { pairs.set(item.key, other.key); pairs.set(other.key, item.key) }
-    else if (t.target) pairs.set(item.key, t.target.id)
-  }
-
   /* Securities and holdings */
   const extras = new Map((batch.securities ?? []).map((s) => [securityKey(s), s]))
   const holdingIds = new Map<string, string>()
@@ -245,7 +241,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     days.set(date, price.times(100).toNumber())
   }
 
-  /* Bank rows */
+  /* Values as the source gave them */
   const valuesFor = (item: PlanItem): SourceValues => {
     if (item.kind === 'transaction') return valuesOf(batch.transactions[item.index])
     const a = batch.activities[item.index]
@@ -257,7 +253,72 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     return item.draft?.table === 'transactions' ? valuesFor(item) : activityValues(a, a.cash ?? impliedCash(a))
   }
   const accountsUsed = new Set<string>()
-  let order = 0
+  /* Where the source has all activity from a day on, what it does not explain was there before that day */
+  const since = new Map<string, ISODate>()
+  for (const c of batch.activityFrom ?? []) {
+    const id = places.get(c.account)?.accountId
+    if (id && !limits.off?.has(id) && isDate(c.date) && c.date <= today && accountOf(id)?.kind === 'investment') since.set(id, since.has(id) && since.get(id)! > c.date ? since.get(id)! : c.date)
+  }
+  /** Earlier complete lists of holdings, per account and day. What one of them does not show arrived later. */
+  const lists = new Map<string, Map<ISODate, Set<string>>>()
+  if (since.size) {
+    const syncs = new Set(data.importBatches.filter((b) => b.kind === 'sync').map((b) => b.id))
+    const feeds = new Map(data.sourceAccounts.map((s) => [s.id, s.accountId]))
+    for (const f of statedCounts(input.known.filter((r) => syncs.has(r.batchId) && since.has(feeds.get(r.sourceAccountId ?? '') ?? '')))) {
+      const accountId = data.holdings.find((h) => h.id === f.holdingId)?.accountId ?? ''
+      const days = lists.get(accountId) ?? new Map<ISODate, Set<string>>()
+      lists.set(accountId, days.set(f.date, (days.get(f.date) ?? new Set()).add(f.holdingId)))
+    }
+  }
+  const sinceOf = (accountId: string, holdingId: string): { since?: ISODate } => {
+    const from = since.get(accountId)
+    const days = [...(lists.get(accountId) ?? [])]
+    const seen = days.flatMap(([d, held]) => (held.has(holdingId) ? [d] : [])).reduce((m, d) => (d < m ? d : m), today + '~')
+    return from && !days.some(([d]) => d >= from && d < seen) ? { since: from } : {}
+  }
+
+  /* Facts */
+  const facts: (HoldingFact & { key: string; accountId: string })[] = []
+  const cashFacts = new Map<string, Map<ISODate, Cents>>()
+  const valueOnly = new Set<string>()
+  const anchors = new Map<string, Anchor[]>()
+  const held: HeldAmount[] = []
+  return {
+    input, limits, plan, data, now, createId, unattended, batch, source, today, decisions, work, batchId, known, records, classifier, missing, counts,
+    report, warn, state, minor, places, fresh, accountOf, original, record, kept, opFor, byKey, editsOf, declines, index, ensureSecurity, ensureHolding,
+    prices, addPrice, valuesFor, sourceValues, accountsUsed, since, lists, sinceOf, facts, cashFacts, valueOnly, anchors, held,
+  }
+}
+
+/** Which rows become one transfer: those the user paired, and certain pairs that nobody turned into something else. */
+const pairUp = ({ plan, decisions, byKey, opFor, declines }: Ctx) => {
+  const pairs = new Map<string, string>()
+  const joined = new Set<string>()
+  for (const item of plan.items) {
+    const d = decisions[item.key]
+    if (d?.do !== 'pair') continue
+    pairs.set(item.key, d.with)
+    if (byKey.has(d.with)) { pairs.set(d.with, item.key); joined.add(d.with) }
+  }
+  for (const item of plan.items) {
+    const t = item.transfer
+    if (t?.state !== 'certain' || pairs.has(item.key) || opFor(item) !== 'create' || declines(item)) continue
+    const other = t.key ? byKey.get(t.key) : undefined
+    if (other && !pairs.has(other.key) && opFor(other) === 'create' && !declines(other)) { pairs.set(item.key, other.key); pairs.set(other.key, item.key) }
+    else if (t.target) pairs.set(item.key, t.target.id)
+  }
+
+  return { pairs, joined }
+}
+
+/** One pass over the rows: each is created, updated, matched, held for review, removed or rejected, and recorded. */
+function* applyRows(c: Ctx): Generator<ImportProgress, void> {
+  const {
+    plan, data, now, createId, batch, source, decisions, work, batchId, known, records, classifier, missing, counts, report, warn, state, minor, places,
+    original, record, kept, opFor, byKey, editsOf, index, ensureHolding, addPrice, valuesFor, sourceValues, accountsUsed, sinceOf, facts, cashFacts,
+    valueOnly, anchors, held,
+  } = c
+  const { pairs, joined } = pairUp(c)
   const cashOf = (item: PlanItem, row: Activity): Cents | undefined => {
     const e = editsOf(item)
     if (e?.cash !== undefined) return e.cash
@@ -281,7 +342,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
       if (item.reason === 'direction' && (d.row.kind === 'merger' || d.row.kind === 'split') && !direction) return void missing.items.push(item.key)
       const s = item.kind === 'activity' ? batch.activities[item.index].security : undefined
       const holdingId = s && s.kind !== 'cash' ? ensureHolding(s, account) : undefined
-      const row: Activity = { ...d.row, ...turned, cash, ...(direction ? { direction } : {}), batchId, createdAt: now + order++, ...(edits?.date ? { date: edits.date } : {}), ...(holdingId ? { holdingId } : {}) }
+      const row: Activity = { ...d.row, ...turned, cash, ...(direction ? { direction } : {}), batchId, createdAt: now + state.order++, ...(edits?.date ? { date: edits.date } : {}), ...(holdingId ? { holdingId } : {}) }
       work.put('activities', row)
       report.activityIds.push(row.id)
       record(item, 'created', { targetId: row.id, applied: { row, source: sourceValues(item) } satisfies AppliedActivity })
@@ -290,7 +351,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     // The other side is known but not joined with this row, so it speaks for itself.
     const apart = d.row.type === 'transfer' && edits?.transferAccountId === undefined && (item.transfer?.key ?? item.transfer?.target)
     const plain = applyEdits(d.row, apart ? { classification: 'transfer', ...edits, transferAccountId: null } : edits, account, classifier)
-    const row: Transaction = { ...plain, batchId, createdAt: now + order++ }
+    const row: Transaction = { ...plain, batchId, createdAt: now + state.order++ }
     if (row.type === 'transfer') { delete row.classification; tagTransfer(row, []); report.transfers++ }
     work.put('transactions', row)
     report.transactionIds.push(row.id)
@@ -336,7 +397,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
       : { id: createId(), date: outward ? mine.date : theirs.date, payee: mine.payee, tags: [], status: 'cleared', createdAt: 0, ...shape }
     const { categoryId: _c, splits: _s, classification: _k, ...rest } = base
     const row: Transaction = {
-      ...rest, ...shape, date: outward ? mine.date : theirs.date, batchId, createdAt: now + order++, status: mine.pending && ('pending' in theirs ? theirs.pending : true) ? 'pending' : 'cleared',
+      ...rest, ...shape, date: outward ? mine.date : theirs.date, batchId, createdAt: now + state.order++, status: mine.pending && ('pending' in theirs ? theirs.pending : true) ? 'pending' : 'cleared',
     }
     for (const e of [other, item].map((i) => i && editsOf(i))) if (e) Object.assign(row, { ...(e.payee ? { payee: e.payee } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.tags ? { tags: e.tags } : {}) })
     tagTransfer(row, kinds)
@@ -391,7 +452,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
       const next = sourceFields(t, item.accountId!, before, values)
       if ((outcome === 'updated' || item.reason === 'amount-changed') && isTxValues(prior) && prior.amount !== values.amount && t.status !== 'reconciled' && t.batchId && otherSide(t, item.accountId!) && item.draft?.table === 'transactions') {
         detach(t, item.accountId!)
-        const row: Transaction = { ...item.draft.row, batchId, createdAt: now + order++ }
+        const row: Transaction = { ...item.draft.row, batchId, createdAt: now + state.order++ }
         work.put('transactions', row)
         report.transactionIds.push(row.id)
         for (const r of known.byTarget.get(targetId) ?? []) if (r.sourceAccountId === sourceId) { const e = entryOf(r); work.changeRecord(r, { ...r, targetId: row.id, ...(e ? { applied: { ...e, row } } : {}) }) }
@@ -427,35 +488,6 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     return true
   }
 
-  /* Where the source has all activity from a day on, what it does not explain was there before that day */
-  const since = new Map<string, ISODate>()
-  for (const c of batch.activityFrom ?? []) {
-    const id = places.get(c.account)?.accountId
-    if (id && !limits.off?.has(id) && isDate(c.date) && c.date <= today && accountOf(id)?.kind === 'investment') since.set(id, since.has(id) && since.get(id)! > c.date ? since.get(id)! : c.date)
-  }
-  /** Earlier complete lists of holdings, per account and day. What one of them does not show arrived later. */
-  const lists = new Map<string, Map<ISODate, Set<string>>>()
-  if (since.size) {
-    const syncs = new Set(data.importBatches.filter((b) => b.kind === 'sync').map((b) => b.id))
-    const feeds = new Map(data.sourceAccounts.map((s) => [s.id, s.accountId]))
-    for (const f of statedCounts(input.known.filter((r) => syncs.has(r.batchId) && since.has(feeds.get(r.sourceAccountId ?? '') ?? '')))) {
-      const accountId = data.holdings.find((h) => h.id === f.holdingId)?.accountId ?? ''
-      const days = lists.get(accountId) ?? new Map<ISODate, Set<string>>()
-      lists.set(accountId, days.set(f.date, (days.get(f.date) ?? new Set()).add(f.holdingId)))
-    }
-  }
-  const sinceOf = (accountId: string, holdingId: string): { since?: ISODate } => {
-    const from = since.get(accountId)
-    const days = [...(lists.get(accountId) ?? [])]
-    const seen = days.flatMap(([d, held]) => (held.has(holdingId) ? [d] : [])).reduce((m, d) => (d < m ? d : m), today + '~')
-    return from && !days.some(([d]) => d >= from && d < seen) ? { since: from } : {}
-  }
-
-  /* Facts */
-  const facts: (HoldingFact & { key: string; accountId: string })[] = []
-  const cashFacts = new Map<string, Map<ISODate, Cents>>()
-  const valueOnly = new Set<string>()
-  const anchors = new Map<string, Anchor[]>()
   const addFact = (item: PlanItem) => {
     const h = batch.holdings[item.index] as SourceHolding
     const accountId = item.accountId!
@@ -538,12 +570,15 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
   }
 
   /* One pass over the rows */
+  /** What each outcome adds to the counts. Matched rows are duplicates, and declined ones rejected, in the history as well. */
+  const tally = (outcome: 'created' | 'updated' | 'duplicate' | 'matched' | 'review' | 'rejected' | 'declined' | 'removed') => {
+    if (outcome === 'matched' || outcome === 'declined') report[outcome]++
+    counts[outcome === 'matched' || outcome === 'duplicate' ? 'duplicates' : outcome === 'declined' ? 'rejected' : outcome]++
+  }
   const there = new Set(pairs.size ? data.transactions.map((t) => t.id) : [])
   const done = new Set<string>()
-  const held: HeldAmount[] = []
-  let n = 0
   for (const item of plan.items) {
-    if (++n % 250 === 0) yield { step: 'saving', done: n, total: plan.items.length }
+    if (++state.done % 250 === 0) yield saving(c)
     if (done.has(item.key)) continue
     const op = joined.has(item.key) && !decisions[item.key] ? 'create' : opFor(item)
     counts.processed++
@@ -554,70 +589,72 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
         // Withdrawn before anyone decided about it, so there is nothing left to review.
         const { applied: _a, targetId: _t, ...old } = held
         work.changeRecord(held, { ...old, outcome: 'removed', message: 'The source removed this before it was decided.' })
-        written++
-        counts.removed++
+        state.written++
+        tally('removed')
         continue
       }
-      counts.duplicates++
+      tally('duplicate')
       if (item.reason !== 'superseded' && item.kind !== 'removal') note(item)
     } else if (op === 'reject') {
-      counts.rejected++
+      tally('rejected')
       report.rejected.push({ message: item.message ?? messageOf('invalid'), ...(original(item).location ? { location: original(item).location } : {}) })
       record(item, 'rejected')
     } else if (op === 'skip') {
-      counts.rejected++
-      report.declined++
+      tally('declined')
       // The row stays as it is, and the same change is not proposed again.
       if (item.action === 'update' && item.target && (item.kind === 'transaction' || item.kind === 'activity')) {
         record(item, 'matched', { targetId: item.target.id, message: 'You kept your version.', applied: { ...known.entry(item.target.id), source: sourceValues(item) } })
       } else record(item, 'rejected', { message: 'You chose not to import this row.' })
     } else if (op === 'keep') {
-      counts.rejected++
-      report.declined++
+      tally('declined')
       record(item, 'rejected', { message: 'The source removed this, and you kept it.' })
     } else if (op === 'hold') {
-      counts.review++
+      tally('review')
       if (item.kind === 'transaction' && item.accountId) held.push({ accountId: item.accountId, date: batch.transactions[item.index].date, amount: batch.transactions[item.index].amount })
       if (source.resolves?.[item.key]) { report.reviewIds.push(source.resolves[item.key]); continue }
       report.reviewIds.push(record(item, 'review', { ...(item.target ? { targetId: item.target.id } : {}), applied: kept(item) }).id)
     } else if (op === 'remove') {
       const id = item.target?.id
       const table = id && work.get('transactions', id) ? 'transactions' as const : 'activities' as const
-      if (!id || !work.get(table, id) || matchedTargets.has(id)) { counts.duplicates++; continue }
+      if (!id || !work.get(table, id) || matchedTargets.has(id)) { tally('duplicate'); continue }
       const t = work.get('transactions', id)
       const mine = places.get(item.accountKey)?.accountId
       if (t && mine && otherSide(t, mine)) detach(t, mine)
       else work.remove(table, id)
-      counts.removed++
+      tally('removed')
       record(item, 'removed', { targetId: id, message: 'The source removed this entry.' })
-    } else if (item.kind === 'holding') { addFact(item); counts.created++ }
-    else if (item.kind === 'balance') counts[addBalance(item, op)]++
-    else if (item.kind === 'retirement') counts[addRetirement(item)]++
+    } else if (item.kind === 'holding') { addFact(item); tally('created') }
+    else if (item.kind === 'balance') tally(addBalance(item, op))
+    else if (item.kind === 'retirement') tally(addRetirement(item))
     else if (op === 'match' || op === 'update') {
       const d = decisions[item.key]
       const target = d?.do === 'match' ? d.targetId : item.target?.id
       if (!target || !change(item, target, op === 'match' ? 'matched' : 'updated')) { missing.items.push(item.key); continue }
-      if (op === 'match') { counts.duplicates++; report.matched++ } else counts.updated++
+      tally(op === 'match' ? 'matched' : 'updated')
     } else {
       const other = pairs.get(item.key)
       if (other && pair(item, other)) {
-        counts[byKey.has(other) || !there.has(other) ? 'created' : 'updated']++
-        if (byKey.has(other)) { done.add(other); counts.processed++; counts.created++ }
+        tally(byKey.has(other) || !there.has(other) ? 'created' : 'updated')
+        if (byKey.has(other)) { done.add(other); counts.processed++; tally('created') }
       } else if (other && decisions[item.key]?.do === 'pair') missing.items.push(item.key)
-      else { create(item); counts.created++ }
+      else { create(item); tally('created') }
     }
   }
   for (const e of batch.errors) {
     counts.processed++
-    counts.rejected++
+    tally('rejected')
     report.rejected.push({ message: e.message, ...(e.location ? { location: e.location } : {}) })
     work.addRecord({ id: createId(), batchId, kind: 'transaction', fingerprint: 'invalid|', original: e.original ?? null, outcome: 'rejected', message: e.message, ...(e.location ? { location: e.location } : {}) })
-    written++
+    state.written++
   }
 
-  if (written || source.kind === 'file') for (const write of minor) write()
+  if (state.written || source.kind === 'file') for (const write of minor) write()
 
-  /* Prices */
+}
+
+/** Prices from the batch, and from what holdings were worth. A price that is already there stays. */
+const applyPrices = (c: Ctx) => {
+  const { plan, batch, work, warn, index, ensureSecurity, prices, addPrice, facts } = c
   const involved = [...new Set(plan.accounts.flatMap((a) => (a.accountId ? [a.accountId] : [])))]
   let unpriced = 0
   for (const p of batch.prices ?? []) {
@@ -636,7 +673,14 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     if (added.length) work.put('holdings', { ...h, prices: [...h.prices, ...added].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) })
   }
 
-  /* Positions */
+}
+
+/** Shares the source states: where activity does not explain them, positions stand in for it. */
+function* applyPositions(c: Ctx) {
+  const {
+    input, limits, plan, data, now, createId, batch, today, decisions, work, batchId, report, warn, state, places, accountsUsed, since, lists, sinceOf,
+    facts, anchors,
+  } = c
   const placed: { accountId: string; date: ISODate; value: Cents }[] = []
   const factsOn = new Map<ISODate, typeof facts>()
   for (const f of facts) push(factsOn, f.date, f)
@@ -668,7 +712,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
   const unguessed = new Set(work.all('holdings').flatMap((h) => (limits.off?.has(h.accountId) || limits.only?.get(h.accountId)?.has(h.id) === false ? [h.id] : [])))
   const settling = settleSteps(work, statedCounts(input.known), { createId, now, fresh: counted, since: complete, batchId, plain: unguessed, ...(input.edited ? { edited: input.edited } : {}), ...(input.deleted ? { deleted: input.deleted } : {}) })
   let result = settling.next()
-  for (; !result.done; result = settling.next()) yield { step: 'saving', done: n, total: plan.items.length }
+  for (; !result.done; result = settling.next()) yield saving(c)
   const moves = result.value
   // Shares nobody had counted before are new to the account, unlike those that only change their day.
   const settled = moves.filter((s) => !s.added)
@@ -679,7 +723,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
   if (moves.some((s) => complete.has(s.holdingId) && s.shares.isPositive())) warn('Some shares were held before the first activity this source has. They are counted from before that day. When they were bought and what they were worth then is not known.')
   const before = facts.length ? new Set([...data.activities.map((a) => a.id), ...data.trades.map((t) => t.id)]) : new Set<string>()
   for (const [date, onDay] of [...factsOn].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    yield { step: 'saving', done: n, total: plan.items.length }
+    yield saving(c)
     const next = work.ledger()
     const book = investmentBook(next, date)
     const tradesOf = new Map<string, LedgerData['trades']>()
@@ -688,7 +732,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     for (const a of next.activities) if (a.holdingId) push(activitiesOf, a.holdingId, a)
     let at = 0
     for (const f of onDay) {
-      if (++at % 250 === 0) yield { step: 'saving', done: n, total: plan.items.length }
+      if (++at % 250 === 0) yield saving(c)
       const stated = dec(f.quantity)!
       const held = book.holdings.get(f.holdingId)!.held
       const gap = stated.minus(held)
@@ -700,7 +744,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
       const d = decisions[f.key]
       const wish = d?.do === 'import' ? d.position : undefined
       const add = (row: Partial<Activity> & { quantity: string; date: ISODate; kind: Activity['kind'] }, value: Cents) => {
-        const a = newPosition(createId(), { accountId: f.accountId, holdingId: f.holdingId, batchId, createdAt: now + order++, ...row })
+        const a = newPosition(createId(), { accountId: f.accountId, holdingId: f.holdingId, batchId, createdAt: now + state.order++, ...row })
         work.put('activities', a)
         placed.push({ accountId: f.accountId, date: a.date, value })
       }
@@ -741,7 +785,13 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     }
   }
 
-  /* Balances: a new account starts so that it agrees with what was stated; a known balance never changes unnoticed. */
+  return { placed, complete, holdingsOf, counted, moves, settled }
+}
+type Positions = ReturnType<typeof applyPositions> extends Generator<unknown, infer R> ? R : never
+
+/** Starting balances: a new account starts so that it agrees with what was stated; a known balance never changes unnoticed. */
+function* applyOpenings(c: Ctx, { placed, counted, settled }: Positions) {
+  const { input, limits, plan, data, unattended, batch, today, work, missing, warn, fresh, accountOf, accountsUsed, since, facts, cashFacts, valueOnly, anchors } = c
   const entryChanges: EntryChange[] = []
   for (const table of ['transactions', 'activities'] as const) for (const t of work.touched(table)) entryChanges.push({ ...(t.before ? { before: t.before } : {}), ...(t.after ? { after: t.after } : {}) })
   const startKnown = new Map<string, boolean>()
@@ -770,7 +820,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     work.put('accounts', { ...account, openingBalance: start.balance, openingDate: start.date })
     if (start.known) work.put('balanceSnapshots', { id: knownBalanceId(id), accountId: id, date: start.through ?? addDays(start.date, -1), balance: start.balance, source: 'user' })
   }
-  yield { step: 'saving', done: n, total: plan.items.length }
+  yield saving(c)
   /** With all activity and everything held, the starting cash is the only unknown, so it follows from the balance their source states. */
   const solved = new Map<string, StatedBalance>()
   /** Newest first. Also a balance that an earlier update stated in the same way. */
@@ -818,7 +868,10 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
       const { openingDate } = p?.outcomes.included ?? account
       const today0 = balances(onlyAccount(next, account.id), today)[account.id] - account.openingBalance
       const kept = { openingBalance: settledBy, openingDate, today: today0 + settledBy }
-      const { doubt: _d, ...rest } = p ?? { account, asOf, known: account.openingBalance, entries: 0, sameDay: 0, automatic: 'included' as const, outcomes: { added: kept, included: kept } }
+      const {
+        doubt: _d, ...rest } = p ?? { account, asOf, known: account.openingBalance, entries: 0, sameDay: 0, automatic: 'included' as const, outcomes: { added:
+        kept, included: kept },
+      }
       p = { ...rest, automatic: 'included', outcomes: { ...rest.outcomes, included: kept } }
     } else if (newShares || shares) {
       const now = balances(onlyAccount(next, account.id), today)[account.id]
@@ -867,11 +920,18 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     shifted.add(id)
   }
 
+  return { openings, startKnown, shifted, statedBalances, entryChanges }
+}
+type Opened = ReturnType<typeof applyOpenings> extends Generator<unknown, infer R> ? R : never
+
+/** The batch, its audit entry and the report. */
+function* finish(c: Ctx, { moves, holdingsOf }: Positions, { openings, startKnown, shifted, statedBalances, entryChanges }: Opened): Generator<ImportProgress, Tried> {
+  const { data, now, createId, source, today, work, batchId, missing, counts, report, state, fresh, accountsUsed, since, facts, anchors, held } = c
   /* The batch itself */
-  yield { step: 'saving', done: n, total: plan.items.length }
-  next = work.ledger()
-  const empty = !written && !moves.length && !shifted.size && source.kind === 'sync'
-  yield { step: 'saving', done: n, total: plan.items.length }
+  yield saving(c)
+  const next = work.ledger()
+  const empty = !state.written && !moves.length && !shifted.size && source.kind === 'sync'
+  yield saving(c)
   const byRecord = new Set([...report.transactionIds, ...report.activityIds])
   const undo = work.undo((table, id) => table === 'sourceAccounts' ? data.sourceAccounts.some((s) => s.id === id && s.accountId === work.get('sourceAccounts', id)?.accountId) : byRecord.has(id))
   // Noted even when nothing changed, because undoing must then leave the starting balance alone as well.
@@ -896,7 +956,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
   }
   if (source.run) work.put('syncRuns', { ...source.run, status: 'succeeded', finishedAt: source.run.finishedAt ?? now, ...(empty ? {} : { batchId }) })
 
-  yield { step: 'saving', done: n, total: plan.items.length }
+  yield saving(c)
 
   /* Report */
   const [was, is] = [balances(data, today), balances(next, today)]
@@ -906,7 +966,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress,
     const latest = [...list].sort((a, b) => (a.date < b.date ? 1 : -1))[0]
     report.reconciliations.push(reconcileBalance(next, { accountId, ...latest, source: source.kind === 'sync' ? 'provider' : 'statement' }, held, facts))
   }
-  yield { step: 'saving', done: n, total: plan.items.length }
+  yield saving(c)
   const changes = work.changes()
   if (!empty) {
     const detail: ImportAudit = { undo, repeats: true, report: { counts, matched: report.matched, declined: report.declined, conflicts: report.conflicts } }
@@ -933,7 +993,10 @@ const startOf = (own: LedgerData, account: Account, anchors: Anchor[], doubted: 
   const securities = account.kind === 'investment' && (facts.length > 0 || own.trades.length > 0 || own.activities.some((a) => a.holdingId))
   const usable = securities ? anchors.filter((a) => !a.opening) : anchors
   if (securities && !usable.length && anchors.length && cash === undefined)
-    return { balance: 0, date: [...dates, ...anchors.map((a) => a.date)].reduce((m, d) => (d < m ? d : m)), known: false, note: `Only an opening balance was stated for ${account.name}, and it includes its holdings. The starting cash was left unknown.` }
+    return {
+      balance: 0, date: [...dates, ...anchors.map((a) => a.date)].reduce((m, d) => (d < m ? d : m)), known: false, note: `Only an opening balance was stated
+      for ${account.name}, and it includes its holdings. The starting cash was left unknown.`,
+    }
   const latest = usable.filter((a) => a.opening).sort((a, b) => (a.date < b.date ? -1 : 1))[0] ?? [...usable].sort((a, b) => (a.date < b.date ? 1 : -1))[0]
   const cashDay = cash && [...cash.keys()].sort().at(-1)
   const first = (...more: ISODate[]) => [...dates, ...more].reduce((m, d) => (d < m ? d : m), more[0] ?? today)
@@ -948,7 +1011,10 @@ const startOf = (own: LedgerData, account: Account, anchors: Anchor[], doubted: 
   const start = first(...anchors.map((a) => addDays(a.date, 1)))
   const balance = latest.balance - clearedBalance(blank, account.id, latest.date)
   if (!latest.opening && !securities && doubted.some((d) => balance + clearedBalance(blank, account.id, d.date) !== d.balance))
-    return { balance: 0, date: first(latest.date), known: false, note: `The opening balance printed for ${account.name} does not fit its other balances and entries, and it was not confirmed. The starting balance was left unknown.` }
+    return {
+      balance: 0, date: first(latest.date), known: false, note: `The opening balance printed for ${account.name} does not fit its other balances and
+      entries, and it was not confirmed. The starting balance was left unknown.`,
+    }
   return { balance, date: start > latest.date ? latest.date : start, known: true, ...(start > latest.date ? { through: latest.date } : {}) }
 }
 
