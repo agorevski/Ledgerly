@@ -5,10 +5,9 @@ import type { SyncResult } from '@/integrations/sync'
 import { getProvider, ProviderError } from '@/integrations/core'
 import { applyRollback } from '@/integrations/pipeline'
 import { toast } from '@/ui'
-import { MANUAL, plainError } from './sources'
+import { failed } from '@/app/errors'
+import { MANUAL, plainError } from '@/app/sources'
 
-export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
-export const failed = (e: unknown) => void toast({ tone: 'error', message: messageOf(e) })
 
 export const synchronise = async (c: Connection, refresh = false): Promise<SyncResult | undefined> => {
   try {

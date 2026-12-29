@@ -1,14 +1,15 @@
 import { ExternalLink, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { href, navigate, useLedgerData } from '@/app'
+import { href, navigate } from '@/app'
 import { useLedger } from '@/core/store'
 import type { AccountKind, Connection, Institution } from '@/core/types'
 import { plural } from '@/core/text'
+import { isLiquid } from '@/engine'
 import { ProviderError, type ConnectAdvice, type IntegrationProvider, type SourceAccountInfo } from '@/integrations/core'
-import { connectAccounts, linkSource, releaseHeld, suggestAccounts, type AccountChoice } from '@/integrations/pipeline'
-import { AccountIcon, Button, Checkbox, Dialog, Money, Select, toast } from '@/ui'
-import { KIND_LABEL } from '../accounts/shared'
-import { messageOf, synchronise } from './actions'
+import { connectAccounts, releaseHeld, suggestAccounts, type AccountChoice } from '@/integrations/pipeline'
+import { AccountIcon, Button, Checkbox, Dialog, KIND_LABEL, Money, Select, toast } from '@/ui'
+import { messageOf } from '@/app/errors'
+import { synchronise } from './actions'
 
 const current = (id: string) => useLedger.getState().connections.find((c) => c.id === id)
 type Bank = Pick<Institution, 'name' | 'kind'>
@@ -97,7 +98,6 @@ export function ConnectDialog({ provider, advice, reconnect, onClose, onLinked }
   )
 }
 
-const deposit = (k?: AccountKind) => k === 'checking' || k === 'savings' || k === 'cash'
 const KINDS = (Object.keys(KIND_LABEL) as AccountKind[]).filter((k) => k !== 'asset')
 
 /** Decides which account each source account feeds. Used for a new connection and for accounts left unlinked. */
@@ -159,7 +159,7 @@ export function LinkAccountsDialog({ connection, infos, institution, first, onCl
       <ul className="ig-link list-lined">
         {infos.map((i) => {
           const s = suggested.get(i.externalId)!
-          const fits = accounts.filter((a) => a.kind !== 'asset' && (!i.kind || a.kind === i.kind || (deposit(i.kind) && deposit(a.kind))) && (!i.currency || !a.currency || a.currency === i.currency))
+          const fits = accounts.filter((a) => a.kind !== 'asset' && (!i.kind || a.kind === i.kind || (isLiquid(i.kind) && isLiquid(a.kind))) && (!i.currency || !a.currency || a.currency === i.currency))
           const chosen = s.list.find((x) => x.accountId === choice[i.externalId])
           const reasons = (id: string) => s.list.find((x) => x.accountId === id)?.reasons.join('. ')
           return (
@@ -182,36 +182,6 @@ export function LinkAccountsDialog({ connection, infos, institution, first, onCl
         })}
       </ul>
       {error && <p className="field-error" role="alert">{error}</p>}
-    </Dialog>
-  )
-}
-
-/** Points one source at another account. */
-export function MoveSourceDialog({ sourceId, onClose }: { sourceId: string; onClose: () => void }) {
-  const { sourceAccounts, accounts } = useLedgerData()
-  const source = sourceAccounts.find((s) => s.id === sourceId)
-  const [to, setTo] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  if (!source) return null
-  const options = accounts.filter((a) => a.kind !== 'asset' && a.id !== source.accountId && (!source.kind || a.kind === source.kind || (deposit(source.kind) && deposit(a.kind))))
-  const save = async () => {
-    if (!to) return setError('Choose an account.')
-    try {
-      await linkSource(source.id, to)
-      onClose()
-      const left = await releaseHeld([source.id])
-      toast(left ? `Linked. ${plural(left, 'entry', 'entries')} still ${left === 1 ? 'needs' : 'need'} your review.` : 'Linked. New entries go there from now on.')
-    } catch (e) { setError(messageOf(e)) }
-  }
-  return (
-    <Dialog
-      open onClose={onClose} onSubmit={() => void save()} size="sm" title={source.accountId ? 'Send to another account' : 'Link to an account'} description={source.name}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Link</Button></>}
-    >
-      <div className="stack-sm">
-        <Select label="Account" value={to} onChange={(v) => { setTo(v); setError(null) }} error={error} options={options.map((a) => ({ value: a.id, label: a.name, description: [KIND_LABEL[a.kind], a.institution].filter(Boolean).join(' · '), icon: <AccountIcon account={a} size="sm" /> }))} />
-        {source.accountId && <p className="hint">Only new entries go there. To move the entries already imported as well, merge the two accounts instead.</p>}
-      </div>
     </Dialog>
   )
 }

@@ -9,8 +9,8 @@ import { connectAccounts, heldRows, releaseHeld, storeSync } from '@/integration
 import { startCommand } from '@/integrations/providers/plaid/setup'
 import { planDelete } from '@/data/accounts'
 import { endConnection, removeImported } from './actions'
-import { flatten } from './Provenance'
-import { accountOrigins, entriesBySource } from './sources'
+import { accountOrigins, entriesBySource } from '@/app/sources'
+import { flatten } from '@/app/Provenance'
 
 const connection: Connection = { id: 'c', providerId: 'plaid', name: 'Bank', status: 'connected', createdAt: 1, schedule: 'daily', checkpoint: 'x' }
 const batch = (more: Partial<SourceBatch>): SourceBatch => ({

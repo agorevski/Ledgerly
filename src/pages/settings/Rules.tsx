@@ -7,7 +7,6 @@ import type { Rule, TextTest, TxClass } from '@/core/types'
 import { orderRules, ruleMatches } from '@/integrations/pipeline'
 import { Button, Card, CategoryIcon, Checkbox, Dialog, EmptyState, IconButton, Masked, MoneyInput, Select, TextField, useMoneyText } from '@/ui'
 import { save } from '@/app'
-import '../integrations/integrations.css'
 import { buildRule, moveRule, ruleErrors, ruleForm, type RuleForm } from './logic'
 
 const TYPES: Record<TxClass, string> = {

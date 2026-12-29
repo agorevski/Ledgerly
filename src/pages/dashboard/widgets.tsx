@@ -11,12 +11,8 @@ import {
   balances, budgetOverview, byCategory, byMonth, compareTx, goalStatus, insights, investmentSeries, monthFilter, monthReview, monthToDate,
   netWorthSeries, portfolio, summary, trackedFrom, worthChange, type BudgetStatus, type Forecast, type Insight, type Summary,
 } from '@/engine'
-import {
-  AccountIcon, Button, Card, CategoryIcon, EmptyState, Icon, IconButton, Masked, MerchantAvatar, Money, ProgressBar, Segmented,
-  toast, usePrivacy,
-} from '@/ui'
-import { EstimateNote, TrackedNote } from '../accounts/shared'
-import { completeOccurrence } from '../recurring/actions'
+import { AccountIcon, Button, Card, CategoryIcon, EmptyState, EstimateNote, Icon, IconButton, Masked, MerchantAvatar, Money, ProgressBar, Segmented, toast, TrackedNote, usePrivacy } from '@/ui'
+import { completeOccurrence } from '@/app/recurring'
 import { billsDue, billsOfMonth, totalOf, type BillRow } from './bills'
 
 export interface View {

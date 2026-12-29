@@ -1,4 +1,4 @@
-import { isActive } from '@/app/sync'
+import { isActive } from './sync'
 import type { BalanceSnapshot, Connection, LedgerData, SourceAccount, SyncRun } from '@/core/types'
 import type { Capability, SourceAccountInfo } from '@/integrations/core'
 

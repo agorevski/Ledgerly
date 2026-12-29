@@ -6,10 +6,9 @@ import { fmtDate, fmtMonth, monthEnd, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import { put, useLedger } from '@/core/store'
 import { byCategory, byDay, byMerchant, insights, summary, type Insight } from '@/engine'
-import { Card, CategoryIcon, EmptyState, Icon, IconButton, Masked, MerchantAvatar, Money, useMoneyText, usePrivacy } from '@/ui'
+import { Card, CategoryIcon, EmptyState, EstimateNote, Icon, IconButton, Masked, MerchantAvatar, Money, useMoneyText, usePrivacy } from '@/ui'
 import { annualReview, categoryChanges, elapsedDays, fmtSpan, type CategoryChange } from '@/engine'
 import { categoryParam, CompareNote, defineTable, Delta, drillTo as drill, NoActivity, RankedBars, Report, type ReportContext } from './parts'
-import { EstimateNote } from '../accounts/shared'
 import { EXPENSES, INCOME } from './spending'
 
 const TONE: Record<Insight['tone'], { tile: string; icon: string }> = {

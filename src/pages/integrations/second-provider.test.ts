@@ -8,7 +8,7 @@ import { connectAccounts } from '@/integrations/pipeline'
 import { endAtProvider } from './actions'
 import { connectWith, saveConnection } from './Connect'
 import { createSecondProvider } from './e2e/second-provider'
-import { viewOf } from './providers'
+import { viewOf } from '@/app/providers'
 
 const plaid: Connection = { id: 'bank', providerId: 'plaid', name: 'Bank', status: 'connected', createdAt: 1, schedule: 'daily' }
 const saved = (id: string) => useLedger.getState().connections.find((c) => c.id === id)

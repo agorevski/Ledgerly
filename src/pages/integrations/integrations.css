@@ -16,12 +16,6 @@
 .ig-head h3 { font-size: 15.5px }
 .ig-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; padding: 11px 14px; border-radius: var(--r-md); background: var(--warning-soft) }
 .ig-error > span { flex: 1 1 220px; min-width: 0 }
-.ig-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-top: 16px }
-.ig-actions > .field { flex: 0 1 220px }
-.ig-more { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border) }
-.ig-more > summary, .ig-original > summary { cursor: pointer; color: var(--text-2) }
-.ig-more > summary { font-weight: 500 }
-.ig-more h4 { margin: 16px 0 6px; font-size: 13.5px; color: var(--text-2) }
 .ig-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; padding: 9px 0 }
 .ig-line > .grow { flex-basis: 180px }
 .ig-chips { display: flex; flex-wrap: wrap; gap: 7px }
@@ -32,11 +26,5 @@
 .ig-spinner { flex: none; width: 18px; height: 18px; border: 2.5px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: ig-spin 900ms linear infinite }
 @keyframes ig-spin { to { transform: rotate(360deg) } }
 .ig-link > li { display: grid; gap: 10px; padding: 14px 0 }
-.ig-original { margin-top: 5px; font-size: 13px }
-.ig-original dl { display: grid; gap: 4px; margin-top: 6px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2) }
-.ig-original dl > div { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 12px }
-.ig-original dt { color: var(--text-3); overflow-wrap: anywhere }
-.ig-original dd { overflow-wrap: anywhere }
-.ig-provenance > ul > li, .ig-rows > li { padding: 10px 0 }
 .ig-reason { flex: 1 1 220px; text-align: right; font-size: 13.5px }
 .ig-service > .card-head > .card-aside { flex: none }

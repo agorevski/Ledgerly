@@ -7,12 +7,14 @@ import type { Connection, SyncRun } from '@/core/types'
 import { fmtStamp, plural } from '@/core/text'
 import { supports, type Capability, type ConnectAdvice, type IntegrationProvider, type ProviderSetup, type SetupAction, type SetupForm, type SetupView } from '@/integrations/core'
 import { Badge, Button, Card, confirm, IconButton, Menu, MerchantAvatar, Select, TextField, toast } from '@/ui'
-import { endAtProvider, failed, messageOf, synchronise, unlinked } from './actions'
-import { accountsAt, ConnectDialog, LinkAccountsDialog, MoveSourceDialog, saveConnection, type Linking } from './Connect'
+import { endAtProvider, synchronise, unlinked } from './actions'
+import { MoveSourceDialog } from '@/app/MoveSourceDialog'
+import { accountsAt, ConnectDialog, LinkAccountsDialog, saveConnection, type Linking } from './Connect'
 import { DisconnectDialog } from './Disconnect'
-import { isEnabled, useProviders, type Source } from './providers'
-import { capabilityLabels, infoOf, plainError, runningElsewhere } from './sources'
 import './integrations.css'
+import { failed, messageOf } from '@/app/errors'
+import { capabilityLabels, infoOf, plainError, runningElsewhere } from '@/app/sources'
+import { isEnabled, type Source, useProviders } from '@/app/providers'
 
 const importHref = (path: string[] = [], query = {}) => href('import', path, query)
 

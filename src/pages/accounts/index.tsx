@@ -7,15 +7,14 @@ import { money, pct } from '@/core/money'
 import type { Account, AccountKind, Cents } from '@/core/types'
 import { plural } from '@/core/text'
 import { isDebt, netWorth, sampleDates, worthAt, worthChange } from '@/engine'
-import { AccountIcon, Button, Card, EmptyState, IconButton, Menu, Money, ProgressBar, Stat, usePrivacy } from '@/ui'
+import { AccountIcon, Button, Card, Change, EmptyState, GROUPS, IconButton, inOrder, KIND_LABEL, Menu, Money, ProgressBar, Stat, TrackedNote, usePrivacy } from '@/ui'
 import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
 import { AccountDetail, usedTone, utilization } from './Detail'
 import { ReconcilePage } from './Reconcile'
-import { SourceBadge } from '../integrations/SourceBadge'
-import { accountOrigins, type AccountOrigin } from '../integrations/sources'
-import { Change, TrackedNote, GROUPS, inOrder, KIND_LABEL } from './shared'
 import './accounts.css'
+import { type AccountOrigin, accountOrigins } from '@/app/sources'
+import { SourceBadge } from '@/app/SourceBadge'
 
 export default function AccountsPage() {
   const { path } = useRoute()

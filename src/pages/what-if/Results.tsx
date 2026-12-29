@@ -5,8 +5,7 @@ import { fmtDate } from '@/core/dates'
 import { money0, pct } from '@/core/money'
 import type { ISODate } from '@/core/types'
 import type { WhatIf } from '@/engine'
-import { Badge, Card, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
-import { Callout } from '../cash-flow/Callout'
+import { Badge, Callout, Card, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import type { Horizon } from './draft'
 
 const months = (n: number | null) => (n === null ? 'Not known' : `${n.toFixed(1)} months`)

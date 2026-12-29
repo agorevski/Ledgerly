@@ -1,19 +1,18 @@
 import { DatabaseBackup, Info, Keyboard, Plug, SlidersHorizontal, Tags, TriangleAlert, WandSparkles } from 'lucide-react'
 import { lazy, Suspense, useEffect } from 'react'
-import { href, useRoute } from '@/app'
+import { href, SubNav, useRoute } from '@/app'
 import { keys } from '@/app/shortcuts'
 import { isActive } from '@/app/sync'
 import { useLedger } from '@/core/store'
 import { Card } from '@/ui'
 import { version } from '../../../package.json'
-import { SubNav } from '../reports/SubNav'
 import { Categories } from './Categories'
 import { DataSettings, useBackupAge } from './Data'
 import { General } from './General'
 import { bankState, privacyText } from './logic'
-import { useProvidersOf } from './providers'
 import { Rules } from './Rules'
 import './settings.css'
+import { useProvidersOf } from '@/app/providers'
 
 /** Loaded only when opened. */
 const Integrations = lazy(() => import('../integrations/Integrations'))

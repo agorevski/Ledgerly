@@ -8,14 +8,13 @@ import type { Transaction } from '@/core/types'
 import { download } from '@/core/text'
 import { transactionsToCsv } from '@/data/export'
 import { summary } from '@/engine'
-import { Button, Checkbox, EmptyState, Money } from '@/ui'
+import { Button, Checkbox, EmptyState, Money, useWindowed } from '@/ui'
 import { BulkBar } from './BulkBar'
 import { allTags, createMatcher, linkedDates, NO_CATEGORY, parseFilters, sortTransactions, type Lookup, type Sort, type SortKey } from './filters'
 import { ListRow, TableRow } from './rows'
 import { confirmReconciled, count, useLookup } from './shared'
 import { clearFilters, Toolbar } from './Toolbar'
 import './transactions.css'
-import { useWindowed } from './useWindowed'
 
 const open = (id: string) => openTransaction({ id })
 

@@ -129,11 +129,3 @@ th.tx-col-tags { width: 126px }
 @media (max-width: 480px) {
   .tx-split { grid-template-columns: minmax(0, 1fr) 104px 30px; gap: 6px }
 }
-
-/* Entries dated before a known balance */
-.tx-opening { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); font-size: 14px }
-.tx-opening > p:first-of-type { display: flex; gap: 9px }
-.tx-opening > p > svg { flex: none; margin-top: 2px; color: var(--accent-strong) }
-.tx-choice { display: flex; align-items: flex-start; gap: 10px; cursor: pointer }
-.tx-choice > input { flex: none; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--accent) }
-.tx-choice > span > span { display: block }

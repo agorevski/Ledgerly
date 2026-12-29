@@ -1,0 +1,6 @@
+.ig-original { margin-top: 5px; font-size: 13px }
+.ig-original dl { display: grid; gap: 4px; margin-top: 6px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2) }
+.ig-original dl > div { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 12px }
+.ig-original dt { color: var(--text-3); overflow-wrap: anywhere }
+.ig-original dd { overflow-wrap: anywhere }
+.ig-provenance > ul > li, .ig-rows > li { padding: 10px 0 }

@@ -6,8 +6,7 @@ import { fmtDate, fmtMonth, monthOf, monthStart } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Cents } from '@/core/types'
 import { baseDate, changeRatio, netWorthMonths, netWorthSeries, stepFor, worthChange, type Changed } from '@/engine'
-import { AccountIcon, Button, Card, EmptyState, Money, Segmented, Stat, usePrivacy } from '@/ui'
-import { Change, EstimateNote, GROUPS, inOrder, TrackedNote } from '../accounts/shared'
+import { AccountIcon, Button, Card, Change, EmptyState, EstimateNote, GROUPS, inOrder, Money, Segmented, Stat, TrackedNote, usePrivacy } from '@/ui'
 import './net-worth.css'
 
 export default function NetWorthPage() {

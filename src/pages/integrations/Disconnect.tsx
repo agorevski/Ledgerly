@@ -5,9 +5,10 @@ import { plural } from '@/core/text'
 import type { IntegrationProvider } from '@/integrations/core'
 import { Button, Dialog, toast } from '@/ui'
 import { useLedgerData } from '@/app'
-import { saveBackup } from '../settings/Backup'
-import { endAtProvider, endConnection, failed, messageOf, removeImported } from './actions'
-import { plainError } from './sources'
+import { endAtProvider, endConnection, removeImported } from './actions'
+import { failed, messageOf } from '@/app/errors'
+import { plainError } from '@/app/sources'
+import { saveBackup } from '@/app/backup'
 
 /** Also finishes a disconnection that the provider does not know about yet, and later takes out the entries of an ended connection. */
 export function DisconnectDialog({ connection: c, provider, onClose }: { connection: Connection; provider?: IntegrationProvider; onClose: () => void }) {

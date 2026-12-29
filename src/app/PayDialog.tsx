@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import { fmtDate, fmtRelative, todayISO } from '@/core/dates'
+import { fmtDate, fmtRelative } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { ISODate, Recurring } from '@/core/types'
 import { AccountIcon, Button, DatePicker, Dialog, MoneyInput, Select } from '@/ui'
-import { completeOccurrence, defaultPaidDate, skipOccurrence } from './actions'
+import { useToday } from './hooks'
+import { completeOccurrence, defaultPaidDate, skipOccurrence } from './recurring'
 
 /** Records one occurrence with a different amount, date or account. */
 export function PayDialog({ item, due, canSkip, onEdit, onClose }: {
@@ -15,7 +16,7 @@ export function PayDialog({ item, due, canSkip, onEdit, onClose }: {
   onClose: () => void
 }) {
   const accounts = useLedger((s) => s.accounts)
-  const today = todayISO()
+  const today = useToday()
   const [amount, setAmount] = useState<number | null>(item.amount)
   const [date, setDate] = useState(() => defaultPaidDate(due, today))
   const [accountId, setAccount] = useState(item.accountId)

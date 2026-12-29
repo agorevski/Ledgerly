@@ -1,15 +1,15 @@
 import { useMemo } from 'react'
 import { ArrowRight, Check, Pause, Pencil, Play, SkipForward, SquareX, Trash2 } from 'lucide-react'
-import { fmtDate, fmtDay, fmtRelative, todayISO } from '@/core/dates'
+import { fmtDate, fmtDay, fmtRelative } from '@/core/dates'
 import { pct } from '@/core/money'
 import { useLedger } from '@/core/store'
-import { openTransaction } from '@/app'
-import { changeRatio, monthlyEquivalent } from '@/engine'
+import { openTransaction, useToday } from '@/app'
+import { deleteRecurring, endRecurring, pauseRecurring, resumeRecurring, skipOccurrence } from '@/app/recurring'
+import { changeRatio, monthlyEquivalent, previewDates } from '@/engine'
 import { Sparkline } from '@/charts'
-import { Badge, Button, confirm, Dialog, FieldRow, MerchantAvatar, Money, usePrivacy } from '@/ui'
+import { Badge, Button, confirm, Dialog, FieldRow, FREQUENCY_LABELS, MerchantAvatar, Money, usePrivacy } from '@/ui'
 import type { Recurring } from '@/core/types'
-import { deleteRecurring, endRecurring, pauseRecurring, resumeRecurring, skipOccurrence } from './actions'
-import { FREQUENCY_LABELS, previewDates, priceHistory, yearlyCost, type SeriesStatus } from './logic'
+import { priceHistory, yearlyCost, type SeriesStatus } from './logic'
 import { StatusBadge } from './StatusBadge'
 
 export const confirmDelete = async (r: Recurring, linked: number) => {
@@ -28,7 +28,7 @@ export function DetailDialog({ item: r, status, onPay, onEdit, onClose }: {
   const accounts = useLedger((s) => s.accounts)
   const categories = useLedger((s) => s.categories)
   const hidden = usePrivacy()
-  const today = todayISO()
+  const today = useToday()
   const history = useMemo(() => priceHistory(transactions, r.id, today), [transactions, r.id, today])
   const linked = useMemo(() => transactions.filter((t) => t.recurringId === r.id).length, [transactions, r.id])
   const account = (id?: string) => accounts.find((a) => a.id === id)?.name ?? 'Deleted account'

@@ -6,9 +6,9 @@ import type { SourceAccount, SourceRecord } from '@/core/types'
 import { fmtStampDate } from '@/core/text'
 import { recordsOf } from '@/integrations/pipeline'
 import { Button, Dialog, Masked, usePrivacy } from '@/ui'
-import { useLedgerData } from '@/app'
-import { MANUAL } from './sources'
-import './integrations.css'
+import { useLedgerData } from './hooks'
+import './provenance.css'
+import { MANUAL } from '@/app/sources'
 
 const OUTCOME: Record<SourceRecord['outcome'], string> = {
   created: 'Added', updated: 'Changed an entry', matched: 'Confirmed an entry', duplicate: 'Already present', review: 'Waiting for review', rejected: 'Could not be used', removed: 'Taken out again',

@@ -4,9 +4,8 @@ import { href, navigate, openImport, setQuery } from '@/app'
 import { keys, runRedo, runUndo } from '@/app/shortcuts'
 import { useLedger } from '@/core/store'
 import type { Cents } from '@/core/types'
-import { Button, CategoryIcon, IconButton, Menu, MoneyInput, PopoverTrigger, Segmented, Select, Switch } from '@/ui'
+import { accountOption, Button, byOrder, CategoryIcon, categoryOption, IconButton, Menu, MoneyInput, PopoverTrigger, Segmented, Select, STATUS_LABEL, Switch } from '@/ui'
 import { NO_CATEGORY, type Filters, type Sort, type SortKey } from './filters'
-import { accountOption, byOrder, categoryOption, STATUS_LABEL } from './shared'
 
 const TYPES = [{ value: 'expense', label: 'Expenses' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfers' }]
 const SORTS: Record<SortKey, string> = { date: 'Date', payee: 'Merchant', category: 'Category', account: 'Account', status: 'Status', amount: 'Amount' }

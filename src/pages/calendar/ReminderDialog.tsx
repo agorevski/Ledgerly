@@ -3,7 +3,7 @@ import { Trash2 } from 'lucide-react'
 import { newId } from '@/core/store'
 import type { ISODate, Reminder } from '@/core/types'
 import { Button, Checkbox, DatePicker, Dialog, TextArea, TextField } from '@/ui'
-import { deleteReminder, saveReminder } from '../recurring/actions'
+import { deleteReminder, saveReminder } from '@/app/recurring'
 
 export function ReminderDialog({ item, date: initial, onClose }: { item?: Reminder; date: ISODate; onClose: () => void }) {
   const [title, setTitle] = useState(item?.title ?? '')

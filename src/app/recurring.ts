@@ -4,7 +4,7 @@ import type { ISODate, LedgerData, Recurring, Reminder, Transaction } from '@/co
 import { unattendedOpenings } from '@/data/opening'
 import { autopayDue, postOccurrence, realign, skipNext, suggestionKey, type Suggestion } from '@/engine'
 import { toast } from '@/ui'
-import { save } from '@/app'
+import { save } from './save'
 
 const find = (id: string) => useLedger.getState().recurring.find((r) => r.id === id)
 

@@ -5,9 +5,8 @@ import { fmtDate } from '@/core/dates'
 import { plural } from '@/core/text'
 import type { SourceActivity } from '@/integrations/core'
 import type { ItemKind } from '@/integrations/pipeline'
-import { Masked, Money } from '@/ui'
+import { Masked, Money, useWindowed } from '@/ui'
 import { KINDS, SOURCES } from '../investments/parts'
-import { useWindowed } from '../transactions/useWindowed'
 import { describe, originalFields, type Described, type SourceRow } from './logic'
 
 

@@ -1,24 +1,20 @@
 import { ArrowDown, Copy, NotebookPen, Repeat, Split, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { href, navigate, openTransaction, save, type TransactionDialogProps, useLedgerData, useMedia, useToday } from '@/app'
+import { href, navigate, OpeningNote, openTransaction, save, type TransactionDialogProps, useLedgerData, useMedia, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { newId, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { Frequency, Transaction, TxType } from '@/core/types'
-import { openingChanges, planOpenings } from '@/data/opening'
+import { openingChanges, type OpeningChoices, openingResult, planOpenings, sentences, undecided } from '@/data/opening'
 import { createClassifier } from '@/integrations/pipeline/classify'
-import {
-  Button, confirm, DatePicker, Dialog, EmptyState, IconButton, MoneyInput, Segmented, Select, Switch, TextArea, usePrivacy,
-} from '@/ui'
+import { accountOption, Button, byOrder, categoryOption, confirm, DatePicker, Dialog, EmptyState, IconButton, MoneyInput, Segmented, Select, STATUS_OPTIONS, Switch, TextArea, usePrivacy } from '@/ui'
 import { allTags } from './filters'
 import { remainder, toForm, toRecurring, toTransaction, usualCategory, validateForm, type FormState } from './form'
-import { openingResult, sentences, undecided, type OpeningChoices } from './opening'
-import { Provenance } from '../integrations/Provenance'
-import { OpeningNote } from './OpeningNote'
 import { PayeeField } from './PayeeField'
-import { accountOption, byOrder, categoryOption, confirmReconciled, deleteTransactions, STATUS_OPTIONS, useLookup } from './shared'
+import { confirmReconciled, deleteTransactions, useLookup } from './shared'
 import { SplitEditor } from './SplitEditor'
 import { TagInput } from './TagInput'
 import './transactions.css'
+import { Provenance } from '@/app/Provenance'
 
 const TYPES: { value: TxType; label: string }[] = [
   { value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfer' },

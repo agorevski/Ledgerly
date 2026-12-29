@@ -4,10 +4,9 @@ import { BarChart, Legend, LineChart } from '@/charts'
 import { addDays, diffDays, fmtDate, fmtMonth, monthEnd, monthOf, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import { byCategory, investmentReturn, investmentSeries, netWorthSeries, portfolio, summary, type Step, type Summary } from '@/engine'
-import { AccountIcon, Button, Card, CategoryIcon, EmptyState, Money, Segmented, usePrivacy } from '@/ui'
+import { AccountIcon, Button, Card, CategoryIcon, EmptyState, EstimateNote, Money, Segmented, TrackedNote, usePrivacy } from '@/ui'
 import { buckets, cashFlowReport, categoryChanges, fmtSpan, investmentMonths, netWorthReport, summariseBuckets, yearOverYear, type CategoryChange, type CashFlowLine, type Span, type YearRow } from '@/engine'
 import { categoryParam, CompareNote, defineTable, Delta, Figure, Figures, NoActivity, Report, type ReportContext } from './parts'
-import { EstimateNote, TrackedNote } from '../accounts/shared'
 import { EXPENSES, INCOME } from './spending'
 
 const stepFor = ({ from, to }: Span): Step => (diffDays(from, to) <= 120 ? 'day' : diffDays(from, to) <= 1100 ? 'week' : 'month')
