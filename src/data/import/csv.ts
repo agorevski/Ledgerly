@@ -207,7 +207,7 @@ export const csvToDrafts = (table: CsvTable, mapping: CsvMapping): Pick<ParsedIm
 
   rows.forEach((row, i) => {
     const line = table.lines[mapping.headerRow + 1 + i]
-    const fail = (message: string) => errors.push({ line, message, raw: row.join(table.delimiter) })
+    const fail = (message: string) => void errors.push({ line, message, raw: row.join(table.delimiter) })
     const rawDate = read(row, mapping.date)
     const date = parseDate(rawDate, mapping.dateOrder)
     if (!date) return fail(rawDate ? `"${rawDate}" is not a valid date` : 'The date is missing')

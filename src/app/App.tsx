@@ -23,16 +23,16 @@ const loadTransactionDialog = () => import('@/pages/transactions/TransactionDial
 const TransactionDialog = lazy(loadTransactionDialog)
 
 class ErrorBoundary extends Component<{ children: ReactNode; onClose?: () => void }, { error: Error | null }> {
-  state: { error: Error | null } = { error: null }
+  override state: { error: Error | null } = { error: null }
   static getDerivedStateFromError = (error: Error) => ({ error })
-  componentDidCatch(error: Error) {
+  override componentDidCatch(error: Error) {
     // A dialog that fails must not leave the app stuck behind it.
     if (this.props.onClose) {
       toast({ tone: 'error', message: `That window could not be opened: ${error.message}` })
       this.props.onClose()
     }
   }
-  render() {
+  override render() {
     const { error } = this.state
     if (!error) return this.props.children
     if (this.props.onClose) return null

@@ -23,7 +23,10 @@ export const synchronise = async (c: Connection, refresh = false): Promise<SyncR
       toast({ id: `sync-${c.id}`, message: `${c.name} is up to date${parts.length ? `: ${parts.join(', ')}` : '. Nothing new.'}` })
     }
     return result
-  } catch (e) { failed(e) }
+  } catch (e) {
+    failed(e)
+    return undefined
+  }
 }
 
 /**
