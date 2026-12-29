@@ -5,14 +5,14 @@ import { keys, runRedo, runUndo } from '@/app/shortcuts'
 import { useLedger } from '@/core/store'
 import type { Cents } from '@/core/types'
 import { accountOption, Button, byOrder, CategoryIcon, categoryOption, IconButton, Menu, MoneyInput, PopoverTrigger, Segmented, Select, STATUS_LABEL, Switch } from '@/ui'
-import { NO_CATEGORY, type Filters, type Sort, type SortKey } from './filters'
+import { FILTER_KEYS, NO_CATEGORY, type Filters, type Sort, type SortKey } from './filters'
 
 const TYPES = [{ value: 'expense', label: 'Expenses' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfers' }]
 const SORTS: Record<SortKey, string> = { date: 'Date', payee: 'Merchant', category: 'Category', account: 'Account', status: 'Status', amount: 'Amount' }
 const inUnits = (c: Cents | null) => (c === null ? null : c / 100)
 
 export const clearFilters = () =>
-  setQuery({ q: null, category: null, account: null, type: null, status: null, tags: null, min: null, max: null, payee: null, from: null, to: null })
+  setQuery(Object.fromEntries(FILTER_KEYS.map((k) => [k, null])))
 
 export interface ToolbarProps {
   filters: Filters

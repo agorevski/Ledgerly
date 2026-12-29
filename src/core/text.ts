@@ -34,6 +34,11 @@ export const merchantKey = (payee: string): string => {
   return k
 }
 
+/** Words of a search, each of which must appear for a match. */
+export const searchTerms = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean)
+/** `text` must already be lower case. */
+export const matchesTerms = (text: string, terms: string[]) => terms.every((w) => text.includes(w))
+
 /** Money in is positive and spending negative. Transfers show their size. */
 export const signedAmount = (t: Pick<Transaction, 'type' | 'amount'>): Cents => (t.type === 'expense' ? -t.amount : t.amount)
 

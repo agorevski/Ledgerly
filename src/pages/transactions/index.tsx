@@ -10,7 +10,7 @@ import { transactionsToCsv } from '@/data/export'
 import { summary } from '@/engine'
 import { Button, Checkbox, EmptyState, Money, useWindowed } from '@/ui'
 import { BulkBar } from './BulkBar'
-import { allTags, createMatcher, linkedDates, NO_CATEGORY, parseFilters, sortTransactions, type Lookup, type Sort, type SortKey } from './filters'
+import { allTags, createMatcher, FILTER_KEYS, linkedDates, NO_CATEGORY, parseFilters, sortTransactions, type Lookup, type Sort, type SortKey } from './filters'
 import { ListRow, TableRow } from './rows'
 import { confirmReconciled, count, useLookup } from './shared'
 import { clearFilters, Toolbar } from './Toolbar'
@@ -90,7 +90,7 @@ export default function TransactionsPage() {
     )
   }
   const outside = matching.length - shown.length
-  const filtered = [...query.keys()].some((k) => ['q', 'category', 'account', 'type', 'status', 'tags', 'min', 'max', 'payee', 'from', 'to'].includes(k))
+  const filtered = FILTER_KEYS.some((k) => query.has(k))
   const showAll = () => setRange({ preset: 'all' })
   return (
     <div className="page tx-page">

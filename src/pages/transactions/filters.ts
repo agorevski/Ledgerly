@@ -1,9 +1,12 @@
 import type { Account, Category, Cents, Transaction, TxStatus, TxType } from '@/core/types'
-import { signedAmount } from '@/core/text'
+import { matchesTerms, searchTerms, signedAmount } from '@/core/text'
 import { compareTx, payeeKey, txEffect } from '@/engine'
 
 /** Category filter value for transactions without a category. */
 export const NO_CATEGORY = 'none'
+
+/** Query keys that narrow the list, including dates from a link. */
+export const FILTER_KEYS = ['q', 'category', 'account', 'type', 'status', 'tags', 'min', 'max', 'payee', 'from', 'to'] as const
 
 export interface Filters {
   q: string
@@ -59,7 +62,7 @@ const searchText = (t: Transaction, { accounts, categories }: Lookup) =>
   ].filter(Boolean).join('\n').toLowerCase()
 
 export const createMatcher = (f: Filters, lookup: Lookup) => {
-  const terms = f.q.toLowerCase().split(/\s+/).filter(Boolean)
+  const terms = searchTerms(f.q)
   const tags = new Set(f.tags)
   const payee = payeeKey(f.payee)
   return (t: Transaction): boolean => {
@@ -76,8 +79,7 @@ export const createMatcher = (f: Filters, lookup: Lookup) => {
     if ((f.min !== null && size < f.min) || (f.max !== null && size > f.max)) return false
     if (tags.size && !t.tags.some((x) => tags.has(x))) return false
     if (!terms.length) return true
-    const text = searchText(t, lookup)
-    return terms.every((w) => text.includes(w))
+    return matchesTerms(searchText(t, lookup), terms)
   }
 }
 
