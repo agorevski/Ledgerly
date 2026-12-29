@@ -66,15 +66,16 @@ If no credential store works, nothing is saved elsewhere and Plaid stays off. Pa
 ## Published fund data
 
 `npm run preview` and `npm run dev` also answer under `/api/exposure`, at Ledgerly's own address. The Exposure page reads the tables in
-`data/exposure` there, and **Get published data** opens a terminal with GitHub Copilot CLI, Claude Code or OpenCode. The code is in
+`data/exposure` there, and **Get published data** writes the funds to a request file and shows the command that starts GitHub Copilot CLI,
+Claude Code or OpenCode with it. You run that command yourself: the server never starts a program. The code is in
 [`exposure-server.ts`](../tools/exposure-server.ts). A copy of Ledgerly on another host or behind another address does not have this. It uses the
 figures it was built with, or the last ones it read.
 
 | Threat | Protection |
 | --- | --- |
 | Other computers | Only connections from this computer are answered, whatever address the server listens on |
-| Other websites | `Host` must be `localhost` or `127.0.0.1` with the server's port, and `Origin` must match it. Opening a tool always needs an `Origin` |
-| A page that runs its own command | It can only choose one of the three tools. The command is fixed, and symbols and names go into a file, `data/exposure-request-*.json` |
+| Other websites | `Host` must be `localhost` or `127.0.0.1` with the server's port, and `Origin` must match it. Writing a request always needs an `Origin` |
+| A page that slips something into the command | It can only choose one of the three tools. The command is fixed, and symbols and names go into a file, `data/exposure-request-*.json` |
 | Harmful symbols or names | Symbols must fit a strict pattern. Names lose control characters and are cut at 160 characters. One request has at most 200 funds and 256 KB |
 | Damaged or replaced tables | Links and files over 16 MB are refused. Every row is checked by the server and again by the app |
 | Funds that show where you work | Rows with `yes` in the column `local` are left out of the built app. **They are public once committed** |
@@ -107,8 +108,8 @@ The service's own pages get their policy as a header and cannot be framed.
   ledger and use the pairing. On a shared computer, open Ledgerly from an HTTPS address that you control, and start the service with `--origin`
   and that address.
 - **Any program on this computer, also another user's, can use the fund data server while it runs.** The checks above stop websites, not programs,
-  which can send any header. Such a program can read the tables, local rows included, and open the AI tool in a terminal as you, with symbols and
-  names of its choice. It cannot change the command.
+  which can send any header. Such a program can read the tables, local rows included, and write request files with symbols and names of its
+  choice. It cannot change the command, and nothing runs until you run it.
 - **The AI tool runs with your rights** and reads web pages and documents that could try to mislead it. It is told to treat them as data, which is
   not a guarantee. What it asks before acting depends on its own settings.
 - **In Sandbox, a program on `[::1]` can intercept the return from a bank's sign-in**, if you entered the `localhost` redirect address. It gets

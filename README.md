@@ -118,7 +118,7 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 | `src/ui`, `src/charts`, `src/styles` | Interface components, SVG charts and design tokens |
 | `src/app` | Navigation, search, notifications and first-run setup |
 | `src/pages` | One folder per section |
-| `tools` | Checker for the fund data, and the part of the local server that reads it and opens your AI tool |
+| `tools` | Checker for the fund data, and the part of the local server that reads it and gives the command for your AI tool |
 | `.github/skills` | Instructions for AI tools that look up fund data |
 
 Built with React, TypeScript, Vite, Dexie and Zustand. Money is stored as whole cents to avoid rounding errors.
@@ -134,7 +134,7 @@ SEC filings and issuer documents and labelled with date and source. For other fu
 1. Install and sign in to GitHub Copilot CLI, Claude Code or OpenCode, and install [uv](https://docs.astral.sh/uv/). Ledgerly must be
    running from this folder. The SEC requires a contact email, so add `export EDGAR_IDENTITY="Ledgerly fund research <email>"` to your shell's startup file and
    start Ledgerly from a new terminal. On Windows, set it as a user environment variable.
-2. On the Exposure page, choose **Get published data** for a fund, or **Update all**. Your AI tool opens in a terminal and
+2. On the Exposure page, choose **Get published data** for a fund, or **Update all**, and run the command it shows in a terminal. Your AI tool
    runs scripts that calculate the figures from SEC filings and the files of some issuers. It then looks in the issuer's documents for what is missing.
 3. When it has finished, choose **Refresh** to see which holdings can use the new figures.
 

@@ -1,26 +1,20 @@
-import { spawn as nodeSpawn, type SpawnOptions } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { accessSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
+import { fromDate } from '../src/core/dates.ts'
 import { SYMBOL } from '../src/data/exposure-format.ts'
 import { readTables, TABLES, type Entry, type TableName } from '../src/data/fund-table.ts'
+import { CLIS, type Cli } from '../src/data/fund-tools.ts'
 
 /**
- * Lets the app read data/exposure/stocks.csv and funds.csv as they are now, and open a coding CLI that collects missing ones.
- * A web page can start a program through this, so: only the app's own page on this computer may call it, and nothing the
- * page sends ever becomes part of a command. Fund symbols and names travel in a request file, whose name the server makes up.
+ * Lets the app read data/exposure/stocks.csv and funds.csv as they are now, and write a request file for a coding CLI that collects missing ones,
+ * with the command that starts it. Only the app's own page on this computer may call it. Nothing the page sends ever becomes part of the command:
+ * fund symbols and names travel in the request file, whose name the server makes up. The user runs the command.
  */
 const promptFor = (requestFile: string) => `Read .github/skills/fund-data/SKILL.md and follow it for the funds listed in data/${requestFile}.`
-
-export const CLIS = [
-  { id: 'copilot', label: 'GitHub Copilot CLI', args: ['-i'] },
-  { id: 'claude', label: 'Claude Code', args: [] },
-  { id: 'opencode', label: 'OpenCode', args: ['--prompt'] },
-] as const
-type Cli = (typeof CLIS)[number]
 
 const API = '/api/exposure'
 const MAX_BODY = 256 * 1024
@@ -30,48 +24,12 @@ const REQUEST_FILE = /^exposure-request(-[\d-]+)?\.json$/
 const DAY_MS = 24 * 60 * 60 * 1000
 const MAX_NAME = 160
 
-/** The part of a child process that is needed here. */
-export interface Child {
-  once(event: 'error', listener: (error: Error) => void): unknown
-  once(event: 'exit', listener: (code: number | null) => void): unknown
-  unref(): void
-}
-
 export interface Options {
   /** The repository. */
   root: string
   platform: NodeJS.Platform
-  env: NodeJS.ProcessEnv
-  spawn: (file: string, args: string[], options: SpawnOptions) => Child
-  /** The full path of a program, or undefined when it is not installed. */
-  find: (name: string) => string | undefined
   now: () => Date
-  /** How long a terminal that keeps running may take to fail. */
-  settleMs: number
 }
-
-const envValue = (env: NodeJS.ProcessEnv, name: string) =>
-  env[name] ?? Object.entries(env).find(([k]) => k.toUpperCase() === name)?.[1]
-
-export const finder = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => (name: string): string | undefined => {
-  const windows = platform === 'win32'
-  const endings = !windows || /\.exe$/i.test(name) ? [''] : (envValue(env, 'PATHEXT') || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
-  // A relative entry would depend on the folder the server was started in.
-  for (const dir of (envValue(env, 'PATH') ?? '').split(delimiter).filter(isAbsolute)) {
-    for (const ending of endings) {
-      const file = join(dir, name + ending)
-      try {
-        // Windows lists wt.exe as a special link that cannot be followed.
-        if (windows) { if (!lstatSync(file).isDirectory()) return file }
-        else if (statSync(file).isFile()) { accessSync(file, constants.X_OK); return file }
-      } catch { /* not here */ }
-    }
-  }
-  return undefined
-}
-
-const localDay = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 /** False when a folder is missing. Throws when it, or a folder above it, is a link that leads elsewhere. */
 const isOwnDir = (root: string, ...path: string[]) => {
@@ -122,7 +80,7 @@ const versionOf = (root: string) => TABLES.map((table) => {
 }).join(' ')
 
 /** A day of slack, because a row may come from a time zone that is ahead. */
-const buildDay = (now: Date) => localDay(new Date(now.getTime() + DAY_MS))
+const buildDay = (now: Date) => fromDate(new Date(now.getTime() + DAY_MS))
 
 const FUND_DATA = 'virtual:fund-data'
 /** The rows that go into the app. Local ones are left out here, so they never get near the bundle. */
@@ -176,7 +134,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 /** Invisible and control characters become spaces, so a name stays one plain line for whoever reads the file. */
 const cleanName = (name: string) => [...name.replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()].slice(0, MAX_NAME).join('').trim()
 
-const parseLaunch = (body: unknown) => {
+const parseRequest = (body: unknown) => {
   const cli = isObject(body) ? CLIS.find((c) => c.id === body.cli) : undefined
   if (!isObject(body) || !cli) throw new HttpError(400, 'Choose one of the listed tools.')
   if (!Array.isArray(body.symbols) || body.symbols.length < 1 || body.symbols.length > MAX_FUNDS) throw new HttpError(400, `Choose 1 to ${MAX_FUNDS} funds.`)
@@ -190,7 +148,7 @@ const parseLaunch = (body: unknown) => {
   return { cli, funds: [...funds.values()] }
 }
 
-/** One file for each launch, so that a second one does not replace what the first tool has yet to read. */
+/** One file for each request, so that a second one does not replace what the first tool has yet to read. */
 const writeRequest = (root: string, now: Date, funds: { symbol: string; name: string }[]) => {
   const dir = join(root, 'data')
   if (!isOwnDir(root, 'data')) mkdirSync(dir)
@@ -199,119 +157,29 @@ const writeRequest = (root: string, now: Date, funds: { symbol: string; name: st
     try { if (now.getTime() - lstatSync(file).mtimeMs > DAY_MS) rmSync(file) } catch { /* tidying up can wait */ }
   }
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map((n) => String(n).padStart(2, '0')).join('')
-  const name = `exposure-request-${localDay(now)}-${time}-${String(randomInt(1e6)).padStart(6, '0')}.json`
+  const name = `exposure-request-${fromDate(now)}-${time}-${String(randomInt(1e6)).padStart(6, '0')}.json`
   // wx never writes to something that exists, such as a link.
-  writeFileSync(join(dir, name), `${JSON.stringify({ requestedOn: localDay(now), funds }, null, 2)}\n`, { flag: 'wx' })
+  writeFileSync(join(dir, name), `${JSON.stringify({ requestedOn: fromDate(now), funds }, null, 2)}\n`, { flag: 'wx' })
   return name
 }
 
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
-const posixCommand = (root: string, program: string, cli: Cli, prompt: string) =>
-  `cd ${quote(root)} && ${[program, ...cli.args, quote(prompt)].join(' ')}`
 
 /** For the user to copy. On Windows it is two lines, because PowerShell and cmd join commands differently. */
 export const copyableCommand = (platform: NodeJS.Platform, root: string, cli: Cli, prompt: string) =>
-  platform === 'win32' ? `pushd "${root}"\n${[cli.id, ...cli.args, `"${prompt}"`].join(' ')}` : posixCommand(root, cli.id, cli, prompt)
+  platform === 'win32' ? `pushd "${root}"\n${[cli.id, ...cli.args, `"${prompt}"`].join(' ')}`
+    : `cd ${quote(root)} && ${[cli.id, ...cli.args, quote(prompt)].join(' ')}`
 
-const LINUX_TERMINALS: [name: string, ...before: string[]][] = [
-  ['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['ptyxis', '--'], ['kgx', '--'], ['konsole', '-e'], ['xfce4-terminal', '-x'],
-  ['mate-terminal', '-x'], ['ghostty', '-e'], ['kitty'], ['alacritty', '-e'], ['wezterm', 'start', '--'], ['foot'], ['xterm', '-e'],
-]
-
-/** Constant: the folder and the command arrive as arguments. Afterwards, or after Ctrl+C, a normal shell stays open. */
-const KEEP_OPEN = 'cd "$1" || exit 1; shift; trap : INT; "$@"; trap - INT; exec "${SHELL:-/bin/sh}"'
-
-const APPLESCRIPT = ['on run argv', 'tell application "Terminal"', 'do script (item 1 of argv)', 'activate', 'end tell', 'end run']
-
-interface Start { file: string; args: string[]; options?: SpawnOptions; /** The program ends by itself once the terminal is open. */ ends?: boolean }
-
-/** The ways to open a terminal on this computer, best first. */
-const terminals = ({ root, platform, env, find }: Options): { reason: string } | { starts: (cli: Cli, program: string, prompt: string) => Start[] } => {
-  if (/[\p{Cc}]/u.test(root)) return { reason: 'The name of the Ledgerly folder contains characters that a terminal cannot use.' }
-  if (platform === 'darwin') {
-    const file = find('osascript')
-    if (!file) return { reason: 'The Terminal app cannot be opened from here.' }
-    return { starts: (cli, program, prompt) => [{ file, ends: true, args: [...APPLESCRIPT.flatMap((line) => ['-e', line]), posixCommand(root, quote(program), cli, prompt)] }] }
-  }
-  if (platform === 'win32') {
-    const wt = find('wt.exe')
-    const cmd = find('cmd.exe')
-    if (!cmd) return { reason: 'No terminal was found on this computer.' }
-    // The folder is passed as the working directory only, so no quoting rules apply to it.
-    return {
-      starts: (cli, _, prompt) => [
-        ...(wt ? [{ file: wt, args: ['-d', '.', 'cmd.exe', '/k', cli.id, ...cli.args, prompt] }] : []),
-        { file: cmd, ends: true, args: ['/d', '/c', 'start', '""', 'cmd.exe', '/k', cli.id, ...cli.args, `"${prompt}"`], options: { windowsVerbatimArguments: true, windowsHide: true } },
-      ],
-    }
-  }
-  if (platform !== 'linux' && !platform.endsWith('bsd')) return { reason: 'Opening a terminal is not supported on this system.' }
-  if (!env.DISPLAY && !env.WAYLAND_DISPLAY) return { reason: 'Ledgerly was started without access to a desktop, so it cannot open a window.' }
-  const found = LINUX_TERMINALS.flatMap(([name, ...before]) => { const file = find(name); return file ? [{ file, before }] : [] })
-  if (!found.length) return { reason: 'No terminal was found on this computer.' }
-  return { starts: (cli, program, prompt) => found.map(({ file, before }) => ({ file, args: [...before, '/bin/sh', '-c', KEEP_OPEN, 'sh', root, program, ...cli.args, prompt] })) }
-}
-
-/** Without what npm and Vite add for themselves: NODE_ENV=production, for one, makes `npm ci` skip packages. */
-const terminalEnv = (env: NodeJS.ProcessEnv) =>
-  Object.fromEntries(Object.entries(env).filter(([k]) => !/^(npm_.*|INIT_CWD|NODE_ENV|VITE_.*)$/i.test(k)))
-
-/** Less than the 20 seconds that the app waits for an answer. */
-const OSASCRIPT_MS = 15_000
-
-const start = (o: Options, { file, args, options, ends }: Start) => new Promise<boolean>((done) => {
-  try {
-    const child = o.spawn(file, args, {
-      cwd: o.root, env: terminalEnv(o.env), stdio: 'ignore', shell: false,
-      // On Windows a separate process group would switch Ctrl+C off in the terminal. It survives the server without one.
-      detached: o.platform !== 'win32',
-      ...options,
-    })
-    // macOS may first ask the user for permission, and only then says whether it worked.
-    const timer = setTimeout(() => done(!ends || o.platform !== 'darwin'), ends && o.platform === 'darwin' ? OSASCRIPT_MS : o.settleMs)
-    child.once('error', () => { clearTimeout(timer); done(false) })
-    child.once('exit', (code) => { clearTimeout(timer); done(code === 0) })
-    child.unref()
-  } catch { done(false) }
-})
-
-export const createExposureHandler = (options: Options) => {
-  const { root, platform, find, now } = options
-  let launching = false
-
-  const launcher = () => {
-    const t = terminals(options)
-    return {
-      clis: CLIS.map(({ id, label }) => ({ id, label, installed: find(id) !== undefined })),
-      canOpen: !('reason' in t),
-      ...('reason' in t ? { reason: t.reason } : {}),
-    }
-  }
-
-  const launch = async (body: unknown) => {
-    const { cli, funds } = parseLaunch(body)
-    if (launching) throw new HttpError(409, 'A terminal is already being opened.')
-    launching = true
-    try {
-      const prompt = promptFor(writeRequest(root, now(), funds))
-      const command = copyableCommand(platform, root, cli, prompt)
-      const program = find(cli.id)
-      if (!program) return { opened: false, command, reason: `${cli.label} is not installed on this computer.` }
-      const t = terminals(options)
-      if ('reason' in t) return { opened: false, command, reason: t.reason }
-      for (const way of t.starts(cli, program, prompt)) if (await start(options, way)) return { opened: true, command }
-      return {
-        opened: false, command,
-        reason: platform === 'darwin' ? 'Terminal did not open. macOS may need your permission in Privacy & Security > Automation.' : 'The terminal did not open.',
-      }
-    } finally { launching = false }
+export const createExposureHandler = ({ root, platform, now }: Options) => {
+  const request = (body: unknown) => {
+    const { cli, funds } = parseRequest(body)
+    return { command: copyableCommand(platform, root, cli, promptFor(writeRequest(root, now(), funds))) }
   }
 
   const routes: Record<string, { method: 'GET' | 'POST'; run: (req: IncomingMessage) => unknown }> = {
-    [API]: { method: 'GET', run: () => readFunds(root, localDay(now())) },
+    [API]: { method: 'GET', run: () => readFunds(root, fromDate(now())) },
     [`${API}/version`]: { method: 'GET', run: () => ({ version: versionOf(root) }) },
-    [`${API}/launcher`]: { method: 'GET', run: launcher },
-    [`${API}/launch`]: { method: 'POST', run: async (req) => launch(await readBody(req)) },
+    [`${API}/request`]: { method: 'POST', run: async (req) => request(await readBody(req)) },
   }
 
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
@@ -344,9 +212,7 @@ export const createExposureHandler = (options: Options) => {
 export const exposureServer = (): Plugin => {
   const root = fileURLToPath(new URL('..', import.meta.url)).replace(/(?<=[^\\/:])[\\/]$/, '')
   let building = false
-  const handler = createExposureHandler({
-    root, platform: process.platform, env: process.env, spawn: nodeSpawn, find: finder(process.platform, process.env), now: () => new Date(), settleMs: 1500,
-  })
+  const handler = createExposureHandler({ root, platform: process.platform, now: () => new Date() })
   return {
     name: 'ledgerly-exposure-server',
     // By default Vite lets pages on every other local port read what it serves, which in development includes data/.

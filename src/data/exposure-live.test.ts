@@ -126,13 +126,13 @@ test('an unreadable table leaves the last good copies in place', async () => {
   expect(a.findReference('PLAN-1')).toBeDefined()
 })
 
-test('a launch that takes too long is not reported as a stopped server, and may take a minute', async () => {
+test('a launch gives the command to run, and every tool can be chosen', async () => {
   const a = await visit()
-  const limit = vi.spyOn(AbortSignal, 'timeout')
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('timed out', 'TimeoutError') }))
-  expect(await a.launch('claude', [])).toMatchObject({ ok: false, offline: false, timedOut: true })
-  expect(limit.mock.calls[0][0]).toBeGreaterThan(60_000)
-  limit.mockRestore()
+  vi.stubGlobal('fetch', reply({ command: 'copilot -i "Read it"' }))
+  expect(await a.launch('copilot', [{ symbol: 'VTI', name: 'Total' }])).toEqual({ ok: true, value: { opened: false, command: 'copilot -i "Read it"' } })
+  const launcher = await a.getLauncher()
+  expect(launcher.ok && launcher.value.canOpen).toBe(false)
+  expect(launcher.ok && launcher.value.clis.map((c) => [c.id, c.installed])).toEqual([['copilot', true], ['claude', true], ['opencode', true]])
 })
 
 test('splits a list the server would refuse, without losing a fund', async () => {

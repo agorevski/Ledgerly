@@ -1,8 +1,9 @@
 import type { ISODate } from '@/core/types'
 import { builtInFiles, setLiveReferences } from './exposure'
 import { problemsIn, profileOf, type FundFile } from './exposure-format'
+import { CLIS, type CliId } from './fund-tools'
 
-/** The client of the local server that reads data/exposure and opens an AI tool. The app works without that server. */
+/** The client of the local server that reads data/exposure and gives the command for an AI tool. The app works without that server. */
 
 export interface FileProblem {
   /** Where it is, such as "funds.csv: VTI". */
@@ -13,9 +14,11 @@ export interface FileProblem {
   local?: boolean
   problems: string[]
 }
-export type CliId = 'copilot' | 'claude' | 'opencode'
+export type { CliId }
+/** Ledgerly does not open a terminal, and cannot tell which tools are installed, so the user picks one and runs its command. */
 export interface Launcher { clis: { id: CliId; label: string; installed: boolean }[]; canOpen: boolean; reason?: string }
 export interface LaunchSymbol { symbol: string; name: string }
+/** `opened` is always false: the user runs `command` in a terminal. */
 export interface Launched { opened: boolean; command: string; reason?: string }
 /** 'offline' when nothing answers, or something that is not the local server does, such as a static host. */
 export type Answer<T> = { ok: true; value: T } | { ok: false; offline: true } | { ok: false; offline: false; message: string; timedOut?: true }
@@ -154,8 +157,8 @@ export const watchReferences = (today: ISODate): (() => void) => {
 
 /* AI tool */
 
-export const getLauncher = () =>
-  call<Launcher>('/api/exposure/launcher', (v) => isObj(v) && typeof v.canOpen === 'boolean' && Array.isArray(v.clis) && v.clis.every((c) => isObj(c) && typeof c.id === 'string' && typeof c.label === 'string'))
+export const getLauncher = async (): Promise<Answer<Launcher>> =>
+  ({ ok: true, value: { clis: CLIS.map(({ id, label }) => ({ id, label, installed: true })), canOpen: false } })
 
 /** What the server takes at once: funds, and bytes with room to spare. */
 const MOST_FUNDS = 200
@@ -178,9 +181,11 @@ export const launchGroups = (symbols: LaunchSymbol[]): LaunchSymbol[][] => {
   return groups.length > 1 ? split([...symbols].sort((a, b) => (a.symbol < b.symbol ? -1 : 1))) : groups
 }
 
-/** Sends symbols and names, and nothing else. The computer may first ask for permission to open a terminal, so this can take a while. */
-export const launch = (cli: CliId, symbols: LaunchSymbol[]) =>
-  call<Launched>('/api/exposure/launch', (v) => isObj(v) && typeof v.opened === 'boolean' && typeof v.command === 'string', { cli, symbols: symbols.map(({ symbol, name }) => ({ symbol, name })) }, 90)
+/** Sends symbols and names, and nothing else. The server writes them to a request file, and answers with the command that hands it to the tool. */
+export const launch = async (cli: CliId, symbols: LaunchSymbol[]): Promise<Answer<Launched>> => {
+  const answer = await call<{ command: string }>('/api/exposure/request', (v) => isObj(v) && typeof v.command === 'string', { cli, symbols: symbols.map(({ symbol, name }) => ({ symbol, name })) })
+  return answer.ok ? { ok: true, value: { opened: false, command: answer.value.command } } : answer
+}
 
 const CHOICE = 'ledgerly:fund-tool'
 export const readCli = (): string | null => { try { return localStorage.getItem(CHOICE) } catch { return null } }
