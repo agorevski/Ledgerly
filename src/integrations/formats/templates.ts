@@ -1,4 +1,4 @@
-import type { ActivityKind, ImportTemplate } from '@/core/types'
+import { ACTIVITY_KINDS, type ActivityKind, type ImportTemplate } from '@/core/types'
 import { fieldsFor, normalTitle } from './fields'
 import type { Field } from './fields'
 import { guessHeader, shapeSignature, tableSignature } from './table'
@@ -9,7 +9,7 @@ import type { ColumnMapping, DataCategory } from './types'
 export interface SavedMapping { mapping: ColumnMapping; titles: string[] }
 
 const CATEGORIES: DataCategory[] = ['transactions', 'activity', 'holdings', 'balances', 'retirement']
-const KINDS: ActivityKind[] = ['buy', 'sell', 'dividend', 'interest', 'reinvest', 'transfer-in', 'transfer-out', 'contribution', 'distribution', 'fee', 'split', 'merger', 'spin-off', 'return-of-capital', 'other']
+const KINDS: readonly ActivityKind[] = ACTIVITY_KINDS
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** Templates can come from a backup file, so nothing in them is trusted. */

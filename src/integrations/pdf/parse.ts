@@ -1,15 +1,18 @@
 import { addDays } from '@/core/dates'
-import type { AccountKind, Cents, ISODate } from '@/core/types'
+import type { AccountKind, ActivityKind, Cents, Decimal, ISODate } from '@/core/types'
+import { checkTotal, Exact, isNegative, isZero } from '../core/numbers'
+import { isCusip, securityKind } from '../formats/securities'
+import { CASH_SIGN, readAction, readContributionSource, UNCLEAR_DIRECTION, type ActionContext } from '../formats/actions'
 import { readSigns } from '../formats/signs'
 import { emptyBatch, type SourceAccountInfo, type SourceActivity, type SourceBalance, type SourceSecurity, type SourceTransaction } from '../core/types'
 import {
-  activityKind, AVAILABLE, CARDHOLDER, CASH_CLOSING, CASH_OPENING, classify, CLOSING, CONTRIBUTION, contributionSource, CREDIT_LIMIT, FEES, findInstitution, GAIN,
+  AVAILABLE, CARDHOLDER, CASH_CLOSING, CASH_OPENING, classify, CLOSING, CONTRIBUTION, CREDIT_LIMIT, FEES, findInstitution, GAIN,
   headerAt, isSummary, NET_CHANGE, NUMERIC, OPENING, readStyle, RETURN, sectionOf, VESTED, WITHDRAWAL, type Column, type Header, type Role, type Section,
 } from './facts'
 import { boxOf, linesOf, type PageText } from './layout'
 import { cellsOf, tokenise, type Cell, type Style, type TLine, type Token } from './tokens'
 import type { PdfImportResult, PdfReview, ReviewItem, StatementCheck, StatementFact, StatementKind, StatementReview } from './types'
-import { normal, parseColumnMoney, parseNumber, quantityPriceGap, resolveDate, type Money, type PrintedDate } from './values'
+import { normal, parseColumnMoney, parseNumber, resolveDate, type Money, type PrintedDate } from './values'
 
 interface Row {
   lines: TLine[]
@@ -290,7 +293,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         else {
           const proved = new Set(running?.filter((r) => r.difference === 0).flatMap((r) => r.rows))
           for (const x of posted) if (!proved.has(x)) { x.draft.verified = false; x.draft.failed = true }
-          batch.warnings.push(`The transactions found do not add up to the closing balance. The difference is ${plain(actual - closing)}.`)
+          batch.warnings.push('The transactions found do not add up to the closing balance. The statement check shows by how much.')
         }
       } else if (posted.length) batch.warnings.push('The statement gave no opening and closing balance to check the transactions against.')
     }
@@ -304,7 +307,6 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         const date = row.date && dateOf(row.date, warnings)
         if (!date) { reject(row, 'The year of this date is not stated.'); cashKnown = false; continue }
         const description = clean(row.desc.join(' '))
-        const named = activityKind(row.type ?? '') ?? activityKind(description) ?? activityKind(row.section?.title ?? '')
         const amount = row.values.get('debit') ?? row.values.get('credit') ?? row.values.get('amount')
         const printed = amount && parseColumnMoney(amount.text, style.mark)
         const signPrinted = amount?.money?.sign
@@ -312,8 +314,15 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         const quantity = row.values.get('quantity')
         const q = quantity && parseNumber(quantity.text, style.mark)
         const direction = column ?? (signPrinted ? (signPrinted === '-' || signPrinted === 'DR' ? -1 : 1) : undefined)
-        let activity = named
-        if (named === 'transfer') {
+        const security = securityOf(row)
+        const context: ActionContext = {
+          security: q || row.symbol ? security?.name : undefined, symbol: row.symbol, quantity: !!q && !isZero(q), negativeQuantity: isNegative(q ?? undefined),
+          ...(typeof printed === 'number' ? { cash: (direction ?? 1) * abs(printed) } : {}),
+        }
+        const named = actionOf(row.type ?? '', context) ?? actionOf(description, context) ?? actionOf(row.section?.title ?? '', context)
+        if (named?.review) warnings.push(named.review)
+        let activity = named?.kind
+        if (activity === 'transfer') {
           const way = direction ?? (/\b(in|deposit|received|from)\b/i.test(description) ? 1 : /\b(out|to|sent)\b/i.test(description) ? -1 : row.section?.sign)
           if (!way) { reject(row, 'The statement does not show whether this moved in or out.'); cashKnown = false; continue }
           activity = way > 0 ? 'transfer-in' : 'transfer-out'
@@ -321,7 +330,6 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         const item: SourceActivity = { ...source(row.lines), date, kind: (activity as SourceActivity['kind'] | undefined) ?? 'other', description: description || row.type || '' }
         if (!activity) warnings.push('The type of activity was not recognised.')
         if (row.second?.role === 'settle') { const d = dateOf(row.second.date, []); if (d) item.settlementDate = d }
-        const security = securityOf(row)
         if (security && (q || row.symbol)) item.security = security
         if (q) item.quantity = q.replace(/^-/, '')
         const price = row.values.get('price')
@@ -331,12 +339,12 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         const f = fee && parseColumnMoney(fee.text, style.mark)
         if (f) item.fee = abs(f)
         if (item.kind === 'contribution') {
-          const from = contributionSource(`${row.type ?? ''} ${description} ${row.section?.title ?? ''}`)
+          const from = readContributionSource(`${row.type ?? ''} ${description} ${row.section?.title ?? ''}`)
           if (from) item.contribution = from
           else warnings.push('The statement does not say what kind of contribution this is.')
         }
         if (printed !== undefined && printed !== null) {
-          const usual = USUAL_SIGN[item.kind]
+          const usual = CASH_SIGN[item.kind]
           // Buys and sells are often printed as plain amounts; for the rest a printed minus is a reversal.
           const way = item.kind === 'buy' || item.kind === 'sell' ? usual : column ?? (direction === -1 ? -1 : usual ?? direction)
           if (way) { item.cash = way * abs(printed) || 0; if (usual && way !== usual) warnings.push('The sign is the opposite of what is usual for this activity.') }
@@ -350,11 +358,10 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
         const draft = add('activities', batch.activities, item, row.lines)
         if (q && p && printed && ['buy', 'sell', 'reinvest'].includes(item.kind)) {
           const net = item.fee ? abs(printed) + (item.kind === 'sell' ? item.fee : -item.fee) : abs(printed)
-          const gap = quantityPriceGap(q, p, plainNumber(price!.text), net)
-          if (gap.agrees) draft.verified = true
+          if (checkTotal(q, p, net) === 'match') draft.verified = true
           else {
             draft.failed = true
-            check({ kind: 'quantity-price', expected: gap.expected, actual: net, box: boxOf(row.lines[0]), message: 'Amount against quantity times price.' })
+            check({ kind: 'quantity-price', expected: product(q, p), actual: net, box: boxOf(row.lines[0]), message: 'Amount against quantity times price.' })
           }
         }
         activities.push({ draft, item })
@@ -383,7 +390,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
       const sum = (cs: { cents: Cents }[]) => cs.reduce((n, c) => n + c.cents, 0)
       const isTotal = (c: { label: string }) => /^total|^(your )?contributions?$/i.test(c.label)
       /** A heading figure such as "Employer contributions" that later lines may break down. */
-      const isParent = (c: { label: string }) => !isTotal(c) && (contributionSource(c.label) === undefined || /^(employer|company)( contributions?)?$/i.test(c.label))
+      const isParent = (c: { label: string }) => !isTotal(c) && (readContributionSource(c.label) === undefined || /^(employer|company)( contributions?)?$/i.test(c.label))
       const specific = list.filter((c) => !isTotal(c) && !isParent(c))
       const drop = (c: Segment['contributions'][number], parts: Segment['contributions']) => {
         if (sum(parts) === c.cents) s.facts.push(fact('summary', c.label, c.line, c.cents))
@@ -393,7 +400,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
       list = list.filter((c) => {
         if (!isParent(c)) return true
         const side = /employer|company/i.test(c.label) ? /^employer/ : /^(employee|after-tax)/
-        const parts = specific.filter((p) => side.test(contributionSource(p.label)!))
+        const parts = specific.filter((p) => side.test(readContributionSource(p.label)!))
         return parts.length ? drop(c, parts) : true
       })
       const parts = list.filter((c) => !isTotal(c))
@@ -407,7 +414,7 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
       if (!datedSum('contribution').length) {
         for (const c of list) {
           if (!c.cents) continue
-          const from = contributionSource(c.label)
+          const from = readContributionSource(c.label)
           push({ kind: 'contribution', cash: c.cents, description: c.label, ...(from ? { contribution: from } : {}) }, c.line,
             [...(from ? [] : ['The statement does not say what kind of contribution this is.']), ...(c.cents < 0 ? ['The amount is negative, which usually means a correction.'] : [])])
         }
@@ -461,12 +468,12 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
           ...(warnings.length ? { warnings } : {}),
         }, row.lines)
         if (q && p && typeof cents === 'number') {
+          const total = checkTotal(q, p, cents)
           // Bonds are quoted per 100 of face value.
-          const gap = [q, scale(q)].map((x) => quantityPriceGap(x, p, plainNumber(price!.text), cents))
-          if (gap[0].agrees || (security.kind === 'bond' && gap[1].agrees)) draft.verified = true
+          if (total === 'match' || (security.kind === 'bond' && total === 'per-hundred')) draft.verified = true
           else {
             draft.failed = true
-            check({ kind: 'quantity-price', expected: gap[0].expected, actual: cents, box: boxOf(row.lines[0]), message: `Value of ${security.name} against quantity times price.` })
+            check({ kind: 'quantity-price', expected: product(q, p), actual: cents, box: boxOf(row.lines[0]), message: `Value of ${security.name} against quantity times price.` })
           }
         }
         kept.push({ draft, value: typeof cents === 'number' ? cents : undefined })
@@ -543,22 +550,27 @@ export const parseStatement = (pages: PageText[], options: { fileName?: string }
   function securityOf(row: Row): SourceSecurity | undefined {
     const printed = clean(row.desc.join(' '))
     const inName = /\(([A-Z]{1,5}(?:\.[A-Z])?)\)/.exec(printed)
-    const cusip = /\bCUSIP:? ?([0-9A-Z]{9})\b/.exec(printed)?.[1] ?? (/^[0-9A-Z]{8}\d$/.test(row.symbol ?? '') && /\d.*\d/.test(row.symbol!) ? row.symbol : undefined)
+    const cusip = /\bCUSIP:? ?([0-9A-Z]{9})\b/.exec(printed)?.[1] ?? (row.symbol && isCusip(row.symbol) ? row.symbol : undefined)
     const symbol = row.symbol && row.symbol !== cusip && /^[A-Z][A-Z0-9.]{0,9}$/.test(row.symbol) ? row.symbol : inName?.[1]
     const name = clean(printed.replace(ACTION, '').replace(inName?.[0] ?? '', '').replace(/\bCUSIP:? ?[0-9A-Z]{9}\b/, '')) || symbol
     if (!name) return undefined
-    const type: SourceSecurity['kind'] = /\betf\b/i.test(name) ? 'etf' : /\bfund\b|\bindex\b/i.test(name) ? 'mutual-fund'
-      : /\b(bond|note|treasury|treas)\b|\d+(\.\d+)?% ?\d{2}\/\d{2}/i.test(name) ? 'bond' : undefined
+    const type = securityKind(name)
     return { name, ...(symbol ? { symbol } : {}), ...(cusip ? { cusip } : {}), ...(type ? { kind: type } : {}) }
   }
 
-  function plainNumber(printed: string) { return normal(printed, style.mark).replace(/[^\d.]/g, '') }
 }
 
 const LABEL: Record<StatementKind, string> = { bank: 'Bank account', card: 'Credit card', brokerage: 'Brokerage account', retirement: 'Retirement account', unknown: 'Account' }
 
-const USUAL_SIGN: Partial<Record<SourceActivity['kind'], 1 | -1>> = {
-  buy: -1, sell: 1, dividend: 1, interest: 1, fee: -1, contribution: 1, distribution: -1, 'transfer-in': 1, 'transfer-out': -1, 'return-of-capital': 1,
+/**
+ * The shared reading of an action, with the direction of transfers and cash movements left to the statement's columns and headings.
+ * The security's own name is ignored, so "YOU BOUGHT ... DIVIDEND ... FUND" is a purchase.
+ */
+const actionOf = (text: string, context: ActionContext): { kind: ActivityKind | 'transfer'; review?: string } | undefined => {
+  const r = readAction(text, context)
+  if (!r) return undefined
+  if (r.kind === 'transfer-in' || r.kind === 'transfer-out' || r.kind === 'cash' || (r.kind === 'other' && r.review === UNCLEAR_DIRECTION)) return { kind: 'transfer' }
+  return r.review ? { kind: r.kind, review: r.review } : { kind: r.kind }
 }
 
 const kindOf = (kind: StatementKind, title: string, text: string): AccountKind | undefined => {
@@ -572,7 +584,8 @@ const kindOf = (kind: StatementKind, title: string, text: string): AccountKind |
   return of(title) ?? of(text)
 }
 
-const plain = (cents: Cents) => `${cents < 0 ? '-' : ''}${Math.floor(abs(cents) / 100)}.${String(abs(cents) % 100).padStart(2, '0')}`
+/** Quantity times price in whole cents. */
+const product = (q: Decimal, p: Decimal): Cents => new Exact(q).times(p).times(100).abs().round().toNumber()
 /** Shifts a decimal string two places without leaving text. */
 const scale = (q: string) => {
   const [whole, part = ''] = q.replace('-', '').split('.')

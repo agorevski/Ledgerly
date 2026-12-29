@@ -6,7 +6,8 @@ import { importPdf, ImportError, type PdfErrorCode, type PdfImportOptions } from
 import type { PageText } from './layout'
 import { parseStatement } from './parse'
 import type { ReaderDeps } from './read'
-import { parseMoney, parseNumber, quantityPriceGap, readDate, resolveDate } from './values'
+import { checkTotal } from '../core/numbers'
+import { parseMoney, parseNumber, readDate, resolveDate } from './values'
 
 const deps: ReaderDeps = {
   pdfjs: () => import('pdfjs-dist/legacy/build/pdf.mjs') as never,
@@ -44,8 +45,8 @@ describe('values', () => {
   })
 
   it('allows for rounding of printed prices but no more', () => {
-    expect(quantityPriceGap('1500.25', '25.1291', '25.1291', 3769993).agrees).toBe(true)
-    expect(quantityPriceGap('10', '50', '50.00', 60000).agrees).toBe(false)
+    expect(checkTotal('1500.25', '25.1291', 3769993)).toBe('match')
+    expect(checkTotal('10', '50', 60000)).toBe('mismatch')
   })
 })
 
@@ -73,7 +74,9 @@ describe('bank and card statements', () => {
     const r = await read(F.checking('$3,000.00'))
     expect(r.review.statements[0].checks.at(-1)).toMatchObject({ kind: 'opening-closing', agrees: false, expected: 300000, actual: 291128, difference: -8872 })
     expect(r.batch.transactions.every((t) => t.confidence! <= 0.4)).toBe(true)
-    expect(r.batch.warnings.join()).toContain('-88.72')
+    // The figure is in the check, as cents the page formats, so privacy mode can hide it. The warning only points to it.
+    expect(r.batch.warnings.join()).toContain('do not add up to the closing balance')
+    expect(r.batch.warnings.join()).not.toMatch(/\d/)
   })
 
   it('reads stacked headings and direction columns, and does not import a check twice', async () => {
@@ -183,6 +186,11 @@ describe('investment statements', () => {
     ])
     expect(r.batch.activities.map((a) => [a.kind, a.security?.symbol, a.quantity, a.cash])).toEqual([['buy', 'ACME', '10', -130000], ['dividend', 'EXTM', undefined, 8050], ['sell', 'BETA', '5', 35000]])
     expect(r.review.statements[0].checks.map((c) => [c.kind, c.agrees])).toEqual([['cash-balance', true], ['holdings-total', true]])
+  })
+
+  it('reads the action without the security name, so a fund called "Dividend" is still bought', async () => {
+    const r = await read(swap(swap(F.brokerage, 'Bought', ''), 'Acme Widgets Inc', 'YOU BOUGHT DIVIDEND FUND'))
+    expect(r.batch.activities[0]).toMatchObject({ kind: 'buy', quantity: '10', cash: -130000, security: { symbol: 'ACME', name: 'DIVIDEND FUND' } })
   })
 
   it('flags a holding whose value is not quantity times price', async () => {

@@ -278,7 +278,7 @@ describe('QIF', () => {
       { date: '2026-01-16', amount: -5000, description: 'Move', transferAccount: 'Savings' },
       { date: '2026-01-17', amount: -1000, description: 'Market', splits: [{ category: 'Groceries', amount: -700 }, { category: 'Dining', amount: -300, note: 'lunch' }] },
       { date: '2026-01-18', amount: 500, description: 'only memo' },
-      { date: '2026-01-19', amount: 501, description: 'Last', warnings: ['5.005 was rounded to whole cents.'] },
+      { date: '2026-01-19', amount: 501, description: 'Last', warnings: ['The amount was rounded to whole cents.'] },
     ])
     expect(b.errors.map((e) => [e.location?.row, e.message])).toEqual([[23, '"bad" is not a valid date'], [26, 'The amount is zero'], [29, '"abc" is not a valid amount']])
     expect(b.warnings).toEqual(['The file does not say which account it belongs to.'])

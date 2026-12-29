@@ -1,5 +1,5 @@
 import { addDays, diffDays } from '@/core/dates'
-import type { ActivityKind, ContributionSource, Institution } from '@/core/types'
+import { institutionIn } from '../formats/presets'
 import type { Line } from './layout'
 import { tokenise, type Style, type TLine, type Token } from './tokens'
 import type { StatementKind } from './types'
@@ -35,20 +35,12 @@ export const classify = (text: string, anchored: boolean): StatementKind => {
   return scores[0].score >= (anchored ? 2 : 3) ? scores[0].kind : 'unknown'
 }
 
-const INSTITUTIONS: [RegExp, string, Institution['kind']][] = [
-  [/netbenefits/i, 'Fidelity NetBenefits', 'retirement'], [/fidelity/i, 'Fidelity', 'brokerage'], [/schwab/i, 'Charles Schwab', 'brokerage'],
-  [/vanguard/i, 'Vanguard', 'brokerage'], [/merrill/i, 'Merrill Lynch', 'brokerage'], [/e\*trade/i, 'E*TRADE', 'brokerage'],
-  [/morgan stanley/i, 'Morgan Stanley', 'brokerage'], [/\bchase\b/i, 'JPMorgan Chase', 'bank'], [/bank of america/i, 'Bank of America', 'bank'],
-  [/wells fargo/i, 'Wells Fargo', 'bank'], [/citi(bank|\b)/i, 'Citibank', 'bank'], [/american express/i, 'American Express', 'card'],
-  [/\bdiscover\b/i, 'Discover', 'card'], [/capital one/i, 'Capital One', 'bank'], [/\bempower\b/i, 'Empower', 'retirement'],
-  [/u\.?s\.? bank\b/i, 'U.S. Bank', 'bank'], [/\bpnc\b/i, 'PNC', 'bank'], [/\bally bank\b/i, 'Ally Bank', 'bank'],
-]
 /** Looks only at the letterhead: further down, names belong to payees and funds. */
 export const findInstitution = (lines: Line[], pageHeight: number) => {
   const head = lines.filter((l) => l.page === lines[0]?.page && l.top < pageHeight * 0.2)
   for (const l of head) {
-    const hit = INSTITUTIONS.find(([re]) => re.test(l.text))
-    if (hit) return { name: hit[1], kind: hit[2] }
+    const hit = institutionIn(l.text)
+    if (hit) return { name: hit.name, kind: hit.kind }
   }
   return undefined
 }
@@ -150,34 +142,6 @@ export const RETURN = /(?:(?:your |personal |total )*rate of return|(?:total |ne
 export const FEES = /(?:total )?(?:(?:administrative|admin|recordkeeping|advisory|management|plan|account|service|maintenance|investment|participant)(?: and| &)? ?)*(?:fees?|expenses)\b/i
 export const CONTRIBUTION = /(?:(?:your|employee|employer|company|total|safe harbor|pre-?tax|before-?tax|after-?tax|roth|traditional|salary|elective|catch-?up|rollover|matching|profit[- ]sharing|401\(k\)|discretionary|non-?elective)[ -]*)*(?:contributions?|deferrals?|match|rollovers?|profit[- ]sharing|pre-?tax|roth|before-?tax|after-?tax)\b/i
 export const WITHDRAWAL = /(?:(?:total|your|loan|hardship|in-service) )*(?:withdrawals?|distributions?|loans? (?:issued|withdrawals?))\b/i
-
-/** Undefined when the statement does not say which tax bucket the money went to. */
-export const contributionSource = (text: string): ContributionSource | undefined => {
-  if (/roll-?over/i.test(text)) return 'rollover'
-  if (/match/i.test(text)) return 'employer-match'
-  if (/employer|company|profit|non-?elective|safe harbor|discretionary/i.test(text)) return 'employer-other'
-  if (/after-?tax/i.test(text)) return 'after-tax'
-  if (/roth/i.test(text)) return 'employee-roth'
-  if (/pre-?tax|before-?tax|traditional/i.test(text)) return 'employee-traditional'
-  return undefined
-}
-
-export const activityKind = (text: string): ActivityKind | 'transfer' | undefined => {
-  if (/reinvest/i.test(text)) return 'reinvest'
-  if (/\bsplit\b/i.test(text)) return 'split'
-  if (/\bmerger\b/i.test(text)) return 'merger'
-  if (/spin-?\s?off/i.test(text)) return 'spin-off'
-  if (/return of (capital|principal)/i.test(text)) return 'return-of-capital'
-  if (/contribution|deferral|\bmatch\b|rollover|profit sharing/i.test(text)) return 'contribution'
-  if (/dividend|cap(ital)?\.? gain|\bdiv\b/i.test(text)) return 'dividend'
-  if (/\binterest\b/i.test(text)) return 'interest'
-  if (/\bfees?\b|commission|expense/i.test(text)) return 'fee'
-  if (/\b(bought|buy|purchased?|exchange in)\b/i.test(text)) return 'buy'
-  if (/\b(sold|sell|sale|redemption|redeemed|exchange out)\b/i.test(text)) return 'sell'
-  if (/withdrawal|distribution/i.test(text)) return 'distribution'
-  if (/transfer|journal|deposit|\bach\b|\bwire\b|\beft\b/i.test(text)) return 'transfer'
-  return undefined
-}
 
 /* Sections */
 

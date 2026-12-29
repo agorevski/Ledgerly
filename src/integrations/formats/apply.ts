@@ -3,7 +3,7 @@ import { detectDateOrder, parseDate, tidy } from './dates'
 import { Doubts } from '../core/doubts'
 import { emptyBatch } from '../core/types'
 import type { SourceAccountInfo, SourceActivity, SourceRetirement, SourceSecurity } from '../core/types'
-import { actionKey, readAction, readCapitalGain, readContributionSource, readSplit } from './actions'
+import { actionKey, CASH_SIGN, readAction, readCapitalGain, readContributionSource, readSplit } from './actions'
 import { bodyRange, CREDIT_WORD, DEBIT_WORD, splitAsOf } from './analyze'
 import { FIELD_LABELS, WIDE_SOURCES } from './fields'
 import type { Field } from './fields'
@@ -24,11 +24,6 @@ export interface ApplyContext {
 /** Kinds that can add or remove shares. */
 const EITHER_WAY: ActivityKind[] = ['merger', 'spin-off', 'split']
 export const NO_QUANTITY = 'The file gives a value but no quantity.'
-
-/** Which way cash moves for each kind, for sources that print amounts without a sign. */
-export const CASH_SIGN: Partial<Record<ActivityKind, 1 | -1>> = {
-  buy: -1, sell: 1, dividend: 1, interest: 1, reinvest: -1, 'transfer-in': 1, 'transfer-out': -1, contribution: 1, distribution: -1, fee: -1, 'return-of-capital': 1,
-}
 
 /** "Account Total" or "Total for January", but not "Total Stock Market Fund". */
 const TOTAL = /^(?:[\p{L}&]+[\s-]+){0,3}(?:sub)?totals?\s*:?$|^totals?\s+(?:for|of|value|amount|balance|assets|credits?|debits?)\b/iu
@@ -194,7 +189,7 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
       if (v === undefined) return undefined
       const c = toCents(v)
       if (!c) { doubts.add(`${FIELD_LABELS[f]} is too large to be an amount.`, 0.3); return undefined }
-      if (!c.exact) doubts.add(`${FIELD_LABELS[f]} ${v} was rounded to whole cents.`)
+      if (!c.exact) doubts.add(`${FIELD_LABELS[f]} was rounded to whole cents.`)
       return c.cents
     }
     const optionalCents = (f: Field) => cents(optional(f), f)

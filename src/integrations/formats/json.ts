@@ -1,4 +1,4 @@
-import type { Cents } from '@/core/types'
+import { ACTIVITY_KINDS, CONTRIBUTION_SOURCES, type Cents } from '@/core/types'
 import { parseDate } from './dates'
 import type { SourceAccountInfo } from '../core/types'
 import { Doubts } from '../core/doubts'
@@ -22,7 +22,6 @@ export const JSON_VERSION = 1
 const ACCOUNT: Prop = { kind: 'text', required: true, about: 'The id of an entry in accounts.' }
 const ID: Prop = { kind: 'text', about: 'Stable id from the source. Used to recognise the record again.' }
 const DATE: Prop = { kind: 'date', required: true, about: 'YYYY-MM-DD.' }
-const CONTRIBUTIONS = ['employee-traditional', 'employee-roth', 'after-tax', 'employer-match', 'employer-other', 'rollover'] as const
 const SECURITY: Shape = {
   symbol: { kind: 'text', about: 'Ticker.' }, cusip: { kind: 'text', about: 'CUSIP.' }, isin: { kind: 'text', about: 'ISIN.' }, securityName: { kind: 'text', about: 'Full name.' },
   securityKind: { kind: ['stock', 'etf', 'mutual-fund', 'bond', 'cash', 'crypto', 'option', 'other'], about: 'Type of security.' },
@@ -44,12 +43,12 @@ export const JSON_SHAPES = {
   },
   activities: {
     account: ACCOUNT, id: ID, date: DATE,
-    kind: { kind: ['buy', 'sell', 'dividend', 'interest', 'reinvest', 'transfer-in', 'transfer-out', 'contribution', 'distribution', 'fee', 'split', 'merger', 'spin-off', 'return-of-capital', 'other'], required: true, about: 'What happened.' },
+    kind: { kind: ACTIVITY_KINDS, required: true, about: 'What happened.' },
     ...SECURITY, settlementDate: { kind: 'date', about: 'Settlement date.' }, quantity: { kind: 'decimal', about: 'Shares. Always positive; kind gives the direction.' },
     direction: { kind: ['in', 'out'], about: 'Mergers, spin-offs and splits without a ratio: whether the shares arrived or left.' },
     price: { kind: 'decimal', about: 'Per share, in currency units.' }, fee: { kind: 'money', about: 'Commission and fees, positive.' }, cash: { kind: 'money', about: 'Signed effect on the cash in the account.' },
     ratio: { kind: 'decimal', about: 'Splits: new shares per old share.' }, costBasis: { kind: 'money', about: 'Cost of shares that arrived without a purchase.' },
-    contribution: { kind: CONTRIBUTIONS, about: 'Who contributed.' },
+    contribution: { kind: CONTRIBUTION_SOURCES, about: 'Who contributed.' },
     currency: { kind: 'currency', about: 'Currency of cash, fee and price, when it differs from the account.' }, multiplier: { kind: 'decimal', about: 'Options: shares per contract. The quantity counts contracts.' },
     capitalGain: { kind: ['short', 'long', 'unspecified'], about: 'Set on capital gain distributions.' }, description: { kind: 'text', about: 'As the source states it.' },
   },
@@ -65,7 +64,7 @@ export const JSON_SHAPES = {
     account: ACCOUNT, id: ID, asOf: DATE, vestedBalance: { kind: 'money', about: 'Vested balance.' }, vestedRatio: { kind: 'ratio', about: 'Vested share from 0 to 1. Write 80 percent as 0.8.' },
     vestingSchedule: { kind: { items: { years: { kind: 'years', required: true, about: 'Years of service.' }, ratio: { kind: 'ratio', required: true, about: 'Vested share after those years.' } } }, about: 'Steps of the plan.' },
     matchFormula: { kind: 'text', about: 'How the employer matches, in words.' },
-    sources: { kind: { items: { source: { kind: CONTRIBUTIONS, required: true, about: 'Who contributed.' }, balance: { kind: 'money', required: true, about: 'Balance from that source.' } } }, about: 'Balance per contribution source.' },
+    sources: { kind: { items: { source: { kind: CONTRIBUTION_SOURCES, required: true, about: 'Who contributed.' }, balance: { kind: 'money', required: true, about: 'Balance from that source.' } } }, about: 'Balance per contribution source.' },
   },
   securities: { ...SECURITY },
   prices: { date: DATE, ...SECURITY, price: { kind: 'decimal', required: true, about: 'Per share.' } },
@@ -138,7 +137,7 @@ export const readJson = (text: string, file: string, limits: Limits): FileBatch 
         else {
           const c = toCents(n)
           if (!c) wrong('a smaller amount')
-          else { v[key] = c.cents; if (!c.exact) warnings.push(`${key} ${n} was rounded to whole cents.`) }
+          else { v[key] = c.cents; if (!c.exact) warnings.push(`${key} was rounded to whole cents.`) }
         }
       }
     }

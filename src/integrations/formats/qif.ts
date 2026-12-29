@@ -62,7 +62,7 @@ const readCash = (e: Entry, file: string, dateOrder: DateOrder, decimal: '.' | '
   const cents = (raw: string) => {
     const v = parseNumber(raw, decimal)
     const c = v === null ? null : toCents(v)
-    if (c && !c.exact) warnings.push(`${raw} was rounded to whole cents.`)
+    if (c && !c.exact) warnings.push('The amount was rounded to whole cents.')
     return c?.cents ?? null
   }
   const rawAmount = field(e, 'T') || field(e, 'U')
@@ -227,7 +227,7 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
       if (!raw) return undefined
       const v = parseNumber(raw, mark.decimal)
       const c = v === null ? null : toCents(v)
-      if (c && !c.exact) doubt(`${raw} was rounded to whole cents.`)
+      if (c && !c.exact) doubt(`${code === 'O' ? 'The commission' : 'The amount'} was rounded to whole cents.`)
       return c ? c.cents : null
     }
     const amount = money('T') ?? money('U')

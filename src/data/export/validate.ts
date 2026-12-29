@@ -1,6 +1,6 @@
 import { daysInMonth } from '@/core/dates'
 import { COLD, TABLES, type ColdData } from '@/core/store'
-import type { BalanceSnapshot, ExposureDimension, LedgerData, RetirementDetail, TableName, Tables } from '@/core/types'
+import { ACTIVITY_KINDS, CONTRIBUTION_SOURCES, type BalanceSnapshot, type ExposureDimension, type LedgerData, type RetirementDetail, type TableName, type Tables } from '@/core/types'
 
 export type Obj = Record<string, unknown>
 /** Returns what was expected, or null when the value is fine. */
@@ -145,10 +145,10 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
   },
   activities: {
     id, accountId: id, holdingId: optional(id), date, settlementDate: optional(date),
-    kind: oneOf('buy', 'sell', 'dividend', 'interest', 'reinvest', 'transfer-in', 'transfer-out', 'contribution', 'distribution', 'fee', 'split', 'merger', 'spin-off', 'return-of-capital', 'other'),
+    kind: oneOf(...ACTIVITY_KINDS),
     quantity: optional(decimal), direction: optional(oneOf('in', 'out')), price: optional(decimal), fee: cents, cash: cents, ratio: optional(decimal), costBasis: optional(cents),
     lots: optional(list(shape({ activityId: id, quantity: decimal }))),
-    contribution: optional(oneOf('employee-traditional', 'employee-roth', 'after-tax', 'employer-match', 'employer-other', 'rollover')),
+    contribution: optional(oneOf(...CONTRIBUTION_SOURCES)),
     description: optional(str), batchId: optional(id), createdAt: num,
   },
   balanceSnapshots: {

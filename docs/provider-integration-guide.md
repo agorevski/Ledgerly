@@ -51,7 +51,7 @@ batch can contain. Declare only what is true. There is no need to write stubs.
 Start from `emptyBatch()` and fill what the source has. Leave out what it does not say; never guess and never write zero for unknown.
 
 - **`original`** on every record is the source's row, unchanged. It is kept for audit and shown to the user, so remove any secret from it.
-- **Money** is whole cents. Convert from text with `toCents` in [`formats/numbers.ts`](../src/integrations/formats/numbers.ts), which says
+- **Money** is whole cents. Convert from text with `toCents` in [`core/numbers.ts`](../src/integrations/core/numbers.ts), which says
   whether anything was lost. Do not multiply a float by 100.
 - **Quantities and prices** are decimal text in currency units.
 - **Signs** are seen from the account: negative is money out. Debt is a negative balance. Many services do the opposite.

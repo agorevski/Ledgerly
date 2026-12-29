@@ -6,7 +6,7 @@ export * from './types'
 
 /**
  * Reads a bank, card, brokerage or retirement statement from a PDF, on this device.
- * Throws PdfImportError when the file cannot be read; a readable file that is not a statement returns
+ * Throws ImportError when the file cannot be read; a readable file that is not a statement returns
  * `review.recognised: false` and an empty batch. No item ever has a confidence of 1, so everything is reviewed.
  */
 export const importPdf = async (bytes: Uint8Array, options: PdfImportOptions = {}, deps: ReaderDeps = browserDeps): Promise<PdfImportResult> => {

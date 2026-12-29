@@ -149,7 +149,7 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
       const v = number(n, name)
       const c = v === undefined ? null : toCents(v)
       if (v !== undefined && !c) doubt(`${name} is too large to be an amount.`, 0.3)
-      if (c && !c.exact) doubt(`${name} ${v} was rounded to whole cents.`)
+      if (c && !c.exact) doubt(`${name} was rounded to whole cents.`)
       return c?.cents
     }
     return { doubt, number, cents, fields: () => doubts.fields }
@@ -381,7 +381,7 @@ export const readOfx = (input: string, file: string, limits: Limits): FileBatch 
     } else if (n.name === 'TRANSFER') {
       kind = /^out$/i.test(val(n, 'TFERACTION')) || isNegative(units) ? 'transfer-out' : 'transfer-in'
       cash = 0
-      if (val(n, 'AVGCOSTBASIS')) r.doubt(`The file states an average cost of ${val(n, 'AVGCOSTBASIS').slice(0, 40)}. OFX does not say whether that is per share, so the cost was left open.`)
+      if (val(n, 'AVGCOSTBASIS')) r.doubt('The file states an average cost, but OFX does not say whether that is per share, so the cost was left open.')
     } else r.doubt(`${n.name} entries need checking.`, 0.5)
 
     const change = n.name === 'SPLIT' && r.number(n, 'NEWUNITS') && r.number(n, 'OLDUNITS')

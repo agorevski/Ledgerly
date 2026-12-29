@@ -4,20 +4,28 @@ export interface ActionContext { quantity?: boolean; negativeQuantity?: boolean;
 /** `cash`: an ordinary bank transaction inside an investment account. */
 export interface ActionReading { kind: ActivityKind | 'cash'; review?: string }
 
+/**
+ * Which way cash moves for each kind, for sources that print amounts without a sign. A reinvestment buys shares with the
+ * dividend paid in on its own row, so its cash goes out.
+ */
+export const CASH_SIGN: Partial<Record<ActivityKind, 1 | -1>> = {
+  buy: -1, sell: 1, dividend: 1, interest: 1, reinvest: -1, 'transfer-in': 1, 'transfer-out': -1, contribution: 1, distribution: -1, fee: -1, 'return-of-capital': 1,
+}
+
 /** Names the user's own reading of an action in `mapping.actions`. */
 export const actionKey = (text: string) => text.toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\d]+/gu, ' ').trim().slice(0, 120)
 
-const DIRECTION = 'The file does not say whether this moved in or out.'
+export const UNCLEAR_DIRECTION = 'The file does not say whether this moved in or out.'
 const IN = /\b(in|received|receive|receipt|from|deposit|incoming|credit|added)\b/
 const OUT = /\b(out|paid|sent|delivered|deliver|to|withdrawal|outgoing|debit|removed|disbursement)\b/
 
 const transfer = (s: string, c: ActionContext): ActionReading => {
   if (c.quantity) {
     if (c.negativeQuantity) return { kind: 'transfer-out' }
-    return OUT.test(s) && !IN.test(s) ? { kind: 'transfer-out' } : IN.test(s) && !OUT.test(s) ? { kind: 'transfer-in' } : { kind: 'transfer-in', review: DIRECTION }
+    return OUT.test(s) && !IN.test(s) ? { kind: 'transfer-out' } : IN.test(s) && !OUT.test(s) ? { kind: 'transfer-in' } : { kind: 'transfer-in', review: UNCLEAR_DIRECTION }
   }
   if (c.cash) return { kind: c.cash < 0 ? 'transfer-out' : 'transfer-in' }
-  return OUT.test(s) ? { kind: 'transfer-out' } : IN.test(s) ? { kind: 'transfer-in' } : { kind: 'other', review: DIRECTION }
+  return OUT.test(s) ? { kind: 'transfer-out' } : IN.test(s) ? { kind: 'transfer-in' } : { kind: 'other', review: UNCLEAR_DIRECTION }
 }
 const SHORT = 'This opens or closes a short position, which needs checking.'
 
@@ -86,7 +94,8 @@ export const readContributionSource = (text: string): ContributionSource | undef
   if (/\broth\b/.test(s)) return 'employee-roth'
   if (/\b(after tax|aftertax)\b/.test(s)) return 'after-tax'
   if (/\b(profit sharing|non ?elective|safe harbor|employer|company)\b/.test(s)) return 'employer-other'
-  if (/\b(pre ?tax|before tax|traditional|deferral|elective|employee|salary)\b/.test(s)) return 'employee-traditional'
+  // "Employee contributions" alone can be pre-tax or Roth, so it is left unknown.
+  if (/\b(pre ?tax|before tax|traditional|deferral|elective)\b/.test(s)) return 'employee-traditional'
   return undefined
 }
 
