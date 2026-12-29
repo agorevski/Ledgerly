@@ -58,6 +58,10 @@ const figures = (limit: Cents, spent: Cents, start: ISODate, end: ISODate, asOf:
   }
 }
 
+/** What a budget comes to in a month: a yearly amount ÷ 12, a weekly one × days in the month ÷ 7. */
+export const perMonth = (b: Pick<Budget, 'amount' | 'period'>, month: ISOMonth): Cents =>
+  b.period === 'yearly' ? Math.round(b.amount / 12) : b.period === 'weekly' ? Math.round((b.amount * daysInMonth(month)) / 7) : b.amount
+
 const status = (data: LedgerData, b: Budget, rows: Line[], month: ISOMonth, today: ISODate): BudgetStatus => {
   const spentIn = new Map<ISOMonth, Cents>()
   for (const l of rows) spentIn.set(monthOf(l.date), (spentIn.get(monthOf(l.date)) ?? 0) + l.amount)
@@ -66,7 +70,7 @@ const status = (data: LedgerData, b: Budget, rows: Line[], month: ISOMonth, toda
   const first = yearly ? addMonthsToMonth(b.startMonth, Math.floor(monthsBetween(b.startMonth, month) / 12) * 12) : month
   const start = monthStart(first)
   const end = monthEnd(yearly ? addMonthsToMonth(first, 11) : month)
-  const base = (m: ISOMonth) => (b.period === 'weekly' ? Math.round((b.amount * daysInMonth(m)) / 7) : b.amount)
+  const base = (m: ISOMonth) => (b.period === 'weekly' ? perMonth(b, m) : b.amount)
   let carried = 0
   if (b.rollover && b.startMonth < first) {
     const before = monthRange(b.startMonth, addMonthsToMonth(first, -1))

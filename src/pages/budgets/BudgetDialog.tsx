@@ -4,8 +4,8 @@ import { addMonthsToMonth, fmtMonth, monthOf, monthRange, todayISO } from '@/cor
 import { del, newId, put } from '@/core/store'
 import type { Budget, Cents, ISOMonth, LedgerData } from '@/core/types'
 import { href, save } from '@/app'
+import { monthlyAverages, toPeriod } from '@/engine'
 import { Button, CategoryIcon, Dialog, EmptyState, Masked, MoneyInput, Segmented, Select, Switch, useMoneyText } from '@/ui'
-import { monthlyAverages, toPeriod } from './logic'
 
 const UNIT = { weekly: 'week', monthly: 'month', yearly: 'year' }
 

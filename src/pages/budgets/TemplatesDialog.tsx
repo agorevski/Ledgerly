@@ -5,7 +5,7 @@ import { del, newId, put, type Change } from '@/core/store'
 import type { Cents, ISOMonth, LedgerData } from '@/core/types'
 import { Button, CategoryIcon, Checkbox, Dialog, Money, MoneyInput } from '@/ui'
 import { save } from '@/app'
-import { incomeEstimate, isNeed, monthlyAverages, perMonth, planRows, templatePlan, type TemplateId } from './logic'
+import { incomeEstimate, isNeed, monthlyAverages, perMonth, planRows, templatePlan, type TemplateId } from '@/engine'
 
 export function TemplatesDialog({ data, month, onClose }: { data: LedgerData; month: ISOMonth; onClose: () => void }) {
   const averages = useMemo(() => monthlyAverages(data, todayISO()), [data])
