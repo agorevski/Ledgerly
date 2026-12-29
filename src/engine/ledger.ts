@@ -1,5 +1,5 @@
 import { addDays, monthEnd, monthOf, monthRange } from '@/core/dates'
-import type { Account, AccountKind, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
+import type { Account, AccountKind, Category, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
 import { investmentBook, isPosition, toCents, valueAt, valueSteps, type Book, type Entry } from './accounting'
 
 export type Step = 'day' | 'week' | 'month'
@@ -13,6 +13,17 @@ export const txEffect = (tx: Pick<Transaction, 'type' | 'amount' | 'accountId' |
   if (tx.type === 'transfer') return (tx.toAccountId === accountId ? tx.amount : 0) - (tx.accountId === accountId ? tx.amount : 0)
   if (tx.accountId !== accountId) return 0
   return tx.type === 'income' ? tx.amount : -tx.amount
+}
+
+/**
+ * The row as an entry of `accountId` alone, in `category` or in none. Its effect on that account stays the same:
+ * money in is income, or a negative expense, which is a refund.
+ */
+export const recategorise = (tx: Transaction, accountId: string, category: Pick<Category, 'id' | 'kind'> | undefined): Transaction => {
+  const signed = txEffect(tx, accountId)
+  const { categoryId: _c, splits: _s, toAccountId: _t, ...rest } = tx
+  const type = category?.kind ?? (signed > 0 ? 'income' : 'expense')
+  return { ...rest, type, amount: (type === 'income' ? signed : -signed) || 0, accountId, ...(category ? { categoryId: category.id } : {}) }
 }
 
 /** Oldest first; ties resolve by creation time, then id. */

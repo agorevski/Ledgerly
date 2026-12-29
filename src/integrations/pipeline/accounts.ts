@@ -1,10 +1,10 @@
 import type { Account, AccountKind, LedgerData, SourceAccount } from '@/core/types'
 import { txEffect } from '@/engine'
-import type { SourceAccountInfo } from '@/integrations/core'
+import type { SourceAccountInfo, SourceBatch } from '@/integrations/core'
 import { balanceDate } from './rows'
 import { activityBucket, shareBucket, tradeBucket } from './securities'
 import { merchantKey, securityKey, tidyText } from './text'
-import type { AccountChoice, AccountSuggestion, ImportSource, IncomingBatch, PlannedAccount } from './types'
+import type { AccountChoice, AccountSuggestion, ImportSource, PlannedAccount } from './types'
 
 export const MANUAL = 'manual'
 /** Files that do not name an account are filed under the account they were put into. */
@@ -15,7 +15,7 @@ const currencyOf = (a: Pick<Account, 'currency'>, data: LedgerData) => a.currenc
 const deposit = (k: AccountKind) => k === 'checking' || k === 'savings' || k === 'cash'
 
 /** The only account of a batch also owns the rows that do not name one. */
-export const accountKey = (batch: IncomingBatch, item: { account?: string }) => item.account ?? (batch.accounts.length === 1 ? batch.accounts[0].externalId : '')
+export const accountKey = (batch: SourceBatch, item: { account?: string }) => item.account ?? (batch.accounts.length === 1 ? batch.accounts[0].externalId : '')
 
 /** Accounts this source account may be, best first. A suggestion is never applied without the user. */
 export const suggestAccounts = (info: SourceAccountInfo, source: ImportSource, data: LedgerData, rows: Seen[] = []): AccountSuggestion[] => {
@@ -75,7 +75,7 @@ const planKey = (r: { asOf: string; vestedBalance?: number; vestedRatio?: string
 export interface Resolved { accounts: PlannedAccount[]; choices: Record<string, AccountChoice>; undecided: string[] }
 
 /** Decides where the rows of each source account go. Existing links win; anything else needs the user's choice. */
-export const resolveAccounts = (batch: IncomingBatch, source: ImportSource, data: LedgerData, given: Record<string, AccountChoice>, today: string, createId: () => string): Resolved => {
+export const resolveAccounts = (batch: SourceBatch, source: ImportSource, data: LedgerData, given: Record<string, AccountChoice>, today: string, createId: () => string): Resolved => {
   const rows = new Map<string, Seen[]>(batch.accounts.map((a) => [a.externalId, []]))
   const invests = new Set<string>()
   const see = (item: { account?: string }, row: Seen) => {

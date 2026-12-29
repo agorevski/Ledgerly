@@ -5,7 +5,8 @@ import { same } from './equal'
 import { isUndone, push, waitsFor } from './known'
 import { isPosition, settlePositions, type StatedCount } from './positions'
 import { oneSide } from './sides'
-import type { AppliedTransaction, UndoEntry } from './types'
+import { entryOf, writtenOf, writtenRow } from './applied'
+import type { UndoEntry } from './types'
 import { Work } from './work'
 
 export type KeepReason = 'edited' | 'reconciled' | 'other-source' | 'maybe-other' | 'in-use' | 'changed-since'
@@ -64,7 +65,7 @@ const replaceIds = <T>(value: T, ids: Record<string, string>): T => {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceIds(v, ids)])) as T
   return value
 }
-const sourceOf = (r: SourceRecord | undefined) => (r?.applied as AppliedTransaction | undefined)?.source
+const sourceOf = (r: SourceRecord | undefined) => entryOf(r)?.source
 /** Equal, apart from the import the row belongs to. */
 const alike = (a: object, b: object | undefined) => !!b && same({ ...a, batchId: undefined }, { ...b, batchId: undefined })
 const labelOf = (row: Row) => String(row.payee ?? row.name ?? row.description ?? row.symbol ?? row.kind ?? 'Entry')
@@ -125,7 +126,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   const handOver = (table: 'transactions' | 'activities' | 'balanceSnapshots' | 'retirementDetails', row: Row, base: Row, heir: SourceRecord) => {
     handed.add(row.id)
     work.put(table, { ...row, batchId: heir.batchId } as never)
-    work.changeRecord(heir, { ...heir, outcome: 'created', applied: { ...(heir.applied as object | undefined), row: { ...base, batchId: heir.batchId } } })
+    work.changeRecord(heir, { ...heir, outcome: 'created', applied: { ...writtenOf(heir), row: { ...base, batchId: heir.batchId } } })
   }
   const maybe = (accountId: unknown, to?: unknown) => !!input.unsure?.some((b) => b.accountIds.includes(accountId as string) || (to !== undefined && b.accountIds.includes(to as string)))
 
@@ -133,7 +134,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
   const sold = new Set(data.activities.flatMap((a) => (a.batchId === batch.id ? [] : (a.lots ?? []).map((l) => l.activityId))))
   const seen = new Set<string>()
   for (const r of remap(input.records)) {
-    const written = (r.applied as AppliedTransaction | undefined)?.row
+    const written = writtenRow(r)
     if (r.outcome !== 'created' || r.kind === 'holding' || !r.targetId || !written || written.batchId !== batch.id || seen.has(r.targetId)) continue
     if (r.kind !== 'transaction' && r.kind !== 'activity' && undo.some((u) => u.id === r.targetId)) continue
     seen.add(r.targetId)
@@ -143,7 +144,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
     const reasons: KeepReason[] = []
     const supporters = live.get(row.id) ?? []
     // Joining the sides of a transfer or a correction by another import is not an edit by the user.
-    const untouched = alike(row, written) || supporters.some((x) => alike(row, (x.applied as AppliedTransaction | undefined)?.row))
+    const untouched = alike(row, written) || supporters.some((x) => alike(row, writtenRow(x)))
       || undo.some((u) => u.id === row.id && !!u.after && alike(row, u.after as object))
     if ('type' in row && accountOf(r) && ![row.accountId, row.toAccountId].includes(accountOf(r)!)) {
       // Only the side of another account is left of this entry, and an import of that account has it.
@@ -157,7 +158,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
       if (mine && other && rest.length === supporters.length && rest.every((x) => accountOf(x) === other)) {
         // Only the other account's side has another source, so only this side goes.
         const heir = rest.find((x) => x.outcome === 'created') ?? rest[0]
-        const left = oneSide(row, other, (rest.findLast((x) => (x.applied as AppliedTransaction | undefined)?.source)?.applied as AppliedTransaction | undefined)?.source)
+        const left = oneSide(row, other, rest.map(sourceOf).findLast((s) => s !== undefined))
         items.push({ table: 'transactions', id: row.id, did: 'changed', label: labelOf(row as unknown as Row), reasons: [], decision: 'undo' })
         restored++
         detached.add(row.id)
@@ -220,7 +221,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
         const own = input.records.findLast((r) => r.targetId === u.id && r.outcome !== 'review' && accountOf(r) === row.accountId)
         const heir = live.get(u.id)?.find((r) => accountOf(r) === row.accountId)
         if (heir) handOver('transactions', row, row, heir)
-        else if (own && row.toAccountId === undefined && ask(table, row, 'created', alike(row, (own.applied as AppliedTransaction | undefined)?.row) ? [] : ['edited'])) { work.remove(table, u.id); removed++ }
+        else if (own && row.toAccountId === undefined && ask(table, row, 'created', alike(row, writtenRow(own)) ? [] : ['edited'])) { work.remove(table, u.id); removed++ }
         continue
       }
       const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => k !== 'prices' && !same(before[k], after[k]))
@@ -387,9 +388,9 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
     const target = (u.after as SourceRecord).targetId
     if (now && !isUndone(now) && !(target && kept.has(target)) && !blocked.has((u.before as SourceRecord).targetId ?? '-')) {
       const [before, after] = [u.before as SourceRecord, u.after as SourceRecord]
-      const row = (r: SourceRecord) => (r.applied as AppliedTransaction | undefined)?.row
+      const [mine, was] = [writtenRow(now), writtenOf(before)]
       // The row became this record's own in the meantime. Only what this import wrote into it is taken back.
-      if (now.outcome !== after.outcome && now.outcome === 'created' && row(now) && row(before)) work.changeRecord(now, { ...now, applied: { ...(before.applied as object), row: { ...row(before)!, batchId: row(now)!.batchId } } })
+      if (now.outcome !== after.outcome && now.outcome === 'created' && mine && was?.row) work.changeRecord(now, { ...now, applied: { ...was, row: { ...was.row, batchId: mine.batchId } } })
       else if (now.outcome === after.outcome || before.outcome === 'review') work.changeRecord(now, before)
     }
   }

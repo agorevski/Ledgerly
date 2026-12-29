@@ -11,8 +11,12 @@ import { isPosition, statedCounts, withStatedShares } from './positions'
 import saved from './pushed-ledger.json'
 import { buildSteps } from './build'
 import { loadKnown } from './known'
-import { planBatch } from './plan'
+import { planSteps } from './plan'
+import { runSteps } from './steps'
+import type { PlanInput } from './types'
 import { applyRollback, connectAccounts, heldRows, repairHistory, storeSync } from './index'
+
+const planBatch = (input: PlanInput) => runSteps(planSteps(input))
 
 /* What a source holds but never explained: where those shares are placed in time, and what must never change by it. */
 

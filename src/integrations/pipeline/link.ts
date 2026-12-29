@@ -2,13 +2,11 @@ import { addDays, fmtDate } from '@/core/dates'
 import { put, type Change } from '@/core/store'
 import type { Account, Activity, Cents, Decimal, ISODate, LedgerData, SourceRecord, Trade, Transaction } from '@/core/types'
 import { knownBalanceId } from '@/data/opening'
-import { balances, compareTx, Dec, investmentBook, txEffect, type Book } from '@/engine'
+import { balances, compareTx, Dec, investmentBook, type Book } from '@/engine'
+import { appliedOf, isTx } from './applied'
 import { same } from './equal'
 import { KnownRows } from './known'
-import { combineInvestments, combineTransactions, investmentsOf, pairInvestments, pairTransactions, type Held, type MergePair, type MergeValueChoices } from './pairs'
-import { movesMoney } from './plan'
-import { pairSides, type Pair } from './transfers'
-import type { AppliedTransaction } from './types'
+import { combineInvestments, combineTransactions, investmentsOf, pairInvestments, pairTransactions, type InvestmentRow, type MergePair, type MergeValueChoices } from './pairs'
 import { isPosition, mergedCounts, settlePositions, statedCounts } from './positions'
 import { Work } from './work'
 
@@ -127,7 +125,7 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   const book = investmentBook(data)
   const joined = new Set([...holdingIds].flat())
   const moves = new Map([...book.holdings.values()].flatMap((s) => s.rows).map((r) => [r.id, r.shares]))
-  const settled = (h: Held): Held => {
+  const settled = (h: InvestmentRow): InvestmentRow => {
     const { row } = h
     if (row.kind !== 'merger' || row.direction || !row.quantity || !joined.has(row.holdingId ?? '')) return h
     const change = moves.get(h.id)
@@ -135,7 +133,7 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   }
   const mineOf = (id: string) => investmentsOf(data, id, (x) => holdingOf(x)!, into).map(settled)
   const [fromEntries, intoEntries] = [mineOf(from), mineOf(into)]
-  const place = (h: Held) => {
+  const place = (h: InvestmentRow) => {
     if (h.trade) work.put('trades', h.trade)
     else if (!same(h.row, work.get('activities', h.id))) work.put('activities', h.row)
   }
@@ -209,14 +207,16 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   })
   for (const r of records) {
     const target = r.targetId && (gone.get(r.targetId) ?? holdingIds.get(r.targetId))
-    let applied = r.applied as (Partial<AppliedTransaction> & Record<string, unknown>) | undefined
-    if (applied?.row) {
-      const { row: own, ...rest } = applied
+    const was = appliedOf(r)
+    let applied = r.applied
+    if (was?.t === 'entry' && was.v.row) {
+      const { row: own, ...rest } = was.v
       // The entry that stays is compared with what was last written to it, so that values the user entered are still seen as such.
-      const written = (target && known.applied<AppliedTransaction>(target)?.row) || own
-      applied = target && work.get('trades', target) ? rest : { ...rest, row: legacy(rewrite(written, target || own.id)) }
-    }
-    if (applied && typeof applied.holdingId === 'string') applied = { ...applied, holdingId: holdingOf(applied.holdingId) }
+      const written = (target && known.entry(target)?.row) || own
+      const moved = rewrite(written, target || own.id)
+      applied = target && work.get('trades', target) ? rest : { ...rest, row: isTx(moved) ? legacy(moved) : moved }
+    } else if (was?.t === 'snapshot' && was.v.row.accountId === from) applied = { ...was.v, row: { ...was.v.row, accountId: into } }
+    else if ((was?.t === 'count' || was?.t === 'note') && was.v.holdingId) applied = { ...was.v, holdingId: holdingOf(was.v.holdingId) }
     // The entry that this import created is gone. The one that stays was there without it, so undoing the import must not remove it.
     const outcome = r.targetId && gone.has(r.targetId) && r.outcome === 'created' ? 'matched' as const : r.outcome
     const next: SourceRecord = { ...r, outcome, ...(target ? { targetId: target } : {}), ...(applied ? { applied } : {}) }
@@ -233,34 +233,4 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
     balances: { from: fromBalance, into: intoBalance, after: wanted },
     changes: needsBalance || undecided ? [] : [...work.changes(), put('auditLog', { id: MERGE + createId(), at: now, action: 'accounts.merged', detail: { from: a, into: b, ids, removed } })],
   }
-}
-
-/** Rows already in the ledger that may be two sides of one transfer. */
-export const transferSuggestions = (data: LedgerData, since?: ISODate): Pair[] => {
-  const kinds = new Map(data.accounts.map((a) => [a.id, a]))
-  return pairSides(data.transactions.flatMap((t) => {
-    const account = kinds.get(t.accountId)
-    const amount = txEffect(t, t.accountId)
-    if (t.type === 'transfer' || !amount || t.splits?.length || account?.kind === 'asset' || (since && t.date < since)) return []
-    return [{ id: t.id, accountId: t.accountId, date: t.date, amount, hint: movesMoney({ description: t.payee, memo: t.notes }, account, amount, t.classification), free: true, incoming: true }]
-  }))
-}
-
-/** Joins two rows into one transfer. The outgoing row stays, and the records of both point to it. */
-export const joinTransfer = (data: LedgerData, records: SourceRecord[], firstId: string, secondId: string, now: number, createId: () => string): Change[] => {
-  const rows = [firstId, secondId].map((id) => data.transactions.find((t) => t.id === id))
-  const out = rows.find((t) => t && txEffect(t, t.accountId) < 0)
-  const into = rows.find((t) => t && txEffect(t, t.accountId) > 0)
-  if (!out || !into || out.type === 'transfer' || into.type === 'transfer' || out.accountId === into.accountId || txEffect(out, out.accountId) !== -txEffect(into, into.accountId)) throw new Error('These two entries are not the two sides of one transfer.')
-  const { categoryId: _c, splits: _s, classification: _k, ...rest } = out
-  const row: Transaction = {
-    ...rest, type: 'transfer', amount: txEffect(into, into.accountId), toAccountId: into.accountId,
-    ...(data.accounts.find((a) => a.id === into.accountId)?.kind === 'loan' ? { classification: 'loan-payment' as const } : {}),
-    ...(into.status === 'reconciled' || out.status === 'reconciled' ? { status: 'reconciled' as const } : {}),
-  }
-  const work = new Work(data)
-  work.put('transactions', row)
-  work.remove('transactions', into.id)
-  for (const r of records) if (r.targetId === into.id) work.changeRecord(r, { ...r, targetId: out.id })
-  return [...work.changes(), put('auditLog', { id: MERGE + createId(), at: now, action: 'transfer.joined', detail: { ids: { [into.id]: out.id }, removed: [into], before: out } })]
 }

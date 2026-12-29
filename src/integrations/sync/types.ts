@@ -1,7 +1,6 @@
 import type { Connection, SyncRun } from '@/core/types'
 import type { IntegrationProvider, SourceBatch } from '@/integrations/core'
 
-export type Trigger = SyncRun['trigger']
 
 export interface StoreInput {
   connection: Connection

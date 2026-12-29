@@ -1,10 +1,11 @@
 import type {
-  Account, Activity, Cents, Connection, Decimal, ImportBatch, Institution, ISODate, LedgerData, SourceAccount, SourceRecord, SyncRun, TableName, Transaction, TxClass,
+  Account, Activity, BalanceSnapshot, Cents, Connection, Decimal, ImportBatch, Institution, ISODate, LedgerData, RetirementDetail, SourceAccount, SourceRecord, SyncRun, TableName,
+  Transaction, TxClass,
 } from '@/core/types'
-import type { SourceAccountInfo, SourceBatch, SourceTransaction } from '@/integrations/core'
+import type {
+  SourceAccountInfo, SourceActivity, SourceBalance, SourceBatch, SourceHolding, SourceRetirement, SourceTransaction,
+} from '@/integrations/core'
 import type { OpeningChoice, OpeningPlan } from '@/data/opening'
-
-export type IncomingBatch = SourceBatch
 
 /** Where a batch came from. Nothing here is shown to a provider. */
 export interface ImportSource {
@@ -24,7 +25,7 @@ export interface ImportSource {
   resolves?: Record<string, string>
 }
 
-/* What the pipeline keeps in SourceRecord.applied. Holdings keep a HoldingFact instead. */
+/* What the pipeline keeps in SourceRecord.applied. Read it with `appliedOf`. Holdings with shares keep a StatedCount. */
 
 /** Values as the source gave them after normalisation. Used to see what the source changed later. */
 export interface SourceValues {
@@ -43,10 +44,27 @@ export interface AppliedTransaction {
   chosen?: string[]
 }
 export interface AppliedActivity { row: Activity; source: Partial<Activity> }
+export type EntrySource = SourceValues | Partial<Activity>
+/**
+ * What any record of a transaction or activity keeps. A record whose activity became one side of a transfer keeps the
+ * transfer as `row`. `row` is missing where the entry is a trade or was not known.
+ */
+export interface AppliedEntry { row?: Transaction | Activity; source?: EntrySource; chosen?: string[] }
+/** Balances and retirement details. */
+export interface AppliedSnapshot { row: BalanceSnapshot | RetirementDetail }
+/** Holdings of cash, and holdings with a value but no number of shares. Kept for reference. */
+export interface HoldingNote { holdingId?: string; date: ISODate; cash?: Cents; value?: Cents; costBasis?: Cents; since?: ISODate }
 /** A repeat of a row that waits for review in another import. If that import is undone, this one keeps the question. */
 export interface Repeats { waitsFor: string }
+type Kept<T> = Omit<T, 'original'>
 /** A row kept for review, exactly as it can be replayed later. */
-export interface Held { held: ItemKind; item: unknown }
+export type Held =
+  | { held: 'transaction'; item: Kept<SourceTransaction> }
+  | { held: 'activity'; item: Kept<SourceActivity> }
+  | { held: 'holding'; item: Kept<SourceHolding> }
+  | { held: 'balance'; item: Kept<SourceBalance> }
+  | { held: 'retirement'; item: Kept<SourceRetirement> }
+  | { held: 'removal'; item: string }
 
 /* Accounts */
 
@@ -158,7 +176,7 @@ export interface Decisions {
 }
 
 export interface PlanInput {
-  batch: IncomingBatch
+  batch: SourceBatch
   source: ImportSource
   data: LedgerData
   known: SourceRecord[]
@@ -168,7 +186,7 @@ export interface PlanInput {
 }
 
 export interface ImportPlan {
-  batch: IncomingBatch
+  batch: SourceBatch
   source: ImportSource
   today: ISODate
   choices: Record<string, AccountChoice>

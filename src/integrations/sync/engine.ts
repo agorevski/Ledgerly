@@ -59,12 +59,16 @@ export const createSyncEngine = (options: SyncOptions) => {
       try {
         if (signal.aborted) throw cancelled()
         if (!refreshed) {
-          try {
-            if (!supports(provider, 'refresh') || !provider.requestRefresh) throw new ProviderError('unsupported', '')
-            await provider.requestRefresh({ connection, signal })
-          } catch (e) {
-            if (asError(e, signal).code !== 'unsupported') throw e
-            warnings.push('This connection cannot ask the institution for newer data. The latest available data was used.')
+          const unsupported = () => warnings.push('This connection cannot ask the institution for newer data. The latest available data was used.')
+          if (!supports(provider, 'refresh')) unsupported()
+          else {
+            try {
+              await provider.requestRefresh!({ connection, signal })
+            } catch (e) {
+              // The provider may know only now that this connection cannot do it.
+              if (asError(e, signal).code !== 'unsupported') throw e
+              unsupported()
+            }
           }
           // Not repeated on a retry: it can cost money each time.
           refreshed = true
@@ -132,12 +136,13 @@ export const createSyncEngine = (options: SyncOptions) => {
     }
     const at = now()
     const failed: SyncRun = { ...run, status: 'failed', finishedAt: at, error: { code: error.code, message: error.message } }
-    await options.saveRun(failed)
+    // The caller gets the failure either way; history that cannot be written must not replace it with another error.
+    await options.saveRun(failed).catch(() => undefined)
     // Cancelling is the user's choice, not a fault of the connection.
     if (error.code !== 'cancelled')
       await options.updateConnection(id, {
         status: error.code === 'needs-login' ? 'needs-login' : 'error', lastError: { code: error.code, message: error.message, at },
-      })
+      }).catch(() => undefined)
     return { outcome: 'failed', run: failed }
   }
 

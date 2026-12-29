@@ -58,8 +58,8 @@ describe('files', () => {
 
   test('rows imported by the earlier importer and entries typed by hand are recognised', async () => {
     const old = [
-      tx({ id: 'old1', date: '2026-03-01', amount: 1234, payee: 'Corner Shop', accountId: 'chk', createdAt: 1, importId: 'row|chk|2026-03-01|-1234|corner shop|1' }),
-      tx({ id: 'old2', date: '2026-03-02', type: 'income', amount: 5000, payee: 'Refund', accountId: 'chk', createdAt: 2, importId: 'fit|chk|F1|5000|1' }),
+      tx({ date: '2026-03-01', amount: 1234, payee: 'Corner Shop', importId: 'row|chk|2026-03-01|-1234|corner shop|1' }),
+      tx({ date: '2026-03-02', type: 'income', amount: 5000, payee: 'Refund', importId: 'fit|chk|F1|5000|1' }),
     ]
     // The user renamed one since, so only its older import id can identify it.
     await start({ transactions: [{ ...old[0], payee: 'My shop', date: '2026-03-04' }, old[1], tx({ id: 'typed', date: '2026-03-03', amount: 700, payee: 'Baker' })] })
