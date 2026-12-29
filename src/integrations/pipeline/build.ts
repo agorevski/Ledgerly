@@ -6,7 +6,7 @@ import {
   balances, changedCounts, clearedBalance, Dec, dec, investmentBook, investmentEntries, keepsToday, onlyAccount, positions, pricedOn, ROUNDING, securityOf, startingCashError, txEffect,
   type HoldingFact, type Stated,
 } from '@/engine'
-import type { SourceHolding, SourceSecurity, SourceTransaction } from '@/integrations/core'
+import type { SourceHolding, SourceSecurity } from '@/integrations/core'
 import { createClassifier } from './classify'
 import { same } from './equal'
 import { KnownRows, push, undecided } from './known'
@@ -220,20 +220,6 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
   }
 
   /* Bank rows */
-  const importIds = new Map<string, number>()
-  if (batch.transactions.length) for (const t of data.transactions) {
-    if (!t.importId) continue
-    const at = t.importId.lastIndexOf('|')
-    const key = t.importId.slice(0, at)
-    importIds.set(key, Math.max(importIds.get(key) ?? 0, Number(t.importId.slice(at + 1)) || 0))
-  }
-  /** Still written, so that the simpler importer recognises these rows as well. */
-  const importId = (t: SourceTransaction, accountId: string) => {
-    const key = t.externalId ? `fit|${accountId}|${t.externalId}|${t.amount}` : `row|${accountId}|${t.date}|${t.amount}|${t.description.toLowerCase().replace(/\s+/g, ' ').trim()}`
-    const n = (importIds.get(key) ?? 0) + 1
-    importIds.set(key, n)
-    return `${key}|${n}`
-  }
   const valuesFor = (item: PlanItem): SourceValues => {
     if (item.kind === 'transaction') return valuesOf(batch.transactions[item.index])
     const a = batch.activities[item.index]
@@ -278,9 +264,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
     // The other side is known but not joined with this row, so it speaks for itself.
     const apart = d.row.type === 'transfer' && edits?.transferAccountId === undefined && (item.transfer?.key ?? item.transfer?.target)
     const plain = applyEdits(d.row, apart ? { classification: 'transfer', ...edits, transferAccountId: null } : edits, account, classifier)
-    const row: Transaction = {
-      ...plain, batchId, createdAt: now + order++, ...(item.kind === 'transaction' ? { importId: importId(batch.transactions[item.index], account) } : {}),
-    }
+    const row: Transaction = { ...plain, batchId, createdAt: now + order++ }
     if (row.type === 'transfer') { delete row.classification; tagTransfer(row, []); report.transfers++ }
     work.put('transactions', row)
     report.transactionIds.push(row.id)
@@ -327,7 +311,6 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
     const { categoryId: _c, splits: _s, classification: _k, ...rest } = base
     const row: Transaction = {
       ...rest, ...shape, date: outward ? mine.date : theirs.date, batchId, createdAt: now + order++, status: mine.pending && ('pending' in theirs ? theirs.pending : true) ? 'pending' : 'cleared',
-      ...(lead?.kind === 'transaction' ? { importId: importId(batch.transactions[lead.index], lead.accountId!) } : {}),
     }
     for (const e of [other, item].map((i) => i && editsOf(i))) if (e) Object.assign(row, { ...(e.payee ? { payee: e.payee } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.tags ? { tags: e.tags } : {}) })
     tagTransfer(row, kinds)
@@ -382,7 +365,7 @@ function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried
       const next = sourceFields(t, item.accountId!, before, values)
       if ((outcome === 'updated' || item.reason === 'amount-changed') && prior && 'payee' in prior && prior.amount !== values.amount && t.status !== 'reconciled' && t.batchId && otherSide(t, item.accountId!) && item.draft?.table === 'transactions') {
         detach(t, item.accountId!)
-        const row: Transaction = { ...item.draft.row, batchId, createdAt: now + order++, ...(item.kind === 'transaction' ? { importId: importId(batch.transactions[item.index], item.accountId!) } : {}) }
+        const row: Transaction = { ...item.draft.row, batchId, createdAt: now + order++ }
         work.put('transactions', row)
         report.transactionIds.push(row.id)
         for (const r of known.byTarget.get(targetId) ?? []) if (r.sourceAccountId === sourceId) work.changeRecord(r, { ...r, targetId: row.id, ...(r.applied ? { applied: { ...(r.applied as object), row } } : {}) })

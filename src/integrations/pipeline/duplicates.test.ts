@@ -2,10 +2,9 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { put as write, readCold, useLedger } from '@/core/store'
 import type { Connection } from '@/core/types'
-import { toTransactions, prepareImport } from '@/data/import'
 import { tx } from '@/engine/fixtures'
 import type { SourceBatch } from '@/integrations/core'
-import { act, actions, at, balance, base, batch, books, checked, file, into, now, put, row, rows, save, start, TODAY, txs } from './fixtures'
+import { act, actions, at, balance, batch, books, checked, file, into, now, put, row, rows, save, start, TODAY, txs } from './fixtures'
 import { applyRollback, planImport, planReview, storeSync } from './store'
 
 beforeEach(() => start())
@@ -58,8 +57,10 @@ describe('files', () => {
   })
 
   test('rows imported by the earlier importer and entries typed by hand are recognised', async () => {
-    const drafts = [{ line: 1, date: '2026-03-01', amount: -1234, payee: 'Corner Shop' }, { line: 2, date: '2026-03-02', amount: 5000, payee: 'Refund', fitId: 'F1' }]
-    const old = toTransactions(prepareImport(drafts, 'chk', base()), { accountId: 'chk', categories: base().categories, now: 1 })
+    const old = [
+      tx({ date: '2026-03-01', amount: 1234, payee: 'Corner Shop', importId: 'row|chk|2026-03-01|-1234|corner shop|1' }),
+      tx({ date: '2026-03-02', type: 'income', amount: 5000, payee: 'Refund', importId: 'fit|chk|F1|5000|1' }),
+    ]
     // The user renamed one since, so only its older import id can identify it.
     await start({ transactions: [{ ...old[0], payee: 'My shop', date: '2026-03-04' }, old[1], tx({ id: 'typed', date: '2026-03-03', amount: 700, payee: 'Baker' })] })
     const report = await put(rows(row('2026-03-01', -1234, 'Corner Shop'), row('2026-03-02', 5000, 'Refund', { externalId: 'F1' }), row('2026-03-03', -700, 'BAKER'), row('2026-03-08', -1, 'New')))

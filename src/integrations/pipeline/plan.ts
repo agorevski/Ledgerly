@@ -40,6 +40,14 @@ export const movesMoney = (t: { payee?: string; description: string; memo?: stri
     || (PAYMENT_WORDS.test(text) && (/\b(card|crd|cc|loan|mortgage)\b/i.test(text) || ((account?.kind === 'credit' || account?.kind === 'loan') && amount > 0)))
 }
 
+/**
+ * Versions before the pipeline gave each imported row an `importId`: this key followed by `|` and a number for equal rows.
+ * Only rows saved then have one, and a file row still finds such a row by it.
+ */
+const legacyKey = (accountId: string, t: Pick<SourceTransaction, 'externalId' | 'date' | 'amount' | 'description'>) =>
+  t.externalId ? `fit|${accountId}|${t.externalId}|${t.amount}` : `row|${accountId}|${t.date}|${t.amount}|${t.description.toLowerCase().replace(/\s+/g, ' ').trim()}`
+const legacyOf = (importId: string) => importId.slice(0, importId.lastIndexOf('|'))
+
 /** Accounts report a current balance without a list of balances. It becomes one, dated today, for synchronised sources. */
 const withBalances = (batch: SourceBatch, sync: boolean, today: string): SourceBatch => {
   if (!sync) return batch
@@ -130,7 +138,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     push(incoming, account.id, {
       key: item.key, sourceId: place.source!.id, date: t.date, bucket: 'cash|' + v.amount, text: v.payee, body: bodyOf(item.fingerprint), pending: !!t.pending, amount: v.amount, values: v,
       movesMoney: movesMoney({ ...t, payee: v.payee }, account, v.amount) || !!t.transferAccount, ...(t.externalId ? { externalId: t.externalId } : {}), ...(t.replaces ? { replaces: t.replaces } : {}),
-      ...(sync ? {} : { legacy: t.externalId ? `fit|${account.id}|${t.externalId}|${v.amount}` : `row|${account.id}|${t.date}|${v.amount}|${t.description.toLowerCase().replace(/\s+/g, ' ').trim()}` }),
+      ...(sync ? {} : { legacy: legacyKey(account.id, { ...t, amount: v.amount }) }),
     })
   }
   for (const [index, a] of batch.activities.entries()) {
@@ -204,7 +212,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
         // A transfer shows the outgoing side. The sources of this account may have given another day and name.
         const side = t.type === 'transfer' ? known.byTarget.get(t.id)?.findLast((r) => r.outcome !== 'review' && sources.get(id)?.has(r.sourceAccountId ?? '') && 'payee' in ((r.applied as AppliedTransaction | undefined)?.source ?? {})) : undefined
         const { date, payee } = (side?.applied as AppliedTransaction | undefined)?.source ?? t
-        const legacy = t.importId && !known.byTarget.has(t.id) ? t.importId.slice(0, t.importId.lastIndexOf('|')) : undefined
+        const legacy = t.importId && !known.byTarget.has(t.id) ? legacyOf(t.importId) : undefined
         list.push({
           table: 'transactions', id: t.id, date, bucket: 'cash|' + amount, text: payee, pending: t.status === 'pending', amount, openTransfer: unconfirmed(t, id),
           ...(known.byTarget.has(t.id) ? {} : { body: transactionBody(t.date, amount, t.payee) }), ...(legacy ? { legacy } : {}),
