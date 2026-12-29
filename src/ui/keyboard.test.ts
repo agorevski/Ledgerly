@@ -8,7 +8,7 @@ function press(key: string, value: string) {
   const onChange = vi.fn()
   const radios = options.map(() => ({ focus: vi.fn() }))
   const e = { key, preventDefault: vi.fn(), currentTarget: { querySelectorAll: () => radios } }
-  // useRovingRadio uses no React state, so it can be called directly.
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- useRovingRadio uses no React state, so it can be called directly.
   useRovingRadio(value, onChange, options).group.onKeyDown(e as unknown as KeyboardEvent<HTMLElement>)
   return { chose: onChange.mock.calls[0]?.[0], focused: radios.findIndex((r) => r.focus.mock.calls.length), prevented: e.preventDefault.mock.calls.length > 0 }
 }

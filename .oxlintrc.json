@@ -1,0 +1,69 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "react", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "no-unused-vars": "off",
+    "no-unused-expressions": "off",
+    "no-control-regex": "off",
+    "react/purity": "off",
+    "react/refs": "off",
+    "react/immutability": "off",
+    "react/static-components": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/set-state-in-effect": "off"
+  },
+  "overrides": [
+    {
+      "files": ["src/engine/**"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "paths": [
+            { "name": "react", "message": "src/engine only calculates: no React." },
+            { "name": "react-dom", "message": "src/engine only calculates: no React." },
+            { "name": "dexie", "message": "src/engine only calculates: no database access." },
+            { "name": "zustand", "message": "src/engine only calculates: no store." },
+            { "name": "@/core/store", "message": "src/engine only calculates: pass the data in." },
+            { "name": "@/core/schema", "message": "src/engine only calculates: no database access." }
+          ],
+          "patterns": [
+            { "regex": "^@/(app|ui|charts|pages|integrations)(/|$)", "message": "src/engine only calculates: it may use core and data, not the app, UI or integrations." }
+          ]
+        }]
+      }
+    },
+    // A page may not import another page's modules. Paths with a dot, such as a page's stylesheet or package.json,
+    // are allowed.
+    {
+      "files": ["src/pages/*/*.ts", "src/pages/*/*.tsx"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [
+            { "regex": "^\\.\\./[^./]+(/[^.]*)?$", "message": "A page may not import another page. Move what both use to src/app, src/ui, src/engine, src/data or src/core." },
+            { "regex": "^@/pages(/|$)", "message": "A page may not import another page. Move what both use to src/app, src/ui, src/engine, src/data or src/core." }
+          ]
+        }]
+      }
+    },
+    {
+      "files": ["src/pages/*/*/*.ts", "src/pages/*/*/*.tsx"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [
+            { "regex": "^\\.\\./\\.\\./[^./]+(/[^.]*)?$", "message": "A page may not import another page. Move what both use to src/app, src/ui, src/engine, src/data or src/core." },
+            { "regex": "^@/pages(/|$)", "message": "A page may not import another page. Move what both use to src/app, src/ui, src/engine, src/data or src/core." }
+          ]
+        }]
+      }
+    },
+    // The exposure page still imports from other pages, through the re-exports marked "Still imported from here by
+    // the exposure page". Remove this once it imports them from src/app, src/ui and src/data.
+    {
+      "files": ["src/pages/exposure/**"],
+      "rules": { "no-restricted-imports": "off" }
+    }
+  ],
+  "ignorePatterns": ["dist/**", "dev-dist/**", "server/dist/**"]
+}

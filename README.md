@@ -95,6 +95,7 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 | --- | --- |
 | `npm test` | Run the unit tests |
 | `npm run typecheck` | Check types only |
+| `npm run lint` | Check hook dependencies and which folders may import which (oxlint, `.oxlintrc.json`) |
 | `npm run check:funds` | Check the published fund data |
 
 ## Privacy and backups

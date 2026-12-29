@@ -167,11 +167,13 @@ Follow [.github/skills/fund-data/SKILL.md](.github/skills/fund-data/SKILL.md). I
 - Splits add up exactly to the transaction amount, and category totals count splits.
 - An investment account is worth its cash plus shares × latest price. Net worth is the sum of all account values.
 - `src/engine` only calculates: no React, database access or clock. `today` is always a parameter.
+- A page does not import another page. Move what two pages share to `src/app`, `src/ui`, `src/engine`, `src/data` or `src/core`.
+  `npm run lint` checks this and the rule above.
 - Show money through the shared components in `src/ui`, so that privacy mode hides it everywhere.
 - Change the ledger only through the store in `src/core/store.ts`. Edits by the user go through `commit()`, which is atomic and can be undone.
   Only the import pipeline uses `writeFrom()`, and only restore, sample data, reset and first-run setup use `replaceAll()`. Both clear the undo history.
 - Missing financial data stays unknown. Never invent it.
-- Before you finish, run `npm run typecheck`, `npm test` and `npm run build`. For `server/`, also run `npm test` there.
+- Before you finish, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. For `server/`, also run `npm test` there.
   For `data/exposure`, run `npm run check:funds`.
   For the fund data scripts, run `uv run .github/skills/fund-data/scripts/tests/test_fund_data.py`.
 - Never let two file names in a folder differ only in letter case (`signs.ts`, `Signs.tsx`): macOS and Windows treat them as one.

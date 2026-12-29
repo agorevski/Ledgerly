@@ -63,18 +63,17 @@ export default function Dashboard() {
   const lookup = useMemo(() => lookupOf(data), [data])
   const view: View = { data, today, month, asOf, current, overview, totals, outlook, lookup }
 
-  const sentence = useMemo(() => {
+  const facts = useMemo(() => {
     const due = billsDue(data, today, 7)
     const overdue = due.filter((b) => b.date < today).length
-    return greetingSentence({
+    return {
       past: current ? null : monthName(month, today),
       budget: overview.budgets.length ? overview.total : null,
       summary: totals,
       bills: data.recurring.length ? { week: due.length - overdue, overdue } : null,
-    }, money0)
-    // money0 changes identity every render; privacy and currency are part of data.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }
   }, [data, today, month, current, overview, totals])
+  const sentence = greetingSentence(facts, money0)
 
   const name = fullName.trim().split(/\s+/)[0] ?? ''
   const empty = !data.accounts.length && !data.transactions.length

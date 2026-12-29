@@ -518,6 +518,7 @@ try {
       const refused = (work) => Promise.resolve().then(work).then(() => false, () => true)
       // Code run by the test tool itself may use eval, so this is tried from a timer of the page.
       const later = (work) => new Promise((resolve, reject) => setTimeout(() => { try { resolve(work()) } catch (e) { reject(e) } }))
+      // eslint-disable-next-line no-eval -- checks that the page's security policy refuses eval.
       return [window.ran === undefined, await refused(() => fetch('https://example.com/')), await refused(() => fetch('http://localhost:1/')), await refused(() => later(() => (0, eval)('1')))]
     }))
     assert.deepEqual(blocked, [true, true, true, true])

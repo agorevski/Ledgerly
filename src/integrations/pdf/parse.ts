@@ -893,7 +893,7 @@ function labelled(w: Walker, l: TLine, i: number): boolean {
   const { kind, style, unread, invests, s, header, row } = w
   let hit = false
   const inTable = header !== null && header.type !== 'holdings'
-  const match = (re: RegExp, use: (v: { token?: Token; line: TLine; several?: boolean }, label: string) => void, atCell = true) => {
+  const match = (re: RegExp, take: (v: { token?: Token; line: TLine; several?: boolean }, label: string) => void, atCell = true) => {
     const all = new RegExp(re.source, 'gi')
     for (let m = all.exec(l.joined); m; m = all.exec(l.joined)) {
       const k = l.starts.indexOf(m.index)
@@ -903,7 +903,7 @@ function labelled(w: Walker, l: TLine, i: number): boolean {
       if (!v) continue
       hit = true
       if (v.several) unread.set(l, 'Several amounts follow this label and the page does not say which is for this period.')
-      else use(v, clean(m[0]))
+      else take(v, clean(m[0]))
       return
     }
   }

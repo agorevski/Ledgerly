@@ -53,6 +53,7 @@ function* repairAccount(data: LedgerData, read: FullRead, facts: RepairFacts, ba
       yield
       return yield* attempt(datesOnly(data.holdings, data, full.ledger(), says, today))
     },
+    // eslint-disable-next-line require-yield -- withFallback takes generators, and this last way needs nothing from the caller.
     function* () { return new Work(data) },
   ], (w, tried) => (tried.length ? changes(w) && keepsToday(data, w.ledger(), { ...says, counts: [], balance: undefined }, today) : !changes(w) || keepsToday(data, w.ledger(), says, today)))
   if (way === 0) {

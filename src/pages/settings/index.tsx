@@ -15,6 +15,7 @@ import './settings.css'
 import { useProvidersOf } from '@/app/providers'
 
 /** Loaded only when opened. */
+// eslint-disable-next-line no-restricted-imports -- Integrations is a settings section, kept apart so it loads only when opened.
 const Integrations = lazy(() => import('../integrations/Integrations'))
 
 const SHORTCUTS: { title: string; items: [string[], string][] }[] = [

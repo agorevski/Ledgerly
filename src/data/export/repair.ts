@@ -87,7 +87,7 @@ export const planRepair = (source: LedgerData, today: ISODate, cold?: ColdData):
   edit('recurring', 'Sent to a recovered account, because each is a repeating transfer without a destination', (r) => (r.type === 'transfer' && !r.toAccountId ? { ...r, toAccountId: NOWHERE } : r))
 
   const lost = new Map<string, { first: ISODate; invested: boolean; items: string[] }>()
-  const useAccount = (id: string | undefined, date: ISODate, row: object, invested = false) => {
+  const noteAccount = (id: string | undefined, date: ISODate, row: object, invested = false) => {
     if (id === undefined || accounts.has(id)) return
     const l = lost.get(id) ?? { first: today, invested: false, items: [] }
     if (date < l.first) l.first = date
@@ -95,13 +95,13 @@ export const planRepair = (source: LedgerData, today: ISODate, cold?: ColdData):
     l.items.push(nameOf(row))
     lost.set(id, l)
   }
-  for (const t of data.transactions) { useAccount(t.accountId, t.date, t); useAccount(t.toAccountId, t.date, t) }
-  for (const r of data.recurring) { useAccount(r.accountId, r.startDate, r); useAccount(r.toAccountId, r.startDate, r) }
+  for (const t of data.transactions) { noteAccount(t.accountId, t.date, t); noteAccount(t.toAccountId, t.date, t) }
+  for (const r of data.recurring) { noteAccount(r.accountId, r.startDate, r); noteAccount(r.toAccountId, r.startDate, r) }
   for (const h of data.holdings) {
     const dates = h.prices.map((p) => p.date).sort()
-    useAccount(h.accountId, dates[0] ?? today, h, true)
+    noteAccount(h.accountId, dates[0] ?? today, h, true)
   }
-  for (const a of data.activities) useAccount(a.accountId, a.date, a, true)
+  for (const a of data.activities) noteAccount(a.accountId, a.date, a, true)
   for (const [id, l] of lost) {
     const account: Account = {
       id, name: freeName('Recovered account', data.accounts.map((a) => a.name)), kind: l.invested ? 'investment' : 'checking', institution: '', color: '#7d8590',
@@ -121,16 +121,16 @@ export const planRepair = (source: LedgerData, today: ISODate, cold?: ColdData):
   }, (t) => `${amount(t.amount - total(t))} added`)
   // Splits, budgets and rules cannot exist without a category, so theirs is recreated. Everything else becomes uncategorised.
   const needed = new Map<string, { kind: Category['kind']; items: string[] }>()
-  const useCategory = (id: string, kind: Category['kind'], row: object) => {
+  const noteCategory = (id: string, kind: Category['kind'], row: object) => {
     if (categories.has(id)) return
     const n = needed.get(id) ?? { kind, items: [] }
     if (!n.items.includes(nameOf(row))) n.items.push(nameOf(row))
     needed.set(id, n)
   }
-  for (const t of data.transactions) for (const s of t.splits ?? []) useCategory(s.categoryId, t.type === 'income' ? 'income' : 'expense', t)
-  for (const b of data.budgets) useCategory(b.categoryId, 'expense', b)
-  for (const r of data.rules) useCategory(r.categoryId, data.transactions.find((t) => t.categoryId === r.categoryId)?.type === 'income' ? 'income' : 'expense', r)
-  for (const row of [...data.transactions, ...data.recurring]) if (row.categoryId && needed.has(row.categoryId)) useCategory(row.categoryId, 'expense', row)
+  for (const t of data.transactions) for (const s of t.splits ?? []) noteCategory(s.categoryId, t.type === 'income' ? 'income' : 'expense', t)
+  for (const b of data.budgets) noteCategory(b.categoryId, 'expense', b)
+  for (const r of data.rules) noteCategory(r.categoryId, data.transactions.find((t) => t.categoryId === r.categoryId)?.type === 'income' ? 'income' : 'expense', r)
+  for (const row of [...data.transactions, ...data.recurring]) if (row.categoryId && needed.has(row.categoryId)) noteCategory(row.categoryId, 'expense', row)
   for (const [id, n] of needed) {
     const category: Category = { id, name: freeName('Recovered category', data.categories.map((c) => c.name)), kind: n.kind, icon: 'tag', color: '#7d8590' }
     data.categories = [...data.categories, category]

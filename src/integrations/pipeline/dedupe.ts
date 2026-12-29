@@ -176,7 +176,10 @@ export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, 
     const off = (x: Incoming) => Math.abs((x.amount ?? 0) - Number(bodyCore(bodyOf(before.fingerprint))))
     // Another source may already have brought the final amount. Then that is the entry, and the pending one only goes away.
     if (off(r)) {
-      if (!posted) for (const e of (posted = new Map()) && c.existing) if (!e.pending) push(posted, e.bucket, e)
+      if (!posted) {
+        posted = new Map()
+        for (const e of c.existing) if (!e.pending) push(posted, e.bucket, e)
+      }
       const there = posted.get(r.bucket)?.some((e) => e.id !== before.targetId && Math.abs(diffDays(e.date, r.date)) <= NEAR && similarText(e.text, r.text) && !sourcesOf(e.id).some((x) => x.sourceAccountId === r.sourceId))
       if (there) continue
     }

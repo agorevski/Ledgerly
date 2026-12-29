@@ -265,7 +265,7 @@ function Capabilities({ connection, name, provider }: { connection: Connection; 
     let current = true
     Promise.resolve(provider.capabilitiesOf?.(connection) ?? provider.capabilities).then((l) => { if (current) { setList(l); setError(null) } }, (e: unknown) => { if (current) setError(messageOf(e)) })
     return () => { current = false }
-  }, [provider, connection.id, connection.lastSyncAt])
+  }, [provider, connection])
   const labels = list && capabilityLabels(list)
   return (
     <>

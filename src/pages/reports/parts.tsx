@@ -60,7 +60,6 @@ export interface ReportTable<R> {
   empty?: string
 }
 // Rows are only read through the table's own columns, so the row type can be erased for a mixed list.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyTable = ReportTable<any>
 export const defineTable = <R,>(t: ReportTable<R>): AnyTable => t
 
