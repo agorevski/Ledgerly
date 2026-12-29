@@ -1,4 +1,5 @@
 import { ProviderError, type ProviderErrorCode } from '@/integrations/core'
+import type { ErrorCode } from '../../../../server/src/contract.ts'
 import { createKeyStore, type KeyStore, type ServiceKey } from './keys'
 
 /**
@@ -34,9 +35,11 @@ export class UnverifiedError extends ProviderError {
   constructor() { super('unknown', 'Another program may be using the address of the local service: what answered could not prove its identity. Nothing it sent was used. Stop that program, then start the service again.') }
 }
 
-const codes: ProviderErrorCode[] = [
-  'not-configured', 'service-unavailable', 'needs-login', 'rate-limited', 'not-ready', 'unsupported', 'network', 'cancelled', 'unknown',
-]
+/** Every code the service sends, except the two about access to it, is also one of the app's. The compiler checks both directions. */
+const codes: Record<Exclude<ErrorCode, 'unauthorized' | 'bad-request'>, ProviderErrorCode> = {
+  'not-configured': 'not-configured', 'needs-login': 'needs-login', 'rate-limited': 'rate-limited', 'not-ready': 'not-ready', unsupported: 'unsupported',
+  network: 'network', cancelled: 'cancelled', unknown: 'unknown',
+}
 
 /** `localhost` is refused because it can also mean [::1], where the service does not listen and another program may. */
 export const loopback = (value: string) => {
@@ -181,7 +184,7 @@ export const createClient = ({
     if (reply.status >= 200 && reply.status < 300) return data as T
     const { code, message, retryAfterMs } = errorOf(data)
     throw new ProviderError(
-      codes.find((c) => c === code) ?? 'unknown', typeof message === 'string' ? message.slice(0, 500) : 'The local service refused the request.',
+      typeof code === 'string' && Object.hasOwn(codes, code) ? codes[code as keyof typeof codes] : 'unknown', typeof message === 'string' ? message.slice(0, 500) : 'The local service refused the request.',
       typeof retryAfterMs === 'number' && retryAfterMs >= 0 ? retryAfterMs : undefined)
   }
 

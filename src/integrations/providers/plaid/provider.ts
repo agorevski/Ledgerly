@@ -2,6 +2,7 @@ import type { Connection } from '@/core/types'
 import {
   ProviderError, type Capability, type FetchOptions, type IntegrationProvider, type ProviderStatus, type SourceAccountInfo, type SourceBatch,
 } from '@/integrations/core'
+import type { Environment, LinkState as RemoteLinkState, PublicConnection } from '../../../../server/src/contract.ts'
 import { createClient, NotPairedError, UnverifiedError, type ClientOptions } from './client'
 import { createPlaidSetup, wording } from './setup'
 import { isRetirement, mapAccounts, mapPayload, type Payload } from './map'
@@ -13,8 +14,8 @@ export interface PlaidOptions extends ClientOptions {
   now?: () => Date
 }
 
-export type PlaidEnvironment = 'sandbox' | 'production'
-export interface RemoteConnection { id: string; name: string; environment: PlaidEnvironment; products: string[] }
+export type PlaidEnvironment = Environment
+export type RemoteConnection = PublicConnection
 export type PlaidOverview =
   | { state: 'ready'; environment: PlaidEnvironment; connections: RemoteConnection[] }
   | { state: 'needs-keys'; message: string }
@@ -24,7 +25,7 @@ export type PlaidOverview =
   | { state: 'unverified'; message: string }
   | { state: 'unavailable'; message: string }
 interface ServiceStatus { configured: boolean; message?: string; environment?: PlaidEnvironment }
-interface LinkState { state: 'open' | 'done' | 'cancelled' | 'failed'; connection?: RemoteConnection & { accounts: unknown[] }; error?: string }
+interface LinkState { state: RemoteLinkState; connection?: RemoteConnection & { accounts: unknown[] }; error?: string }
 
 const popup = () => {
   const w = window.open('', '_blank', 'popup,width=520,height=760')

@@ -96,7 +96,7 @@ export interface LinkBoot {
 
 const storageKey = 'ledgerly-link'
 const linkScript = `
-let handler,over=false,leaving=false;
+let over=false;
 const finish=(text)=>{over=true;say(text);sessionStorage.removeItem('${storageKey}');for(const id of ['choice','start'])if($(id))$(id).hidden=true;setTimeout(()=>window.close(),1200)};
 const complete=async(publicToken,institutionId,allowSame)=>{
   say('Finishing…');
@@ -107,12 +107,12 @@ const complete=async(publicToken,institutionId,allowSame)=>{
   finish('Connected to '+r.name+'. You can close this window.')};
 const open=(token,receivedRedirectUri)=>{
   if(!window.Plaid)throw new Error('Plaid Link could not be loaded from cdn.plaid.com. Check your internet connection and any content blocker.');
-  handler=window.Plaid.create({token,receivedRedirectUri,
+  const handler=window.Plaid.create({token,receivedRedirectUri,
     onSuccess:(publicToken,m)=>{complete(publicToken,m&&m.institution&&m.institution.institution_id).catch((x)=>{over=true;say(x.message,true)})},
     onExit:(error)=>{call('link/exit',{reason:error&&/^[A-Z_]{1,80}$/.test(error.error_code||'')?error.error_code:undefined}).catch(()=>{});
       over=true;sessionStorage.removeItem('${storageKey}');say(error?'Plaid could not complete the connection. Close this window and try again from Ledgerly.':'Cancelled. You can close this window.',!!error)}});
   handler.open()};
-addEventListener('pagehide',()=>{if(!over&&!leaving&&!usesRedirect)call('link/exit',{},{keepalive:true}).catch(()=>{})});`
+addEventListener('pagehide',()=>{if(!over&&!usesRedirect)call('link/exit',{},{keepalive:true}).catch(()=>{})});`
 
 const cdn = (nonce: string) => `<script nonce="${nonce}" src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>`
 

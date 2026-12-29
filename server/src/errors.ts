@@ -1,7 +1,6 @@
-/** Codes shared with the app. They match ProviderErrorCode there, plus the two about access to this service. */
-export type ErrorCode =
-  | 'not-configured' | 'needs-login' | 'rate-limited' | 'not-ready' | 'unsupported' | 'network' | 'cancelled' | 'unknown'
-  | 'unauthorized' | 'bad-request'
+import type { ErrorCode } from './contract.ts'
+
+export type { ErrorCode }
 
 const statusOf: Record<ErrorCode, number> = {
   'bad-request': 400, unauthorized: 401, 'not-configured': 409, 'needs-login': 409, unsupported: 422, 'rate-limited': 429,

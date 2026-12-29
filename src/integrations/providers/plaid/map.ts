@@ -1,6 +1,7 @@
 import { Decimal } from 'decimal.js'
 import type { AccountKind, ActivityKind, Cents, ISODate, Security } from '@/core/types'
 import { fromDate } from '@/core/dates'
+import type { Notice } from '../../../../server/src/contract.ts'
 import {
   emptyBatch, type SourceAccountInfo, type SourceActivity, type SourceBatch, type SourceHolding, type SourceSecurity, type SourceTransaction,
 } from '@/integrations/core'
@@ -268,7 +269,7 @@ const mapActivity = (t: Row, securities: Map<string, SourceSecurity>): SourceAct
   }
 }
 
-const notices: Record<string, string> = {
+const notices: Record<Notice, string> = {
   'transactions-not-ready': 'Transactions are still being collected from the institution. Synchronise again in a few minutes.',
   'transactions-history-pending': 'Recent transactions have arrived. Older history is still being collected and will follow in a later synchronisation.',
   'transactions-unavailable': 'The institution did not share transactions for this connection.',
@@ -354,8 +355,8 @@ export const mapPayload = (data: Payload, institution: string | undefined, now: 
   }
 
   for (const n of rows(data.notices)) {
-    if (typeof n !== 'string' || !notices[n]) continue
-    batch.warnings.push(notices[n])
+    if (typeof n !== 'string' || !Object.hasOwn(notices, n)) continue
+    batch.warnings.push(notices[n as Notice])
     if (/-(not-ready|history-pending)$/.test(n)) batch.moreExpected = true
   }
   if (typeof data.checkpoint === 'string') batch.checkpoint = data.checkpoint

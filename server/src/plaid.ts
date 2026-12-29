@@ -1,9 +1,9 @@
 import { PlaidClient, PlaidEnvironment, PlaidError, type Plaid } from 'plaid'
+import type { Environment, Notice, Product } from './contract.ts'
 import { ServiceError } from './errors.ts'
 import { createExactFetch } from './exact.ts'
 
-export type Environment = 'sandbox' | 'production'
-export type Product = 'transactions' | 'investments'
+export type { Environment, Product }
 export interface Credentials { clientId: string; secret: string }
 
 const HISTORY_DAYS = 730
@@ -32,7 +32,7 @@ const unsupportedCodes = new Set(['PRODUCTS_NOT_SUPPORTED', 'NO_ACCOUNTS', 'NO_I
 const goneCodes = new Set(['ITEM_NOT_FOUND', 'INVALID_ACCESS_TOKEN', 'ITEM_CONCURRENTLY_DELETED', 'USER_PERMISSION_REVOKED'])
 
 const bodyOf = (e: PlaidError) => (typeof e.body === 'object' && e.body ? (e.body as { error_code?: unknown; error_type?: unknown }) : {})
-export const plaidCode = (e: unknown) => {
+const plaidCode = (e: unknown) => {
   const code = e instanceof PlaidError ? bodyOf(e).error_code : undefined
   return typeof code === 'string' && /^[A-Z_]{1,80}$/.test(code) ? code : undefined
 }
@@ -80,11 +80,8 @@ export interface SyncPayload {
   notices: Notice[]
   checkpoint: string
 }
-export type Notice =
-  | 'transactions-not-ready' | 'transactions-history-pending' | 'transactions-unavailable'
-  | 'investments-not-ready' | 'investments-history-pending' | 'investments-unavailable'
 
-interface Checkpoint {
+export interface Checkpoint {
   v: 1
   cursor?: string
   /** `full` lists the accounts whose whole history was read after Plaid had time to collect it. */
@@ -92,7 +89,7 @@ interface Checkpoint {
 }
 
 const isoDay = /^\d{4}-\d\d-\d\d$/
-export const readCheckpoint = (value: string | undefined): Checkpoint => {
+const readCheckpoint = (value: string | undefined): Checkpoint => {
   if (value === undefined) return { v: 1 }
   try {
     const c = JSON.parse(value) as Checkpoint
@@ -208,6 +205,43 @@ export const readProducts = (item: Plaid.Item, fallback: Product[]): Product[] =
 /** Consent for one product only. An expired login affects the whole connection and is never hidden. */
 const consentCodes = new Set(['ACCESS_NOT_GRANTED', 'ADDITIONAL_CONSENT_REQUIRED'])
 
+const isInvestmentAccount = (a: Plaid.AccountBase) => a.type === 'investment' || a.type === 'brokerage'
+
+type SeenInvestments = Checkpoint['investments']
+export interface InvestmentWindow {
+  from: string
+  to: string
+  /** The whole history is asked for. */
+  full: boolean
+  /** The first week since the first read is over, so Plaid has had time to collect the history. */
+  settled: boolean
+  /** The investment accounts now. */
+  held: string[]
+}
+
+/**
+ * Which investment transactions to ask for. For newer Plaid teams the full history arrives minutes or days after linking with no signal except a
+ * webhook, which a local app cannot receive. So the first week asks for everything each time, and so does the first run after it. Later runs
+ * overlap to catch late postings. An account that was added since needs its own history once.
+ */
+export const investmentWindow = (seen: SeenInvestments, held: string[], now: number): InvestmentWindow => {
+  const oldest = day(now - HISTORY_DAYS * DAY)
+  const settled = !!seen && now - Date.parse(seen.first) > 7 * DAY
+  const full = !settled || !seen.full || held.some((id) => !seen.full!.includes(id))
+  const from = full || !seen ? oldest : [oldest, day(Date.parse(seen.through) - 60 * DAY)].sort()[1]
+  return { from, to: day(now + DAY), full, settled, held }
+}
+
+/** What the next run needs to know. Accounts count as read in full only once the history has settled and the holdings were read too. */
+export const investmentCheckpoint = (seen: SeenInvestments, w: InvestmentWindow, now: number, holdingsRead: boolean): NonNullable<SeenInvestments> => {
+  const full = !w.settled ? undefined : !w.full ? seen?.full : holdingsRead ? w.held : undefined
+  return { first: seen?.first ?? day(now), through: day(now), ...(full && { full }) }
+}
+
+/** The day from which every investment transaction is known. During the first week only what has arrived so far is certain, newest first. */
+export const investmentsFrom = (w: InvestmentWindow, holdingsRead: boolean, dates: string[]) =>
+  !w.full || !holdingsRead ? undefined : w.settled ? w.from : [...dates].sort()[0]
+
 export const readEverything = async (request: SyncRequest): Promise<SyncPayload & { products: Product[] }> => {
   const { client, accessToken, signal, now = Date.now(), restartDelayMs = 1000 } = request
   const context: Context = { client, accessToken, signal, restartDelayMs }
@@ -220,7 +254,7 @@ export const readEverything = async (request: SyncRequest): Promise<SyncPayload 
 
   const after: Checkpoint = { ...before }
   const notices: Notice[] = []
-  const failures: ServiceError[] = []
+  const results: ('ok' | ServiceError)[] = []
   const out: SyncPayload = {
     accounts, transactions: [], removed: [], securities: [], investmentTransactions: [], notices, checkpoint: '',
     updatedAt: {
@@ -233,18 +267,17 @@ export const readEverything = async (request: SyncRequest): Promise<SyncPayload 
   const part = async (product: Product, work: () => Promise<void>) => {
     try {
       await work()
+      results.push('ok')
     } catch (e) {
       const error = toServiceError(e, signal)
       if (error.code !== 'not-ready' && error.code !== 'unsupported' && !consentCodes.has(plaidCode(e) ?? '')) throw error
-      failures.push(error)
+      results.push(error)
       const notice: Notice = `${product}-${error.code === 'not-ready' ? 'not-ready' : 'unavailable'}`
       if (!notices.includes(notice)) notices.push(notice)
     }
   }
 
-  let parts = 0
   if (products.includes('transactions')) {
-    parts++
     await part('transactions', async () => {
       const read = await readTransactions(context, before.cursor)
       if (!read.ready) throw new ServiceError('not-ready', 'Plaid is still collecting transactions from the institution.', { retryAfterMs: 30_000 })
@@ -255,7 +288,6 @@ export const readEverything = async (request: SyncRequest): Promise<SyncPayload 
     })
   }
   if (products.includes('investments')) {
-    parts += 2
     const securities = new Map<string, Plaid.Security>()
     await part('investments', async () => {
       const held = await client.investments.getHoldings({ access_token: accessToken }, { abortSignal: signal })
@@ -263,28 +295,20 @@ export const readEverything = async (request: SyncRequest): Promise<SyncPayload 
       for (const s of held.securities) securities.set(s.security_id, s)
     })
     await part('investments', async () => {
-      const to = day(now + DAY)
-      const oldest = day(now - HISTORY_DAYS * DAY)
       const seen = before.investments
-      // For newer Plaid teams the full history arrives minutes or days after linking with no signal except a webhook, which a
-      // local app cannot receive. So the first week asks for everything each time, and so does the first run after it.
-      // Later runs overlap to catch late postings. An account that was added since needs its own history once.
-      const settled = !!seen && now - Date.parse(seen.first) > 7 * DAY
-      const held = accounts.filter((a) => a.type === 'investment' || a.type === 'brokerage').map((a) => a.account_id)
-      const full = !settled || !seen.full || held.some((id) => !seen.full!.includes(id))
-      const from = full ? oldest : [oldest, day(Date.parse(seen.through) - 60 * DAY)].sort()[1]
-      const read = await readInvestmentTransactions(context, from, to)
+      const window = investmentWindow(seen, accounts.filter(isInvestmentAccount).map((a) => a.account_id), now)
+      const read = await readInvestmentTransactions(context, window.from, window.to)
       out.investmentTransactions = read.transactions
       for (const s of read.securities) securities.set(s.security_id, s)
-      after.investments = { first: seen?.first ?? day(now), through: day(now), ...(settled && (!full ? { full: seen.full } : out.holdings && { full: held })) }
-      // During the first week only what has arrived so far is certain, and it arrives newest first.
-      if (full && out.holdings) out.investmentsFrom = settled ? oldest : read.transactions.map((t) => t.date).sort()[0]
-      if (!settled) notices.push('investments-history-pending')
+      after.investments = investmentCheckpoint(seen, window, now, !!out.holdings)
+      const from = investmentsFrom(window, !!out.holdings, read.transactions.map((t) => t.date))
+      if (from) out.investmentsFrom = from
+      if (!window.settled) notices.push('investments-history-pending')
     })
     out.securities = [...securities.values()]
   }
-  if (!parts) throw new ServiceError('unsupported', 'This connection offers neither transactions nor investments.')
-  if (failures.length === parts) throw failures[0]
+  if (!results.length) throw new ServiceError('unsupported', 'This connection offers neither transactions nor investments.')
+  if (results.every((r) => r !== 'ok')) throw results[0]
   out.checkpoint = JSON.stringify(after)
   return { ...out, products }
 }
