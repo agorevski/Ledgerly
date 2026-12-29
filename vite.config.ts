@@ -117,6 +117,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         globIgnores: ['**/node_modules/**/*', 'vendor/**'],
         navigateFallback: '/index.html',
+        // The bundled fund data takes the main script past the 2 MiB default.
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Without this the first visit is uncontrolled, and tools loaded during it would not be kept for offline use.
         clientsClaim: true,
         runtimeCaching: [{
