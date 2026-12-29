@@ -8,7 +8,7 @@ import { Button, Card, EmptyState, Select, toast, toastUndo, usePrivacy } from '
 import { save } from '../accounts/actions'
 import { inOrder } from '../accounts/shared'
 import { download } from '../reports/parts'
-import { answer, breakdownCsv, knownSlices, knownText, ownershipText, rowsOf, sectorOf, withIndustries } from './logic'
+import { answer, breakdownCsv, classifyLabel, knownSlices, knownText, nameOf, ownershipText, rowsOf, sectorOf, withIndustries } from './logic'
 import { colorsFor, SliceTable, StackedBar, type PageContext } from './parts'
 import { internationalText, marketParts } from './regions'
 import { TAX_OPTIONS, withTax, type TaxChoice } from './tax'
@@ -28,7 +28,7 @@ export function Breakdown({ ctx, view }: { ctx: PageContext; view: ViewInfo }) {
   const bonds = view.id === 'creditQuality' || view.id === 'maturity'
   const unknown = rows.find((r) => r.kind === 'unknown')
   const na = rows.find((r) => r.kind === 'na')?.share ?? 0
-  const fixable = unknown?.sources.filter((s) => data.holdings.some((h) => h.id === s.id)) ?? []
+  const fixable = unknown?.sources.flatMap((s) => data.holdings.find((h) => h.id === s.id) ?? []) ?? []
   const tax = view.id === 'taxTreatment'
 
   const exportCsv = () => {
@@ -64,7 +64,7 @@ export function Breakdown({ ctx, view }: { ctx: PageContext; view: ViewInfo }) {
                       {!fixable.length && !tax && ' It comes from accounts that cannot be classified yet.'}
                     </p>
                   )}
-                  {fixable.length > 0 && !tax && <Button size="sm" block icon={<Pencil size={14} aria-hidden />} onClick={() => ctx.classify(fixable[0].id)}>Classify {fixable[0].label}</Button>}
+                  {fixable.length > 0 && !tax && <Button size="sm" block icon={<Pencil size={14} aria-hidden />} onClick={() => ctx.classify(fixable[0].id)}>{classifyLabel(fixable[0])} {nameOf(fixable[0])}</Button>}
                 </div>
               </Card>
               {tax && <TaxCard ctx={ctx} />}

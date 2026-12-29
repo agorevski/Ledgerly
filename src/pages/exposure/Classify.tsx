@@ -9,10 +9,10 @@ import type { ExposureView } from '@/engine'
 import { Button, Checkbox, DatePicker, Dialog, IconButton, Segmented, Select, TextField, toastUndo } from '@/ui'
 import { save as commit } from '../accounts/actions'
 import { plural, useData } from '../accounts/shared'
-import { editDraft, expenseError, looksLikeFund, sectorOf, single, tally, toDraft, toProfile, twins, type DimensionId, type Draft, type PartId, type WeightRow } from './logic'
+import { classifyLabel, editDraft, expenseError, looksLikeFund, sectorOf, single, tally, toDraft, toProfile, twins, type DimensionId, type Draft, type PartId, type WeightRow } from './logic'
 import { StackedBar } from './parts'
 import { andList, canLookUp, covers, currentHoldings, mergeDraft, partNames, refreshedText, refreshError, sameProfile, whatsNew } from './published'
-import { BasisNote, FileProblems, PublishDialog, RefreshButton, SourceText, useReferences, useRefresh } from './Publish'
+import { BasisNote, FileProblems, OldReportNote, PublishDialog, RefreshButton, SourceText, useReferences, useRefresh } from './Publish'
 import { TAX_OPTIONS, withTax, type TaxChoice } from './tax'
 import { DIMENSIONS } from './views'
 
@@ -110,7 +110,7 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
   const source = edited ? origin && origin.source !== 'user' ? 'edited' : 'user' : origin?.source
   return (<>
     <Dialog
-      open onClose={onClose} onSubmit={submit} closeOnBackdrop={false} size="xl" className="exp-dialog" title={`Classify ${name}`}
+      open onClose={onClose} onSubmit={submit} closeOnBackdrop={false} size="xl" className="exp-dialog" title={`${classifyLabel(holding)} ${name}`}
       description={holding.name !== name ? `${holding.name}, in ${account.name}` : `In ${account.name}`}
       footer={<>
         {!empty && <Button variant="danger-ghost" onClick={clear}>Clear all</Button>}
@@ -136,6 +136,7 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
               : <Button size="sm" onClick={copy}>{preview?.kept.length ? 'Replace what it covers' : empty || suggested ? 'Copy it' : 'Replace with this'}</Button>)}
           </div>
           {reference && <BasisNote profile={reference} />}
+          {reference && <OldReportNote profile={reference} />}
           {isMerged ? <p className="hint" role="status">Your {andList(partNames(merged.kept))} stayed, so this is saved as your own figures{draft.similar && ', marked as partly those of a similar fund'}. The date is {draft.asOf ? 'the older of the two' : 'not set, because it is not known for everything'}.</p>
             : !!preview?.kept.length && !inUse && <p className="hint">Your {andList(partNames(preview.kept))} would stay, because this does not cover {preview.kept.length === 1 ? 'it' : 'them'}.</p>}
           {canPublish && (
@@ -156,6 +157,7 @@ export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; 
           {source === 'edited' && <span className="hint">Changed from the {origin!.source === 'sample' ? 'sample' : 'published'} figures{origin!.basis === 'similar-fund' && ' of a similar fund'}</span>}
         </div>
         {!inUse && (draft.similar ? <BasisNote profile={{ source: edited ? 'user' : origin!.source, basis: 'similar-fund', note: draft.similar.note }} /> : source === 'reference' && <BasisNote profile={origin!} />)}
+        {!inUse && source === 'reference' && <OldReportNote profile={origin!} />}
         {mode === 'single'
           ? <SingleForm holding={holding} draft={draft} onChange={(weights) => change({ weights: { ...draft.weights, ...weights } }, Object.keys(weights) as DimensionId[])} />
           : (

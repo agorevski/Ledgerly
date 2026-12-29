@@ -149,7 +149,8 @@ The Exposure page reads both tables while it is open, so new figures arrive by t
 save them from there, because it changes dates and numbers. `.github/skills/fund-data/scripts/table.py` makes changes safely.
 
 Published figures age and are often incomplete, and an AI tool can make mistakes, so compare important ones with the
-linked source. Anything not classified is shown as unknown.
+linked source. Anything not classified is shown as unknown. Ledgerly warns when a company's figures come from an annual report (10-K, 20-F
+or 40-F) that is more than a year old. It estimates the filing date from the period the report covers, so the warning starts 15 to 16 months after that period ends.
 
 ## Import and connect your accounts
 

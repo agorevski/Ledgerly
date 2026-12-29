@@ -4,7 +4,7 @@ import { createSampleData } from '@/data'
 import { builtInReferences } from '@/data/exposure'
 import { validateLedger } from '@/data/export'
 import { editDraft, tally, toDraft, toProfile } from './logic'
-import { accept, isSuggested, launchList, mergeDraft, refreshedText, sameProfile, whatsNew } from './published'
+import { accept, isSuggested, launchList, mergeDraft, oldReport, refreshedText, sameProfile, whatsNew } from './published'
 
 const reference = (over: Partial<ExposureProfile> = {}): ExposureProfile => ({
   source: 'reference', asOf: '2026-11-30', sourceUrl: 'https://example.com/f', weights: { region: [{ key: 'us', weight: 0.6 }, { key: 'japan', weight: 0.4 }] }, ...over,
@@ -102,4 +102,19 @@ it('can save and back up every published profile, copied or edited, up to the mo
     for (const exposure of [p, toProfile(draft)!]) expect(validateLedger({ ...data, holdings: [{ ...data.holdings[0], exposure }, ...data.holdings.slice(1)] }).errors).toEqual([])
   }
   expect(tally([{ key: 'us', text: '60' }, { key: 'japan', text: '40.2' }]).over).toBe(true)
+})
+
+it('warns about an annual report once the next one should have been filed', () => {
+  const from = (form: string, period: string) => reference({ note: `One company. Figures are from its ${form} for the period ending ${period}. Country is its head office.` })
+  const old = (p: ExposureProfile | undefined, today: string) => oldReport(p, today)
+  expect(old(from('10-K', '2025-12-31'), '2027-03-31')).toBeNull()
+  expect(old(from('10-K', '2025-12-31'), '2027-04-01')).toEqual({ form: '10-K', period: '2025-12-31' })
+  expect(old(from('20-F', '2025-12-31'), '2027-04-30')).toBeNull()
+  expect(old(from('20-F', '2025-12-31'), '2027-05-01')).toEqual({ form: '20-F', period: '2025-12-31' })
+  expect(old(reference({ asOf: '2020-12-31', note: 'Added up from the holdings in its SEC report (N-PORT).' }), '2027-01-01')).toBeNull()
+  expect(old(undefined, '2027-01-01')).toBeNull()
+})
+
+it('recognises the annual report in the published data, whose wording comes from the fund data scripts', () => {
+  expect(oldReport(builtInReferences().MSFT, '2099-01-01')?.form).toBe('10-K')
 })

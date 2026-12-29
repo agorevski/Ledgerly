@@ -1,3 +1,4 @@
+import { addMonths } from '@/core/dates'
 import type { ExposureProfile, Holding, ISODate, LedgerData } from '@/core/types'
 import { SYMBOL } from '@/data/exposure-format'
 import type { Answer, FileProblem, LaunchSymbol } from '@/data/exposure-live'
@@ -40,6 +41,21 @@ export const mergeDraft = (draft: Draft, reference: ExposureProfile): { draft: D
   if (similar.length) next.similar = { parts: [...(next.similar?.parts ?? []), ...similar], note: joined(next.similar?.note, draft.similar!.note) }
   next.asOf = draft.asOf && next.asOf ? [draft.asOf, next.asOf].sort()[0] : undefined
   return { draft: next, kept }
+}
+
+/** Months a company usually has to file each annual report after the period it covers. */
+const FILED_AFTER = { '10-K': 3, '20-F': 4, '40-F': 3 }
+export interface AnnualReport { form: keyof typeof FILED_AFTER; period: ISODate }
+/**
+ * The annual report behind a profile when it was filed more than a year ago, so the next one should be out. The form is only
+ * named in the note that gather.py writes. The filing date is not stored, so it is estimated from the period: counting from
+ * the period itself would warn for months before there is anything newer.
+ */
+export const oldReport = (p: Pick<ExposureProfile, 'note'> | undefined, today: ISODate): AnnualReport | null => {
+  const found = /\bits (10-K|20-F|40-F) for the period ending (\d{4}-\d{2}-\d{2})/.exec(p?.note ?? '')
+  if (!found) return null
+  const report = { form: found[1] as AnnualReport['form'], period: found[2] }
+  return addMonths(report.period, 12 + FILED_AFTER[report.form]) < today ? report : null
 }
 
 /** Holdings with shares now. */
