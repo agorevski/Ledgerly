@@ -7,7 +7,7 @@ import { money0 } from '@/core/money'
 import { put } from '@/core/store'
 import type { Goal } from '@/core/types'
 import { balances, forecast, goalSeries, type GoalStatus } from '@/engine'
-import { Badge, Button, Callout, Card, EmptyState, IconButton, LinkButton, Money, Stat, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, Callout, Card, EmptyState, IconButton, LinkButton, Money, Stat, useMoneyText } from '@/ui'
 import { setArchived, type OpenDialog } from './actions'
 import { lowestSaved, statusText, type Contribution, type Overcommitted } from './logic'
 import { GoalMenu, GoalRing } from './parts'
@@ -19,7 +19,6 @@ export function GoalDetail({ status, over, open }: { status: GoalStatus; over?: 
   const data = useLedgerData()
   const today = useToday()
   const text = useMoneyText()
-  const hidden = usePrivacy()
   usePageTitle(goal.name)
   useEffect(() => { window.scrollTo(0, 0) }, [])
   const account = data.accounts.find((a) => a.id === goal.accountId)
@@ -85,7 +84,7 @@ export function GoalDetail({ status, over, open }: { status: GoalStatus; over?: 
         <div className="stack">
           <Card title="Projection" aside={<Legend items={series.map((s) => ({ key: s.key, label: s.name, color: 'var(--accent)', shape: s.dashed ? 'dashed' as const : 'dot' as const }))} />}>
             <LineChart
-              series={series} label={`${goal.name} projection`} height={260} zero hideValues={hidden} formatValue={money0} today={series.length > 1 ? today : undefined}
+              series={series} label={`${goal.name} projection`} height={260} zero formatValue={money0} today={series.length > 1 ? today : undefined}
               reference={{ value: goal.target, label: `Target ${text.money0(goal.target)}`, color: 'var(--text-3)' }}
             />
             {status.state === 'no-plan' && <p className="hint">Set a larger monthly amount to see a projected finish.</p>}

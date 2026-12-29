@@ -6,7 +6,7 @@ import { fmtDate } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Account, LedgerData } from '@/core/types'
 import { accountSeries, balanceAt, baseDate, changeRatio, isDebt, isRetirement, portfolio, stepFor, worthChange } from '@/engine'
-import { AccountIcon, Badge, Button, Card, Change, EstimateNote, IconButton, KIND_LABEL, Menu, Money, ProgressBar, TrackedNote, usePrivacy } from '@/ui'
+import { AccountIcon, Badge, Button, Card, Change, EstimateNote, IconButton, KIND_LABEL, Menu, Money, ProgressBar, TrackedNote } from '@/ui'
 import { AccountDialog } from './AccountDialog'
 import { archiveAccount, DeleteAccountDialog, restoreAccount } from './actions'
 import { MergeDialog } from './Merge'
@@ -24,7 +24,6 @@ export const usedTone = (used: number) => (used > 0.7 ? 'negative' : used > 0.3 
 
 export function AccountDetail({ account, data }: { account: Account; data: LedgerData }) {
   const today = useToday()
-  const privacy = usePrivacy()
   const [range, setRange] = useRange('account', 'last-6-months')
   const [open, setOpen] = useState<Open>(null)
   usePageTitle(account.name)
@@ -93,7 +92,7 @@ export function AccountDetail({ account, data }: { account: Account; data: Ledge
               </div>
             </div>
             <LineChart
-              label={`${account.name} ${debt ? 'amount owed' : 'balance'}`} height={230} hideValues={privacy} formatValue={money}
+              label={`${account.name} ${debt ? 'amount owed' : 'balance'}`} height={230} formatValue={money}
               series={[{ key: 'value', name: debt ? 'Owed' : asset ? 'Value' : 'Balance', points: series, color: lineColor, area: true, endDot: true }]} smooth={!asset}
             />
             {series.some((p) => p.estimated) && <EstimateNote color={lineColor} />}

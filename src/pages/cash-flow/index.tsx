@@ -6,7 +6,7 @@ import { fmtDate, fmtDay, fmtMonth, fmtMonthShort } from '@/core/dates'
 import { money0 } from '@/core/money'
 import type { LedgerData } from '@/core/types'
 import { forecast, type Forecast } from '@/engine'
-import { Badge, Button, Callout, Card, EmptyState, Masked, MerchantAvatar, Money, Segmented, Stat, useMoneyText, usePrivacy } from '@/ui'
+import { Badge, Button, Callout, Card, EmptyState, Masked, MerchantAvatar, Money, Segmented, Stat, useMoneyText } from '@/ui'
 import './cash-flow.css'
 import { cashEvents, lowCash, monthRows, pastBalances, valueOf, type Measure } from './model'
 
@@ -70,7 +70,6 @@ function Projection({ data, f, today, horizon, setHorizon, measure, setMeasure }
   data: LedgerData; f: Forecast; today: string; horizon: Horizon; setHorizon: (h: Horizon) => void; measure: Measure; setMeasure: (m: Measure) => void
 }) {
   const text = useMoneyText()
-  const hidden = usePrivacy()
   const past = useMemo(() => pastBalances(data, today, PAST_DAYS[horizon]), [data, today, horizon])
   const series = useMemo<LineSeries[]>(() => [
     { key: 'plan', name: 'Projected', color: 'var(--accent)', dashed: true, area: true, points: f.points.map((p) => ({ date: p.date, value: valueOf(p, measure) })) },
@@ -99,7 +98,7 @@ function Projection({ data, f, today, horizon, setHorizon, measure, setMeasure }
           </div>
         </div>
         <LineChart
-          series={series} label={`${all ? 'Cash and savings' : 'Checking and cash'}, actual and projected`} height={320} zero={low.balance <= 0} today={today} hideValues={hidden} formatValue={money0}
+          series={series} label={`${all ? 'Cash and savings' : 'Checking and cash'}, actual and projected`} height={320} zero={low.balance <= 0} today={today} formatValue={money0}
           reference={{ value: low.balance, label: `Lowest ${text.money0(low.balance)}, ${fmtDay(low.date)}`, color: low.balance < 0 ? 'var(--negative)' : 'var(--text-3)' }}
         />
         <Legend items={[{ key: 'past', label: 'Actual', color: 'var(--accent)', shape: 'line' }, { key: 'plan', label: 'Projected', color: 'var(--accent)', shape: 'dashed' }]} />
@@ -115,14 +114,13 @@ function Projection({ data, f, today, horizon, setHorizon, measure, setMeasure }
 }
 
 function Months({ f }: { f: Forecast }) {
-  const hidden = usePrivacy()
   const rows = useMemo(() => monthRows(f), [f])
   const sum = (k: 'moneyIn' | 'spending' | 'debt' | 'moved' | 'net') => rows.reduce((s, r) => s + r[k], 0)
   return (
     <Card padded={false} title="Money in and out" aside={<Legend items={[{ key: 'in', label: 'In', color: 'var(--income)' }, { key: 'out', label: 'Out', color: 'var(--expense)' }]} />}>
       <div className="cf-bars">
         <BarChart
-          label="Projected money in and out by month" height={210} hideValues={hidden} formatValue={money0}
+          label="Projected money in and out by month" height={210} formatValue={money0}
           series={[{ key: 'in', name: 'In', color: 'var(--income)' }, { key: 'out', name: 'Out', color: 'var(--expense)' }]}
           data={rows.map((r) => ({ key: r.month, label: fmtMonthShort(r.month), title: `${fmtMonth(r.month)}${r.partial ? ', part of the month' : ''}`, values: { in: r.moneyIn, out: r.moneyOut } }))}
         />

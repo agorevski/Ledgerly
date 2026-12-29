@@ -8,7 +8,7 @@ import { put } from '@/core/store'
 import type { Account, Cents, LedgerData } from '@/core/types'
 import { plural } from '@/core/text'
 import { debtsFrom, type Debt, type Strategy } from '@/engine'
-import { AccountIcon, Button, Card, EmptyState, inOrder, Masked, Money, MoneyInput, PopoverTrigger, ProgressBar, Segmented, Slider, Stat, TextField, useMoneyText, usePrivacy } from '@/ui'
+import { AccountIcon, Button, Card, EmptyState, inOrder, Masked, Money, MoneyInput, PopoverTrigger, ProgressBar, Segmented, Slider, Stat, TextField, useMoneyText } from '@/ui'
 import { chartMonths, chartPoints, compare, duration, peaks, shortfalls } from './logic'
 import './debt.css'
 
@@ -38,7 +38,6 @@ export default function DebtPage() {
 
 function Planner({ data, debts, today }: { data: LedgerData; debts: Debt[]; today: string }) {
   const { query } = useRoute()
-  const privacy = usePrivacy()
   const text = useMoneyText()
   const [strategy, setStrategy] = useState<Strategy>(() => { const s = query.get('strategy'); return s === 'snowball' || s === 'minimum' ? s : 'avalanche' })
   const [extra, setExtra] = useState<Cents>(() => amount(query.get('extra')))
@@ -105,7 +104,7 @@ function Planner({ data, debts, today }: { data: LedgerData; debts: Debt[]; toda
               <Legend items={[{ key: 'p', label: NAMES[strategy], color: 'var(--accent)', shape: 'line' }, ...(strategy === 'minimum' ? [] : [{ key: 'm', label: 'Minimums only', color: 'var(--text-3)', shape: 'dashed' as const }])]} />
             </div>
             <LineChart
-              label="Total owed" height={236} hideValues={privacy} formatValue={money} zero formatDate={(d) => fmtMonth(monthOf(d))}
+              label="Total owed" height={236} formatValue={money} zero formatDate={(d) => fmtMonth(monthOf(d))}
               series={[
                 { key: 'plan', name: NAMES[strategy], points: chartPoints(plan, months), color: 'var(--accent)', area: true },
                 ...(strategy === 'minimum' ? [] : [{ key: 'min', name: 'Minimums only', points: chartPoints(plans.minimum, months), color: 'var(--text-3)', dashed: true }]),

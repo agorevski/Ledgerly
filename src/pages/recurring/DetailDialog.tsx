@@ -66,7 +66,7 @@ export function DetailDialog({ item: r, status, onPay, onEdit, onClose }: {
       </div>
 
       <h3 className="rec-sub">Price history</h3>
-      {history.payments.length > 1 && <Sparkline values={history.payments.map((t) => t.amount)} label={`${r.name} payments`} height={56} hideValues={hidden} />}
+      {history.payments.length > 1 && <Sparkline values={history.payments.map((t) => t.amount)} label={`${r.name} payments`} height={56} />}
       {!history.payments.length ? <p className="hint">Past payments and price changes will appear here once one has been recorded.</p>
         : !history.changes.length ? <p className="hint">The price has not changed since {fmtDate(history.payments[0].date)}.</p>
           : (

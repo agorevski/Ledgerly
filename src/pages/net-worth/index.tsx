@@ -6,13 +6,12 @@ import { fmtDate, fmtMonth, monthOf, monthStart } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Cents } from '@/core/types'
 import { baseDate, changeRatio, netWorthMonths, netWorthSeries, stepFor, worthChange, type Changed } from '@/engine'
-import { AccountIcon, Button, Card, Change, EmptyState, EstimateNote, GROUPS, inOrder, Money, Segmented, Stat, TrackedNote, usePrivacy } from '@/ui'
+import { AccountIcon, Button, Card, Change, EmptyState, EstimateNote, GROUPS, inOrder, Money, Segmented, Stat, TrackedNote } from '@/ui'
 import './net-worth.css'
 
 export default function NetWorthPage() {
   const data = useLedgerData()
   const today = useToday()
-  const privacy = usePrivacy()
   const [range, setRange] = useRange('net-worth', 'last-12-months')
   const [view, setView] = useState<'net' | 'both'>('net')
   const [allMonths, setAllMonths] = useState(false)
@@ -64,7 +63,7 @@ export default function NetWorthPage() {
               <Segmented size="sm" label="Chart" value={view} onChange={setView} options={[{ value: 'net', label: 'Net worth' }, { value: 'both', label: 'Assets and debts' }]} />
             </div>
             <LineChart
-              label={view === 'net' ? 'Net worth' : 'Assets and liabilities'} height={270} hideValues={privacy} formatValue={money}
+              label={view === 'net' ? 'Net worth' : 'Assets and liabilities'} height={270} formatValue={money}
               series={view === 'net'
                 ? [{ key: 'net', name: 'Net worth', points: points('net'), color: 'var(--accent)', area: true, endDot: true }]
                 : [{ key: 'assets', name: 'Assets', points: points('assets'), color: 'var(--accent)', endDot: true }, { key: 'liabilities', name: 'Liabilities', points: points('liabilities'), color: 'var(--expense)', endDot: true }]}

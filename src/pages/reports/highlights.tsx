@@ -6,7 +6,7 @@ import { fmtDate, fmtMonth, monthEnd, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import { put, useLedger } from '@/core/store'
 import { byCategory, byDay, byMerchant, insights, summary, type Insight } from '@/engine'
-import { Card, CategoryIcon, EmptyState, EstimateNote, Icon, IconButton, Masked, MerchantAvatar, Money, useMoneyText, usePrivacy } from '@/ui'
+import { Card, CategoryIcon, EmptyState, EstimateNote, Icon, IconButton, Masked, MerchantAvatar, Money, useMoneyText } from '@/ui'
 import { annualReview, categoryChanges, elapsedDays, fmtSpan, type CategoryChange } from '@/engine'
 import { categoryParam, CompareNote, defineTable, Delta, drillTo as drill, NoActivity, RankedBars, Report, type ReportContext } from './parts'
 import { EXPENSES, INCOME } from './spending'
@@ -77,7 +77,6 @@ export function Insights({ ctx }: { ctx: ReportContext }) {
 
 export function AnnualReview({ ctx, year }: { ctx: ReportContext; year: number }) {
   const { data, today } = ctx
-  const hide = usePrivacy()
   const text = useMoneyText()
   const r = useMemo(() => annualReview(data, year, today), [data, year, today])
   const cats = useMemo(() => new Map(data.categories.map((c) => [c.id, c])), [data.categories])
@@ -139,14 +138,14 @@ export function AnnualReview({ ctx, year }: { ctx: ReportContext; year: number }
       <div className="grid grid-2">
         <Card title="Month by month" aside={<Legend items={[INCOME, EXPENSES]} />}>
           <BarChart
-            label={`Income and expenses in ${year}`} height={250} hideValues={hide}
+            label={`Income and expenses in ${year}`} height={250}
             onSelect={(d) => navigate(drill({ from: monthStart(d.key), to: monthEnd(d.key) < span.to ? monthEnd(d.key) : span.to }))}
             data={r.months.map((m) => ({ key: m.month, label: fmtMonth(m.month).slice(0, 3), title: fmtMonth(m.month), values: { income: m.income, expenses: m.expenses } }))}
             series={[{ key: 'income', name: 'Income', color: INCOME.color }, { key: 'expenses', name: 'Expenses', color: EXPENSES.color }]}
           />
         </Card>
         <Card title="Net worth" href={href('net-worth')}>
-          <LineChart label={`Net worth in ${year}`} height={250} hideValues={hide} series={[{ key: 'net', name: 'Net worth', color: 'var(--accent)', area: true, endDot: true, points: r.netWorth.points.map((p) => ({ date: p.date, value: p.net, estimated: p.estimated })) }]} />
+          <LineChart label={`Net worth in ${year}`} height={250} series={[{ key: 'net', name: 'Net worth', color: 'var(--accent)', area: true, endDot: true, points: r.netWorth.points.map((p) => ({ date: p.date, value: p.net, estimated: p.estimated })) }]} />
           {r.netWorth.points.some((p) => p.estimated) && <EstimateNote />}
         </Card>
         <Card title="Where it went">
