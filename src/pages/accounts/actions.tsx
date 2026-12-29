@@ -6,7 +6,7 @@ import type { Account } from '@/core/types'
 import { plural } from '@/core/text'
 import { balances, isFinished } from '@/engine'
 import { AccountIcon, Button, confirm, Dialog, Select } from '@/ui'
-import { accountUse, moveTargets, planDelete } from './logic'
+import { accountUse, moveTargets, planDelete } from '@/data/accounts'
 import { inOrder, KIND_LABEL } from './shared'
 
 /** Still imported from here by the exposure page. */

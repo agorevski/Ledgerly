@@ -4,7 +4,8 @@ import { newId, put, useLedger } from '@/core/store'
 import type { Account, AccountKind, Cents } from '@/core/types'
 import { isDebt } from '@/engine'
 import { ACCOUNT_KIND_ICON, Button, DatePicker, Dialog, Icon, MoneyInput, Select, TextArea, TextField, toast } from '@/ui'
-import { numberText, parseNumber, signed, toAccount } from './logic'
+import { numberText, parseNumber } from '@/app'
+import { signed, toAccount } from './logic'
 import { ColorField, KIND_LABEL } from './shared'
 
 const KINDS = Object.keys(KIND_LABEL) as AccountKind[]
