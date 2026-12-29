@@ -5,12 +5,12 @@ import { fmtDate } from '@/core/dates'
 import { newId, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { Frequency, Transaction, TxType } from '@/core/types'
 import { openingChanges, planOpenings } from '@/data/opening'
-import { createCategorizer } from '@/data/import'
+import { createClassifier } from '@/integrations/pipeline/classify'
 import {
   Button, confirm, DatePicker, Dialog, EmptyState, IconButton, MoneyInput, Segmented, Select, Switch, TextArea, usePrivacy,
 } from '@/ui'
 import { allTags } from './filters'
-import { remainder, toForm, toRecurring, toTransaction, validateForm, type FormState } from './form'
+import { remainder, toForm, toRecurring, toTransaction, usualCategory, validateForm, type FormState } from './form'
 import { openingResult, sentences, undecided, type OpeningChoices } from './opening'
 import { Provenance } from '../integrations/Provenance'
 import { OpeningNote } from './OpeningNote'
@@ -84,23 +84,18 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
   /** For buttons that disappear when used, so keyboard users keep their place. */
   const focusSoon = (selector: string) => requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(selector)?.focus())
 
-  const categorize = useMemo(() => createCategorizer({ categories, rules, transactions }), [categories, rules, transactions])
-  const usualCategory = (payee: string, type = form.type) => {
-    if (type === 'transfer' || !payee.trim()) return undefined
-    const match = categorize({ payee, amount: type === 'income' ? 1 : -1 })
-    const category = match ? lookup.categories.get(match.categoryId) : undefined
-    return category?.kind === type ? category : undefined
-  }
+  const classifier = useMemo(() => createClassifier({ categories, rules, transactions }), [categories, rules, transactions])
+  const suggest = (patch: Partial<FormState>) => usualCategory(classifier.classify, lookup.categories, { ...form, ...patch })
   const setPayee = (payee: string) => {
     const free = !form.splits.length && (!form.categoryId || suggested)
-    const usual = free ? usualCategory(payee) : undefined
+    const usual = free ? suggest({ payee }) : undefined
     if (free) setSuggested(!!usual)
     set(free ? { payee, categoryId: usual?.id ?? '' } : { payee })
   }
   const setType = (type: TxType) => {
     const keeps = (id: string) => type === 'transfer' || lookup.categories.get(id)?.kind === type
     const kept = keeps(form.categoryId) ? form.categoryId : ''
-    const usual = kept || form.splits.length ? undefined : usualCategory(form.payee, type)
+    const usual = kept || form.splits.length ? undefined : suggest({ type, negative: false })
     if (usual) setSuggested(true)
     set({
       type, negative: false, categoryId: kept || usual?.id || '',
@@ -222,7 +217,7 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
         />
         <PayeeField
           label={transfer ? 'Description (optional)' : form.type === 'income' ? 'Paid by' : 'Merchant'} value={form.payee} error={errors.payee}
-          transactions={transactions} usualCategory={usualCategory} onChange={setPayee}
+          transactions={transactions} usualCategory={(payee) => suggest({ payee })} onChange={setPayee}
         />
         {!transfer && (form.splits.length ? (
           <SplitEditor

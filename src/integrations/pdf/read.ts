@@ -2,7 +2,9 @@ import type { PDFDocumentLoadingTask, PDFPageProxy } from 'pdfjs-dist'
 import { readyToCache, TOOLS } from './assets'
 import { wordsFromRuns, type PageText, type TextRun } from './layout'
 import { createRecogniser, type Recogniser } from './ocr'
-import { PdfImportError, type PdfImportOptions, type PdfLimits, type PdfProgress } from './types'
+import { withDeadline } from '../core/deadline'
+import { ImportError, isPdf } from '../core/errors'
+import { type PdfImportOptions, type PdfLimits, type PdfProgress } from './types'
 
 type PdfJs = typeof import('pdfjs-dist')
 
@@ -24,7 +26,7 @@ export const browserDeps: ReaderDeps = {
       lib.GlobalWorkerOptions.workerSrc = `${TOOLS.pdfjs}pdf.worker.min.mjs`
       return lib
     } catch {
-      throw new PdfImportError('tools-unavailable', 'The PDF reader could not be loaded. Connect to the internet once so it can be kept for offline use.')
+      throw new ImportError('tools-unavailable', 'The PDF reader could not be loaded. Connect to the internet once so it can be kept for offline use.')
     }
   },
   recogniser: createRecogniser,
@@ -35,27 +37,18 @@ export interface ReadResult { pages: PageText[]; problems: { page: number; messa
 
 /** Rejects when the caller cancels or time runs out; the caller then destroys the pdf.js worker. */
 const guard = <T>(work: Promise<T>, ms: number, signal: AbortSignal | undefined, late: string): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const cancel = () => finish(() => reject(cancelled()))
-    const timer = setTimeout(() => finish(() => reject(new PdfImportError('timeout', late))), ms)
-    const finish = (act: () => void) => { clearTimeout(timer); signal?.removeEventListener('abort', cancel); act() }
-    signal?.addEventListener('abort', cancel)
-    if (signal?.aborted) cancel()
-    work.then((v) => finish(() => resolve(v)), (e) => finish(() => reject(e)))
-  })
-const tooMuchText = () => new PdfImportError('too-large', 'This PDF holds far more text than a statement. It was not read.')
-const cancelled = () => new PdfImportError('cancelled', 'Reading the PDF was cancelled.')
-
-const isPdf = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes.subarray(0, 1024)).includes('%PDF-')
+  withDeadline<T>((resolve, reject) => { work.then(resolve, reject) }, { ms, signal, cancelled, timedOut: () => new ImportError('timeout', late) })
+const tooMuchText = () => new ImportError('too-large', 'This PDF holds far more text than a statement. It was not read.')
+const cancelled = () => new ImportError('cancelled', 'Reading the PDF was cancelled.')
 
 export const readPdf = async (bytes: Uint8Array, options: PdfImportOptions, deps: ReaderDeps = browserDeps): Promise<ReadResult> => {
   const limits = { ...LIMITS, ...options.limits }
   const { signal } = options
   if (signal?.aborted) throw cancelled()
   if (bytes.byteLength > limits.bytes) {
-    throw new PdfImportError('too-large', `This PDF is larger than ${Math.round(limits.bytes / 1048576)} MB. Download a single statement and try again.`)
+    throw new ImportError('too-large', `This PDF is larger than ${Math.round(limits.bytes / 1048576)} MB. Download a single statement and try again.`)
   }
-  if (!isPdf(bytes)) throw new PdfImportError('not-pdf', 'This file is not a PDF.')
+  if (!isPdf(bytes)) throw new ImportError('not-pdf', 'This file is not a PDF.')
 
   let pages = 0
   const report = (stage: PdfProgress['stage'], page: number, ratio: number) => options.onProgress?.({ stage, page, pages, ratio })
@@ -83,7 +76,7 @@ export const readPdf = async (bytes: Uint8Array, options: PdfImportOptions, deps
     const doc = await guard(task.promise, limits.pageMs * 2, signal, 'This PDF took too long to open.')
     pages = doc.numPages
     if (pages > limits.pages) {
-      throw new PdfImportError('too-many-pages', `This PDF has ${pages} pages; the limit is ${limits.pages}. Download a single statement and try again.`)
+      throw new ImportError('too-many-pages', `This PDF has ${pages} pages; the limit is ${limits.pages}. Download a single statement and try again.`)
     }
     const result: ReadResult = { pages: [], problems: [] }
     const scans: number[] = []
@@ -102,7 +95,7 @@ export const readPdf = async (bytes: Uint8Array, options: PdfImportOptions, deps
         }
         page.cleanup()
       } catch (e) {
-        if (e instanceof PdfImportError) throw e
+        if (e instanceof ImportError) throw e
         result.pages.push({ page: n, width: 612, height: 792, source: 'unread', words: [] })
         result.problems.push({ page: n, message: 'This page is damaged and could not be read.' })
       }
@@ -133,10 +126,10 @@ export const readPdf = async (bytes: Uint8Array, options: PdfImportOptions, deps
           result.problems.push({ page: n, message: 'This scan was hard to read and may be sideways or blurred. Scan it again if lines are missing.' })
         }
       } catch (e) {
-        if (e instanceof PdfImportError && e.code !== 'tools-unavailable') throw e
+        if (e instanceof ImportError && e.code !== 'tools-unavailable') throw e
         // Text pages in the same file are still useful, so only fail outright when there are none.
-        if (e instanceof PdfImportError && scans.length === pages) throw e
-        result.problems.push({ page: n, message: e instanceof PdfImportError ? e.message : 'This scanned page could not be read.' })
+        if (e instanceof ImportError && scans.length === pages) throw e
+        result.problems.push({ page: n, message: e instanceof ImportError ? e.message : 'This scanned page could not be read.' })
       }
       done++
     }
@@ -150,14 +143,14 @@ export const readPdf = async (bytes: Uint8Array, options: PdfImportOptions, deps
   }
 }
 
-const toImportError = (e: unknown, lib: PdfJs): PdfImportError => {
-  if (e instanceof PdfImportError) return e
+const toImportError = (e: unknown, lib: PdfJs): ImportError => {
+  if (e instanceof ImportError) return e
   if (e instanceof lib.PasswordException) {
     return (e as { code?: number }).code === lib.PasswordResponses.INCORRECT_PASSWORD
-      ? new PdfImportError('password-incorrect', 'That password does not open this PDF.')
-      : new PdfImportError('password-required', 'This PDF is protected. Enter its password to read it; the password is not stored.')
+      ? new ImportError('password-incorrect', 'That password does not open this PDF.')
+      : new ImportError('password-required', 'This PDF is protected. Enter its password to read it; the password is not stored.')
   }
-  return new PdfImportError('corrupt', 'This PDF is damaged or incomplete. Download it again and retry.')
+  return new ImportError('corrupt', 'This PDF is damaged or incomplete. Download it again and retry.')
 }
 
 const readPage = async (lib: PdfJs, page: PDFPageProxy) => {

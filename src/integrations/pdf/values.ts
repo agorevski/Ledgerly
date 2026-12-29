@@ -1,6 +1,6 @@
-import { Decimal } from 'decimal.js'
 import { addDays, daysInMonth, iso } from '@/core/dates'
 import type { Cents, Decimal as DecimalText, ISODate } from '@/core/types'
+import { parseNumber as readNumber, toCents } from '../core/numbers'
 
 export type DecimalMark = '.' | ','
 export type DayOrder = 'mdy' | 'dmy'
@@ -27,11 +27,12 @@ export const parseMoney = (text: string, mark: DecimalMark = '.'): Money | null 
   return { cents: (sign === '-' || sign === 'DR') && magnitude ? -magnitude : magnitude, ...(sign ? { sign } : {}) }
 }
 
+/** A plain number as statements print it, read exactly by the shared reader. */
 export const parseNumber = (text: string, mark: DecimalMark = '.'): DecimalText | null => {
-  const m = NUMBER.exec(normal(text, mark))
+  const s = normal(text, mark)
+  const m = NUMBER.exec(s)
   if (!m || (!m[5] && !m[6]) || (m[2] === '(') !== (m[7] === ')')) return null
-  const negative = m[2] || [m[1], m[4], m[8]].includes('-')
-  return new Decimal(`${negative ? '-' : ''}${(m[5] ?? '0').replace(/,/g, '')}${m[6] ?? ''}`).toFixed()
+  return readNumber(s, '.')
 }
 
 /** Whole or two-decimal currency amount in a column known to hold money. */
@@ -39,22 +40,8 @@ export const parseColumnMoney = (text: string, mark: DecimalMark = '.'): Cents |
   const money = parseMoney(text, mark)
   if (money) return money.cents
   const n = parseNumber(text, mark)
-  if (n === null) return null
-  const cents = new Decimal(n).times(100)
-  return cents.isInteger() && Number.isSafeInteger(cents.toNumber()) ? cents.toNumber() : null
-}
-
-const decimalsOf = (text: string) => /\.(\d+)$/.exec(text)?.[1].length ?? 0
-
-/** Whether quantity x price explains the value once rounding of every printed figure is allowed for. */
-export const quantityPriceGap = (quantity: DecimalText, price: DecimalText, printedPrice: string, value: Cents) => {
-  const q = new Decimal(quantity).abs()
-  const p = new Decimal(price).abs()
-  const product = q.times(p).times(100)
-  const half = (digits: number) => new Decimal(10).pow(-digits).div(2)
-  const slack = q.times(half(decimalsOf(printedPrice))).plus(p.times(half(Math.max(3, decimalsOf(quantity))))).times(100).plus(1)
-  const difference = new Decimal(Math.abs(value)).minus(product)
-  return { agrees: difference.abs().lte(slack), expected: product.round().toNumber(), difference: difference.round().toNumber() }
+  const c = n === null ? null : toCents(n)
+  return c?.exact ? c.cents : null
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']

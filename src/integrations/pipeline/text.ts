@@ -1,5 +1,5 @@
 import type { Cents, ISODate } from '@/core/types'
-import { normalizePayee } from '@/data/import/prepare'
+import { normalizePayee } from '@/integrations/formats/text'
 import type { SourceSecurity } from '@/integrations/core'
 
 /** One space between words, no control characters, bounded length. Safe to show; React escapes it. */

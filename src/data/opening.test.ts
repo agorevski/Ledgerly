@@ -3,7 +3,6 @@ import type { Change } from '@/core/store'
 import type { LedgerData, Transaction } from '@/core/types'
 import { balanceAt } from '@/engine'
 import { account, ledger, tx } from '@/engine/fixtures'
-import { prepareImport, toTransactions } from './import'
 import { validateLedger } from './export'
 import { openingChanges, planOpenings, type OpeningChoice, type TransactionChange } from './opening'
 
@@ -32,8 +31,7 @@ const rent = tx({ id: 'rent', date: '2026-12-01', amount: 50000 })
 describe('entries dated before a known balance', () => {
   test('importing history keeps the balance and moves the opening balance back', () => {
     const data = start()
-    const rows = prepareImport([{ line: 1, date: '2026-11-15', amount: 200000, payee: 'Pay' }, { line: 2, date: '2026-12-01', amount: -50000, payee: 'Rent' }], 'chk', data)
-    const next = add(data, toTransactions(rows, { accountId: 'chk', categories: data.categories, now: 0 }))
+    const next = add(data, [tx({ id: 'pay', date: '2026-11-15', type: 'income', amount: 200000, payee: 'Pay' }), tx({ id: 'rent', date: '2026-12-01', amount: 50000, payee: 'Rent' })])
     expect(today(next)).toBe(100000)
     expect(next.accounts.find((a) => a.id === 'chk')).toMatchObject({ openingBalance: -50000, openingDate: '2026-11-15' })
     expect(balanceAt(next, 'chk', '2026-11-30')).toBe(150000)

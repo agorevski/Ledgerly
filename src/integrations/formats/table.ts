@@ -1,9 +1,9 @@
-import { detectDelimiter, parseCsv } from '@/data/import/csv'
-import { parseDate, tidy } from '@/data/import/shared'
+import { detectDelimiter, parseCsv } from './csv'
+import { parseDate, tidy } from './dates'
 import { checkCells, checkRows, ImportError } from './errors'
 import type { Limits } from './errors'
 import { categoryFromTitles, isKnownTitle, normalTitle } from './fields'
-import { parseNumber } from './numbers'
+import { parseNumber } from '../core/numbers'
 import { countLines, countOf } from './text'
 
 /** Rows of text from a CSV file or one sheet. Blank rows are left out; `lines` keeps the source numbering. */

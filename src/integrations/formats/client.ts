@@ -1,3 +1,4 @@
+import { runWorker } from '../core/deadline'
 import { ImportError, LIMITS, throwIfAborted } from './errors'
 import type { Job, Reply, Request } from './protocol'
 import type { ImportFile, Progress } from './read'
@@ -26,29 +27,15 @@ const start = async (job: Job, file: ImportFile, options: ReadOptions, { signal,
       }, signal)
     })
   }
-  const worker = (createWorker ?? defaultWorker)()
-  return new Promise<Inspection | FileBatch>((resolve, reject) => {
-    const limit = options.limits?.milliseconds ?? LIMITS.milliseconds
-    const finish = (settle: () => void) => {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', cancel)
-      worker.terminate()
-      settle()
-    }
-    const cancel = () => finish(() => reject(new ImportError('cancelled', 'The import was cancelled.')))
-    const timer = setTimeout(() => finish(() => reject(new ImportError('timeout', 'The file took too long to read. Export a shorter date range and try again.'))), limit)
-    signal?.addEventListener('abort', cancel)
-    worker.onmessage = (e: MessageEvent<Reply>) => {
-      const r = e.data
-      if (r.type === 'progress') onProgress?.(r.step)
-      else if (r.type === 'done') finish(() => resolve(r.result))
-      else finish(() => reject(new ImportError(r.code, r.message, r.inspection)))
-    }
-    worker.onerror = (e) => {
-      e.preventDefault?.()
-      finish(() => reject(new ImportError('malformed', 'The file reader stopped unexpectedly. Reload the page and try again.')))
-    }
-    worker.postMessage(request)
+  return runWorker<Inspection | FileBatch, Reply>((createWorker ?? defaultWorker)(), request, (r, resolve, reject) => {
+    if (r.type === 'progress') onProgress?.(r.step)
+    else if (r.type === 'done') resolve(r.result)
+    else reject(new ImportError(r.code, r.message, r.inspection))
+  }, {
+    ms: options.limits?.milliseconds ?? LIMITS.milliseconds, signal,
+    timedOut: () => new ImportError('timeout', 'The file took too long to read. Export a shorter date range and try again.'),
+    cancelled: () => new ImportError('cancelled', 'The import was cancelled.'),
+    crashed: () => new ImportError('malformed', 'The file reader stopped unexpectedly. Reload the page and try again.'),
   })
 }
 

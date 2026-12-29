@@ -351,11 +351,14 @@ export interface Security {
   assetClass?: AssetClass
 }
 
-export type ActivityKind =
-  | 'buy' | 'sell' | 'dividend' | 'interest' | 'reinvest' | 'transfer-in' | 'transfer-out' | 'contribution'
-  | 'distribution' | 'fee' | 'split' | 'merger' | 'spin-off' | 'return-of-capital' | 'other'
+export const ACTIVITY_KINDS = [
+  'buy', 'sell', 'dividend', 'interest', 'reinvest', 'transfer-in', 'transfer-out', 'contribution',
+  'distribution', 'fee', 'split', 'merger', 'spin-off', 'return-of-capital', 'other',
+] as const
+export type ActivityKind = typeof ACTIVITY_KINDS[number]
 
-export type ContributionSource = 'employee-traditional' | 'employee-roth' | 'after-tax' | 'employer-match' | 'employer-other' | 'rollover'
+export const CONTRIBUTION_SOURCES = ['employee-traditional', 'employee-roth', 'after-tax', 'employer-match', 'employer-other', 'rollover'] as const
+export type ContributionSource = typeof CONTRIBUTION_SOURCES[number]
 
 /** Investment activity. Replaces Trade once investment accounting has migrated. */
 export interface Activity {

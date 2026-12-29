@@ -1,45 +1,7 @@
 import { daysInMonth, iso } from '@/core/dates'
-import type { Cents, ISODate } from '@/core/types'
+import type { ISODate } from '@/core/types'
 
-export type ImportFormat = 'csv' | 'ofx' | 'qif'
 export type DateOrder = 'mdy' | 'dmy' | 'ymd'
-
-export interface DraftSplit { category?: string; amount: Cents; note?: string }
-
-/** One parsed row. `amount` is signed from the account's point of view: negative leaves the account. */
-export interface DraftTransaction {
-  /** 1-based line in the source file. */
-  line: number
-  date: ISODate
-  amount: Cents
-  payee: string
-  memo?: string
-  /** Category name exactly as written in the file. */
-  category?: string
-  /** Name of the other account when the file marks the row as a transfer (QIF). */
-  transferAccount?: string
-  splits?: DraftSplit[]
-  /** Bank-assigned id (OFX FITID). */
-  fitId?: string
-  checkNumber?: string
-  /** Account name or number, when the file holds more than one. */
-  sourceAccount?: string
-}
-
-export interface RowError { line: number; message: string; raw: string }
-
-export interface ParsedImport {
-  format: ImportFormat
-  drafts: DraftTransaction[]
-  /** Rows that could not be used. The remaining rows are still importable. */
-  errors: RowError[]
-  warnings: string[]
-  /** Accounts named in the file. More than one means `sourceAccount` should be used to choose. */
-  sourceAccounts: string[]
-  /** True when no date shows whether the day or the month comes first; `dateOrder` is then a guess. */
-  dateOrderAmbiguous: boolean
-  dateOrder: DateOrder
-}
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const fullYear = (y: string) => (y.length > 2 ? Number(y) : Number(y) + (Number(y) < 70 ? 2000 : 1900))
@@ -100,37 +62,7 @@ export const detectDateOrder = (values: string[], fallback: 'mdy' | 'dmy' = 'mdy
   return { order: best === ymd ? 'ymd' : best === mdy ? 'mdy' : 'dmy', ambiguous: mdy > 0 && dmy > 0 }
 }
 
-/** Decides from a whole column whether "1.234" or "1,234" groups thousands. */
-export const detectDecimal = (values: string[]): '.' | ',' => {
-  let score = 0
-  for (const v of values) {
-    const s = v.replace(/[^\d.,]/g, '')
-    if (/,\d{1,2}$/.test(s) || /\.\d{3},/.test(s)) score--
-    else if (/\.\d{1,2}$/.test(s) || /,\d{3}\./.test(s)) score++
-  }
-  return score < 0 ? ',' : '.'
-}
-
-/** Uses the file's own number format, never the ledger locale. Text that merely contains digits is not an amount. */
-export const parseAmount = (input: string, decimal: '.' | ',' = '.'): Cents | null => {
-  let s = input.trim().replace(/[−–]/g, '-')
-  const suffix = /\s*(CR|DR)\.?$/i.exec(s)
-  if (suffix) s = s.slice(0, suffix.index)
-  s = s.replace(/^([-+(]?)\s*[A-Z]{3}\s*/, '$1').replace(/\s*[A-Z]{3}(\)?)$/, '$1')
-  if (!/^[-+(]*\s*[^\w\s.,()+-]{0,3}\s*[-+]?\s*\d[\d.,'’\s]*[^\w\s.,()+-]{0,3}\s*[-+)]?$|^[-+(]*\s*[^\w\s.,()+-]{0,3}\s*[-+]?[.,]\d+\)?$/.test(s)) return null
-  s = decimal === ',' ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')
-  if ((s.match(/\./g) ?? []).length > 1) return null
-  const size = Math.round(Number(s.replace(/[^\d.]/g, '')) * 100 + 1e-7)
-  if (!Number.isSafeInteger(size)) return null
-  const value = size && (/^\(.*\)$/.test(s) || /^\D*-/.test(s) || /-$/.test(s)) ? -size : size
-  return suffix && /dr/i.test(suffix[1]) ? -Math.abs(value) || 0 : value
-}
-
 /** Collapses whitespace and removes the apostrophe our own CSV export adds as a formula guard. */
 export const tidy = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().replace(/^'(?=\s*[=+\-@＝＋－＠])/, '')
-
-/** Drops keys that are undefined or empty so drafts stay small and comparable. */
-export const compactDraft = (d: DraftTransaction): DraftTransaction =>
-  Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined && v !== '')) as unknown as DraftTransaction
 
 export const AMBIGUOUS_DATES = 'The dates could be read as month first or day first. Check the order before importing.'

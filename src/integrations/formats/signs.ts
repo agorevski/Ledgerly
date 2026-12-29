@@ -1,3 +1,4 @@
+import { balancesFollow } from '../core/balances'
 import type { Cents } from '@/core/types'
 
 /** signed: a minus is money out. inverted: a minus is money in, as in card files that list purchases as positive. */
@@ -39,15 +40,7 @@ const directionOf = ({ text, type = '' }: SignRow, side?: AccountSide): { way: 1
 /** 1 when every printed balance moves with the amounts, -1 when every one moves against them. Files list either end first. */
 const balanceMoves = (rows: SignRow[]): 1 | -1 | 0 => {
   if (rows.length < 3) return 0
-  for (const way of [1, -1] as const) for (const newestFirst of [false, true]) {
-    const fits = rows.every((r, i) => {
-      if (!i) return true
-      const before = rows[i - 1]
-      if (r.balance === undefined || before.balance === undefined) return false
-      return newestFirst ? r.balance + way * before.amount === before.balance : before.balance + way * r.amount === r.balance
-    })
-    if (fits) return way
-  }
+  for (const way of [1, -1] as const) for (const newestFirst of [false, true]) if (balancesFollow(rows, way, newestFirst)) return way
   return 0
 }
 

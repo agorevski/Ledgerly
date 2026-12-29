@@ -1,4 +1,6 @@
+import { isPdf } from '../core/errors'
 import { analyzeTable } from './analyze'
+import { AMBIGUOUS_DATES } from './dates'
 import type { TableAnalysis } from './analyze'
 import { applyMapping } from './apply'
 import { checkBytes, ImportError, LIMITS, throwIfAborted } from './errors'
@@ -28,7 +30,7 @@ export const detectFile = (file: ImportFile, options: ReadOptions, limits: Limit
   const extension = file.name.toLowerCase().split('.').pop() ?? ''
   const finding = (value: FileFormat, reason: string, confidence = 1): Finding<FileFormat> => ({ value, confidence, reason })
   checkBytes(bytes.length, Math.max(limits.textBytes, limits.sheetBytes))
-  if (ascii(bytes, 1024).includes('%PDF-')) return { kind: 'pdf', format: finding('pdf', 'The content is a PDF document.') }
+  if (isPdf(bytes)) return { kind: 'pdf', format: finding('pdf', 'The content is a PDF document.') }
   if (head.startsWith('PK\x03\x04')) {
     checkBytes(bytes.length, limits.sheetBytes)
     return { kind: 'sheet', content: bytes, format: finding('xlsx', 'The content is an Excel workbook.') }
@@ -122,7 +124,7 @@ const process = async (file: ImportFile, options: ReadOptions, signal: AbortSign
     const institution: Inspection['institution'] = known && known.kind !== 'other' ? { value: { name: known.name, kind: known.kind, presetId: known.id }, confidence: 1, reason: 'You chose this institution.' }
       : stated ? { value: { ...stated, ...(named ? { presetId: named.id } : {}) }, confidence: 0.95, reason: 'The file names the institution.' }
       : named ? { value: { name: named.name, kind: named.kind, presetId: named.id }, confidence: 0.7, reason: 'The file name mentions it.' } : undefined
-    const issues: Inspection['issues'] = format === 'qif' && batch.warnings.some((w) => /month first or day first/.test(w))
+    const issues: Inspection['issues'] = format === 'qif' && batch.warnings.includes(AMBIGUOUS_DATES)
       ? [{ code: 'date-order', message: 'The dates could be read as month first or day first. Check the order.', blocking: false }] : []
     if (source.decoded.confidence < 1) batch.warnings.push(source.decoded.reason)
     return {

@@ -1,14 +1,7 @@
-import type { Inspection } from './types'
+import { ImportError } from '../core/errors'
 
-export type ImportErrorCode =
-  | 'empty' | 'too-large' | 'too-many-rows' | 'timeout' | 'cancelled' | 'unsupported' | 'encrypted' | 'malformed' | 'needs-mapping'
-
-/** A problem with the whole file. Problems with single rows go to `SourceBatch.errors` instead. */
-export class ImportError extends Error {
-  override readonly name = 'ImportError'
-  /** `inspection` comes with 'needs-mapping' and holds everything the mapping screen needs. */
-  constructor(readonly code: ImportErrorCode, message: string, readonly inspection?: Inspection) { super(message) }
-}
+export { ImportError } from '../core/errors'
+export type { ImportErrorCode } from '../core/errors'
 
 export interface Limits {
   /** Text formats, in bytes. */

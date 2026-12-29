@@ -1,7 +1,7 @@
 import type { Worker as OcrWorker } from 'tesseract.js'
 import { keepForOffline, readyToCache, TOOLS } from './assets'
 import type { Word } from './layout'
-import { PdfImportError } from './types'
+import { ImportError } from './types'
 
 export interface OcrPage { words: Word[]; confidence: number }
 export interface Recogniser {
@@ -36,7 +36,7 @@ export const createRecogniser = async (onProgress: (ratio: number) => void): Pro
     // Rows matter more than prose columns; block mode keeps wide gaps from splitting the page.
     await worker.setParameters({ tessedit_pageseg_mode: '6' as never, user_defined_dpi: '300' })
   } catch {
-    throw new PdfImportError('tools-unavailable', UNAVAILABLE)
+    throw new ImportError('tools-unavailable', UNAVAILABLE)
   }
   void keepForOffline(TOOLS.ocrSupport)
   return {

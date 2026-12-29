@@ -1,18 +1,19 @@
 import type { ActivityKind, Cents, Decimal, Security } from '@/core/types'
-import { parseQif } from '@/data/import/qif'
-import { AMBIGUOUS_DATES, detectDateOrder, parseDate, tidy } from '@/data/import/shared'
-import type { DateOrder } from '@/data/import/shared'
-import type { SourceAccountInfo, SourceActivity, SourceSecurity } from '../core/types'
+import { AMBIGUOUS_DATES, detectDateOrder, parseDate, tidy } from './dates'
+import type { DateOrder } from './dates'
+import { Doubts } from '../core/doubts'
+import type { SourceAccountInfo, SourceActivity, SourceSecurity, SourceTransaction } from '../core/types'
 import { emptyFileBatch, settlePrice } from './apply'
 import { checkCells, checkRows } from './errors'
 import type { Limits } from './errors'
-import { abs, detectDecimalMark, Exact, isZero, parseNumber, toCents } from './numbers'
+import { abs, detectDecimalMark, Exact, isZero, parseNumber, toCents } from '../core/numbers'
 import { securityKind } from './securities'
 import { countLines } from './text'
 import type { FileBatch } from './types'
 
 export const isQif = (head: string) => /^\uFEFF?\s*!(type|account|option|clear)\b/i.test(head)
 
+type Split = NonNullable<SourceTransaction['splits']>[number]
 interface Entry { line: number; fields: string[]; account: string }
 const KINDS: Record<string, SourceAccountInfo['kind']> = { bank: 'checking', ccard: 'credit', cash: 'cash', invst: 'investment', port: 'investment', '401(k)/403(b)': 'investment', 'oth a': 'asset', 'oth l': 'loan' }
 
@@ -35,6 +36,68 @@ const GAINS: Record<string, SourceActivity['capitalGain']> = { cglong: 'long', r
 const readPrice = (s: string, decimal: '.' | ','): Decimal | null => {
   const m = /^(?:(\d+)[ -])?(\d{1,3})\/(2|4|8|16|32|64|128|256)$/.exec(s.trim())
   return m ? new Exact(m[2]).div(m[3]).plus(m[1] ?? 0).toFixed() : parseNumber(s, decimal)
+}
+
+const field = (e: Entry, code: string) => e.fields.find((f) => f[0] === code)?.slice(1).trim() ?? ''
+
+/** "Food:Dining/Class" keeps the category; "[Savings]" is a transfer. */
+const readCategory = (s: string): { category?: string; transferAccount?: string } => {
+  const transfer = /^\[(.+?)\]/.exec(s.trim())
+  if (transfer) return { transferAccount: transfer[1].trim() }
+  const category = tidy(s.split('/')[0])
+  return category ? { category } : {}
+}
+
+/** One bank, card or cash register entry. Opening balances are read separately. */
+const readCash = (e: Entry, file: string, dateOrder: DateOrder, decimal: '.' | ',', errors: FileBatch['errors'], notes: string[]): Omit<SourceTransaction, 'account'> | undefined => {
+  const original = e.fields
+  const location = { file, row: e.line }
+  const fail = (message: string) => { errors.push({ message, original, location }); return undefined }
+  const rawDate = field(e, 'D')
+  const date = parseDate(rawDate, dateOrder)
+  if (!date) return fail(rawDate ? `"${rawDate}" is not a valid date` : 'The date is missing')
+  const payee = tidy(field(e, 'P'))
+  if (/^opening balance$/i.test(payee)) return
+  const warnings: string[] = []
+  const cents = (raw: string) => {
+    const v = parseNumber(raw, decimal)
+    const c = v === null ? null : toCents(v)
+    if (c && !c.exact) warnings.push('The amount was rounded to whole cents.')
+    return c?.cents ?? null
+  }
+  const rawAmount = field(e, 'T') || field(e, 'U')
+  const amount = cents(rawAmount)
+  if (amount === null) return fail(rawAmount ? `"${rawAmount}" is not a valid amount` : 'The amount is missing')
+  if (!amount) return fail('The amount is zero')
+
+  const splits: Split[] = []
+  let badSplit = false
+  for (const f of e.fields) {
+    const value = f.slice(1).trim()
+    const last = splits[splits.length - 1]
+    if (f[0] === 'S') {
+      const c = readCategory(value)
+      splits.push({ amount: 0, ...(c.category ? { category: c.category } : {}) })
+      // One transaction cannot be part spending and part transfer.
+      if (c.transferAccount) badSplit = true
+    } else if (f[0] === 'E' && last) last.note = tidy(value)
+    else if (f[0] === '$' && last) {
+      const part = cents(value)
+      if (part === null) badSplit = true
+      else last.amount = part
+    }
+  }
+  if (splits.length && (badSplit || splits.reduce((s, x) => s + x.amount, 0) !== amount)) {
+    notes.push(`Line ${e.line}: the split could not be used, so "${payee || 'this transaction'}" is imported as a single amount.`)
+    splits.length = 0
+  }
+  const memo = tidy(field(e, 'M'))
+  const checkNumber = field(e, 'N')
+  return {
+    date, amount, description: payee || memo || 'Unknown payee', original, location,
+    ...(payee && memo ? { memo } : {}), ...(checkNumber ? { checkNumber } : {}),
+    ...(splits.length ? { splits } : readCategory(field(e, 'L'))), ...(warnings.length ? { warnings } : {}),
+  }
 }
 
 export const readQif = (text: string, file: string, limits: Limits, options: { dateOrder?: DateOrder; fallbackDateOrder?: 'mdy' | 'dmy' } = {}): FileBatch => {
@@ -92,7 +155,6 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
   const lists401 = [...skipped].filter((s) => !/^type:\s*(cat|class|tag|budget|memorized)/i.test(s))
   if (lists401.length) batch.warnings.push(`Sections that are not transactions were left out: ${lists401.join(', ')}.`)
 
-  const field = (e: Entry, code: string) => e.fields.find((f) => f[0] === code)?.slice(1).trim() ?? ''
   const all = [...cash, ...trades]
   const priceDates = prices.map((p) => /"\s*([^"]*\d[^"]*)"\s*$/.exec(p.text)?.[1] ?? p.text.split(',').at(-1)!.replace(/"/g, ''))
   const detected = detectDateOrder([...all.map((e) => field(e, 'D')), ...priceDates].filter(Boolean), options.fallbackDateOrder)
@@ -114,23 +176,16 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
     return externalId
   }
 
-  // Bank, card and cash registers use the parser the app already has.
-  const byLine = new Map(cash.map((e) => [e.line, e]))
-  const sourceOf = (line: number) => byLine.get(line)?.fields
-  const parsed = parseQif(text, { dateOrder })
-  for (const d of parsed.drafts) {
-    const doubt = unclear(field(byLine.get(d.line) ?? { line: 0, fields: [], account: '' }, 'D'))
-    batch.transactions.push({
-      account: accountFor(d.sourceAccount ?? ''), date: d.date, amount: d.amount, description: d.payee, original: sourceOf(d.line), location: { file, row: d.line },
-      ...(d.memo ? { memo: d.memo } : {}), ...(d.category ? { category: d.category } : {}), ...(d.checkNumber ? { checkNumber: d.checkNumber } : {}),
-      ...(d.transferAccount ? { transferAccount: d.transferAccount } : {}), ...(d.splits ? { splits: d.splits } : {}), ...(doubt ? { confidence: 0.5, warnings: [AMBIGUOUS_DAY] } : {}),
-    })
+  const mark = detectDecimalMark(all.flatMap((e) => e.fields.filter((f) => 'TU$O'.includes(f[0])).map((f) => f.slice(1))))
+  const notes: string[] = []
+  for (const e of cash) {
+    const t = readCash(e, file, dateOrder, mark.decimal, batch.errors, notes)
+    if (!t) continue
+    const doubt = unclear(field(e, 'D'))
+    batch.transactions.push({ account: accountFor(e.account), ...t, ...(doubt ? { confidence: 0.5, warnings: [...t.warnings ?? [], AMBIGUOUS_DAY] } : {}) })
   }
-  for (const e of parsed.errors) batch.errors.push({ message: e.message, original: sourceOf(e.line) ?? e.raw, location: { file, row: e.line } })
-  // Investments, opening balances and several accounts are handled here, so the older messages about them do not apply.
-  batch.warnings.push(...parsed.warnings.filter((w) => !/investment trades|one at a time|opening balance|no transactions|month first/i.test(w)))
+  batch.warnings.push(...notes)
 
-  const mark = detectDecimalMark([...all, ...trades].flatMap((e) => e.fields.filter((f) => 'TU$O'.includes(f[0])).map((f) => f.slice(1))))
   for (const e of cash) {
     if (!/^opening balance$/i.test(tidy(field(e, 'P')))) continue
     const date = parseDate(field(e, 'D'), dateOrder)
@@ -156,9 +211,8 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
     const original = e.fields
     const location = { file, row: e.line }
     const reject = (message: string) => { batch.errors.push({ message, original, location }) }
-    const warnings: string[] = []
-    let confidence = mark.ambiguous ? 0.5 : 1
-    const doubt = (m: string, c = 1) => { warnings.push(m); confidence = Math.min(confidence, c) }
+    const doubts = new Doubts(mark.ambiguous ? 0.5 : 1)
+    const doubt = doubts.add
     const rawDate = field(e, 'D')
     const date = parseDate(rawDate, dateOrder)
     if (!date) { reject(rawDate ? `"${rawDate.slice(0, 40)}" is not a valid date` : 'The date is missing'); continue }
@@ -173,7 +227,7 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
       if (!raw) return undefined
       const v = parseNumber(raw, mark.decimal)
       const c = v === null ? null : toCents(v)
-      if (c && !c.exact) doubt(`${raw} was rounded to whole cents.`)
+      if (c && !c.exact) doubt(`${code === 'O' ? 'The commission' : 'The amount'} was rounded to whole cents.`)
       return c ? c.cents : null
     }
     const amount = money('T') ?? money('U')
@@ -184,7 +238,7 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
       // A plain cash entry inside an investment account.
       const category = tidy(field(e, 'L'))
       const other = /^\[(.+)\]/.exec(category)?.[1]
-      batch.transactions.push({ account: accountFor(e.account), date, amount, description: payee || memo || 'Cash', original, location, ...(memo && payee ? { memo } : {}), ...(other ? { transferAccount: other } : category ? { category } : {}), ...(confidence < 1 ? { confidence } : {}), ...(warnings.length ? { warnings } : {}) })
+      batch.transactions.push({ account: accountFor(e.account), date, amount, description: payee || memo || 'Cash', original, location, ...(memo && payee ? { memo } : {}), ...(other ? { transferAccount: other } : category ? { category } : {}), ...doubts.fields })
       continue
     }
     if (!rule) { rule = { kind: 'other', cash: 0 }; doubt(`The action "${field(e, 'N').slice(0, 40)}" was not recognised.`, 0.5) }
@@ -228,14 +282,14 @@ export const readQif = (text: string, file: string, limits: Limits, options: { d
       ...(security ? { security } : {}), ...(quantity && !isZero(quantity) ? { quantity: abs(quantity) } : {}), ...(price ? { price } : {}),
       ...(fee ? { fee: Math.abs(fee) } : {}), ...(flow !== undefined ? { cash: flow } : {}), ...(ratio ? { ratio } : {}),
       ...(GAINS[crossing ? action.slice(0, -1) : action] ? { capitalGain: GAINS[crossing ? action.slice(0, -1) : action] } : {}),
-      ...(rule.kind === 'reinvest' && amount ? { costBasis: Math.abs(amount) } : {}), ...(confidence < 1 ? { confidence } : {}), ...(warnings.length ? { warnings } : {}),
+      ...(rule.kind === 'reinvest' && amount ? { costBasis: Math.abs(amount) } : {}), ...doubts.fields,
     }
     batch.activities.push(activity)
     if (crossing && flow && !['transfer-in', 'transfer-out', 'contribution', 'distribution'].includes(rule.kind)) {
       const other = /^\[(.+)\]/.exec(field(e, 'L'))?.[1] ?? 'another account'
       const moved = money('$') || flow
       // The cash never stayed here, so the other half of the movement is recorded as well.
-      batch.activities.push({ account: id, date, kind: flow > 0 ? 'transfer-out' : 'transfer-in', cash: flow > 0 ? -Math.abs(moved) : Math.abs(moved), description: `Transfer ${flow > 0 ? 'to' : 'from'} ${other}`, original, location, ...(confidence < 1 ? { confidence } : {}) })
+      batch.activities.push({ account: id, date, kind: flow > 0 ? 'transfer-out' : 'transfer-in', cash: flow > 0 ? -Math.abs(moved) : Math.abs(moved), description: `Transfer ${flow > 0 ? 'to' : 'from'} ${other}`, original, location, ...(doubts.confidence < 1 ? { confidence: doubts.confidence } : {}) })
     }
   }
 

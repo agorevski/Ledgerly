@@ -6,7 +6,7 @@ import {
   emptyBatch, getProvider, ProviderError, registerProvider,
   type Capability, type IntegrationProvider, type SourceAccountInfo, type SourceBatch, type SourceTransaction,
 } from './core'
-import { toCents } from './formats/numbers'
+import { toCents } from './core/numbers'
 import { connectAccounts, heldRows, recordsOf } from './pipeline'
 import { balance, checked, now, start, txs } from './pipeline/fixtures'
 

@@ -27,8 +27,9 @@ export const securityKind = (text: string): Security['kind'] | undefined => {
   if (/\bet[fpn]s?\b|exchange.traded/.test(s)) return 'etf'
   if (/\boptions?\b/.test(s)) return 'option'
   if (/money market|\bcash\b|\bsweep\b/.test(s)) return 'cash'
-  if (/mutual fund|\bmf\b|open.?end/.test(s)) return 'mutual-fund'
-  if (/\bbonds?\b|fixed income|treasur|\bcds?\b|certificate of deposit|municipal|\bnotes?\b/.test(s)) return 'bond'
+  if (/mutual fund|\bmf\b|open.?end|\bfunds?\b/.test(s)) return 'mutual-fund'
+  // "5.25% 01/15" is a coupon and a maturity date.
+  if (/\bbonds?\b|fixed income|\btreas|\bcds?\b|certificate of deposit|municipal|\bnotes?\b|\d% ?\d{2}\/\d{2}/.test(s)) return 'bond'
   if (/crypto|digital (asset|currency)/.test(s)) return 'crypto'
   if (/\b(stocks?|equity|equities|common|adr)\b/.test(s)) return 'stock'
   return undefined

@@ -73,3 +73,9 @@ export const countLines = (text: string) => {
   }
   return n
 }
+
+/** Lower case, without punctuation, store numbers or reference codes. */
+export const normalizePayee = (payee: string): string =>
+  payee.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/['’]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter((w) => w && !/\d/.test(w)).join(' ')
+  || payee.toLowerCase().trim()

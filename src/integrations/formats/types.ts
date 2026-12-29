@@ -1,5 +1,5 @@
 import type { ActivityKind, ISODate, ImportTemplate, Institution } from '@/core/types'
-import type { DateOrder } from '@/data/import/shared'
+import type { DateOrder } from './dates'
 import type { SourceBatch } from '../core/types'
 import type { Limits } from './errors'
 import type { Field } from './fields'
