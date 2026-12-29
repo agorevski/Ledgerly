@@ -9,6 +9,13 @@ const sample = createSampleData(DAY)
 const used = (weights: Partial<Record<ExposureDimension, { key: string; weight: number }[]>>) =>
   Object.entries(weights).flatMap(([d, rows]) => rows.map((r) => [d as ExposureDimension, r.key] as const))
 
+test('every country but Argentina and Vietnam counts in a known region', () => {
+  const regions = new Set(EXPOSURE_KEYS.region.map((k) => k.key))
+  expect(EXPOSURE_KEYS.country.filter((k) => !k.region).map((k) => k.key)).toEqual(['AR', 'VN'])
+  for (const k of EXPOSURE_KEYS.country) if (k.region) expect(regions.has(k.region), k.key).toBe(true)
+  expect(new Set(EXPOSURE_KEYS.country.map((k) => k.region).filter(Boolean))).toEqual(new Set([...regions].filter((r) => !r.endsWith('-other'))))
+})
+
 test('every profile uses listed keys and adds up to no more than 1', () => {
   for (const p of [...Object.values(builtInReferences()), ...sample.holdings.map((h) => h.exposure!)]) {
     for (const [d, key] of used(p.weights)) expect(EXPOSURE_KEYS[d].some((k) => k.key === key), `${d} ${key}`).toBe(true)

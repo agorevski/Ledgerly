@@ -1,4 +1,4 @@
-"""Turns a list of holdings into Ledgerly's breakdowns. Only arithmetic: no network and no guesses."""
+"""Turns a list of holdings into Ledgerly's breakdowns. Only arithmetic: no network and no guesses. The region of each country is the app's."""
 from __future__ import annotations
 
 import re
@@ -6,16 +6,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-# The MSCI market classification. Argentina and Vietnam are neither developed nor emerging there, so they have no region.
-REGIONS = {
-    'us': 'US', 'canada': 'CA', 'uk': 'GB', 'japan': 'JP', 'middle-east-developed': 'IL',
-    'europe-developed': 'DE FR CH NL SE ES IT DK BE FI NO IE AT PT LU',
-    'pacific-developed': 'AU NZ HK SG',
-    'emerging-asia': 'CN TW KR IN TH MY ID PH',
-    'emerging-americas': 'BR MX CL PE CO',
-    'emerging-emea': 'GR PL CZ HU TR ZA SA AE QA KW EG',
-}
-REGION_OF = {country: region for region, countries in REGIONS.items() for country in countries.split()}
+import repo
 
 # The country of the only issuer of a currency. The dollar and the euro say nothing, because companies everywhere report in them.
 HOME_OF = {'CNY': 'CN', 'TWD': 'TW', 'KRW': 'KR', 'INR': 'IN', 'BRL': 'BR', 'JPY': 'JP', 'CAD': 'CA', 'MXN': 'MX', 'IDR': 'ID', 'THB': 'TH', 'MYR': 'MY',
@@ -69,10 +60,10 @@ def office_may_mislead(country: str | None, currency: str | None) -> bool:
 
 
 def regions_of(countries: dict[str, float]) -> dict[str, float]:
-    sums = defaultdict(float)
+    sums, region_of = defaultdict(float), repo.region_of()
     for country, weight in countries.items():
-        if country in REGION_OF:
-            sums[REGION_OF[country]] += weight
+        if country in region_of:
+            sums[region_of[country]] += weight
     return ranked(sums)
 
 
@@ -164,9 +155,7 @@ def summarise(positions: list[Position], allowed: dict[str, list[str]], names: C
         sums['sector'][sector] += weight
     for country, weight in (tables or {}).get('country', {}).items():
         (sums['country'] if country in countries else unplaced)[country] += weight
-    for country, weight in sums['country'].items():
-        if country in REGION_OF:
-            sums['region'][REGION_OF[country]] += weight
+    sums['region'] |= regions_of(sums['country'])
 
     companies = defaultdict(float)
     for name, weight in issuers.values():

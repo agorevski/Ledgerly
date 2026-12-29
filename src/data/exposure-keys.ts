@@ -1,10 +1,30 @@
 import type { ExposureDimension } from '@/core/types'
 
 export type Market = 'us' | 'developed' | 'emerging'
-interface Key { key: string; label: string; group?: string; /** Regions only: for the US, developed and emerging split. */ market?: Market }
+interface Key {
+  key: string
+  label: string
+  group?: string
+  /** Regions only: for the US, developed and emerging split. */
+  market?: Market
+  /** Countries only: the region it counts in. */
+  region?: string
+}
 const keys = (group: string | undefined, rows: Record<string, string>): Key[] =>
   Object.entries(rows).map(([key, label]) => (group ? { key, label, group } : { key, label }))
 const inMarket = (market: Market, rows: Key[]): Key[] => rows.map((k) => ({ ...k, market }))
+
+/** The MSCI market classification. Argentina and Vietnam are neither developed nor emerging there, so they have no region. */
+const COUNTRIES_OF: Record<string, string> = {
+  us: 'US', canada: 'CA', uk: 'GB', japan: 'JP', 'middle-east-developed': 'IL',
+  'europe-developed': 'DE FR CH NL SE ES IT DK BE FI NO IE AT PT LU',
+  'pacific-developed': 'AU NZ HK SG',
+  'emerging-asia': 'CN TW KR IN TH MY ID PH',
+  'emerging-americas': 'BR MX CL PE CO',
+  'emerging-emea': 'GR PL CZ HU TR ZA SA AE QA KW EG',
+}
+const REGION_OF = new Map(Object.entries(COUNTRIES_OF).flatMap(([region, countries]) => countries.split(' ').map((c) => [c, region] as const)))
+const inRegions = (rows: Key[]): Key[] => rows.map((k) => (REGION_OF.has(k.key) ? { ...k, region: REGION_OF.get(k.key) } : k))
 
 /**
  * Choices for each dimension. Region follows the MSCI market classification, so Korea and Greece count as emerging.
@@ -22,14 +42,14 @@ export const EXPOSURE_KEYS: Record<ExposureDimension, Key[]> = {
       'emerging-other': 'Emerging markets, unspecified',
     })),
   ],
-  country: keys(undefined, {
+  country: inRegions(keys(undefined, {
     US: 'United States', CA: 'Canada', GB: 'United Kingdom', JP: 'Japan', CN: 'China', TW: 'Taiwan', KR: 'South Korea', IN: 'India',
     DE: 'Germany', FR: 'France', CH: 'Switzerland', NL: 'Netherlands', SE: 'Sweden', ES: 'Spain', IT: 'Italy', DK: 'Denmark', BE: 'Belgium',
     FI: 'Finland', NO: 'Norway', IE: 'Ireland', AT: 'Austria', PT: 'Portugal', LU: 'Luxembourg', GR: 'Greece', PL: 'Poland', CZ: 'Czech Republic',
     HU: 'Hungary', TR: 'Turkey', AU: 'Australia', NZ: 'New Zealand', HK: 'Hong Kong', SG: 'Singapore', IL: 'Israel',
     BR: 'Brazil', MX: 'Mexico', CL: 'Chile', PE: 'Peru', CO: 'Colombia', AR: 'Argentina', ZA: 'South Africa', SA: 'Saudi Arabia',
     AE: 'United Arab Emirates', QA: 'Qatar', KW: 'Kuwait', EG: 'Egypt', TH: 'Thailand', MY: 'Malaysia', ID: 'Indonesia', PH: 'Philippines', VN: 'Vietnam',
-  }),
+  })),
   sector: keys(undefined, {
     'information-technology': 'Information technology', financials: 'Financials', 'health-care': 'Health care', 'consumer-discretionary': 'Consumer discretionary',
     'communication-services': 'Communication services', industrials: 'Industrials', 'consumer-staples': 'Consumer staples', energy: 'Energy',

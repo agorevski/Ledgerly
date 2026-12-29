@@ -4,13 +4,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from urllib.parse import urlsplit
 
+from model import Part
+
 LIMIT = 300
 CHOSEN = 'chosen'
 WORDS = {'creditQuality': 'ratings', 'maturity': 'maturities', 'expenseRatio': 'cost', 'marketCap': 'company size'}
 
 
-def part(text: str, *about: str) -> dict:
-    """A sentence. With `about`, it is left out once all of those fields come from somewhere else."""
+def part(text: str, *about: str) -> Part:
     return {'text': text, 'about': list(about)}
 
 
@@ -26,7 +27,7 @@ def _list(fields: list[str]) -> str:
     return text[0].upper() + text[1:]
 
 
-def compose(parts: list[dict], given: dict[str, str]) -> str:
+def compose(parts: list[Part], given: dict[str, str]) -> str:
     """`given` says where each field that is not from the main document came from."""
     first, *rest = [p['text'] for p in parts if not p['about'] or set(p['about']) - set(given)]
     by_origin: dict[str, list[str]] = {}

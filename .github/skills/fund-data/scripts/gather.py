@@ -21,12 +21,20 @@ import sys
 import time
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import repo
 import table
 from holdings import CompanyNames, office_may_mislead, regions_of, summarise
+from model import Draft, Gathered, Part
 from notes import CHOSEN, origin, part
 from sec_tickers import Tickers
+
+if TYPE_CHECKING:
+    from sec_filings import CompanyData, FundData
+
+# The cost, and the document it is from.
+Cost = tuple[float, str]
 
 # Smaller gaps than this are not worth a question.
 WORTH_ASKING = 0.02
@@ -37,51 +45,64 @@ def percent(share: float) -> str:
     return f'{share * 100:.1f}%'
 
 
-def fund_draft(symbol: str, data, cost, names: CompanyNames) -> dict:
-    result = summarise(data.positions, repo.allowed_keys(), names, data.issuer)
-    weights, kinds, unplaced = result['weights'], result['kinds'], result['unplaced']
-    sources, given, questions = [*data.sources, *data.issuer_sources], {}, {}
+def ask(questions: dict[str, str], field: str, why: str) -> None:
+    questions[field] = f'{questions[field]} {why}' if field in questions else why
 
-    def ask(field: str, why: str) -> None:
-        questions[field] = f'{questions[field]} {why}' if field in questions else why
 
-    own = data.own_tables
+def credit_quality(data: FundData, weights: dict, kinds: dict[str, float], given: dict[str, str], questions: dict[str, str]) -> None:
+    """Ratings from the issuer's own tables, because N-PORT has none."""
     not_government = kinds.get('bonds', 0) - weights.get('creditQuality', {}).get('us-government', 0)
-    if not_government > WORTH_ASKING:
-        ratings = own.tables.get('creditQuality') if own and not data.looked_inside else None
-        if ratings:
-            weights['creditQuality'] = {k: round(ratings[k], 6) for k in repo.allowed_keys()['creditQuality'] if ratings.get(k)}
-            given['creditQuality'] = origin(own.sources)
-        else:
-            ask('creditQuality', f'N-PORT has no ratings. {percent(not_government)} of the fund is in bonds not backed by the US government.')
+    if not_government <= WORTH_ASKING:
+        return
+    own = data.own_tables
+    if own and not data.looked_inside and (ratings := own.tables.get('creditQuality')):
+        weights['creditQuality'] = {k: round(ratings[k], 6) for k in repo.allowed_keys()['creditQuality'] if ratings.get(k)}
+        given['creditQuality'] = origin(own.sources)
+    else:
+        ask(questions, 'creditQuality', f'N-PORT has no ratings. {percent(not_government)} of the fund is in bonds not backed by the US government.')
+
+
+def fund_cost(cost: Cost | None, data: FundData, given: dict[str, str], questions: dict[str, str]) -> Cost | None:
+    """The cost from the prospectus data, or else from the issuer's fact sheet."""
+    own = data.own_tables
     if cost is None and own and own.cost is not None:
         cost, given['expenseRatio'] = (own.cost, own.sources[0]), origin(own.sources)
     if cost is None:
-        ask('expenseRatio', 'No cost was found for this share class in the prospectus data.')
-    sources = list(dict.fromkeys([*sources, *([cost[1]] if cost else []), *(own.sources if 'creditQuality' in given else [])]))
+        ask(questions, 'expenseRatio', 'No cost was found for this share class in the prospectus data.')
+    return cost
 
+
+def issuer_tables(data: FundData, weights: dict, given: dict[str, str]) -> bool:
+    """Credits the issuer's sectors and countries. True when they cover only some of the holdings, and so are mixed with N-PORT's."""
     by_issuer = [d for d in ('sector', 'country') if data.issuer[d]]
     # Mixed when some of the holdings belong to funds whose issuer has no such table.
     mixed = any(not p.placed and not p.is_cash for p in data.positions) and 'country' in by_issuer
     for dimension in by_issuer if not mixed else []:
         given |= {d: origin(data.issuer_sources) for d in ((dimension, 'region') if dimension == 'country' else (dimension,)) if d in weights}
+    return mixed
 
+
+def gaps(data: FundData, summary: dict, questions: dict[str, str]) -> None:
+    """Questions about what the holdings leave out."""
+    weights, kinds, unplaced = summary['weights'], summary['kinds'], summary['unplaced']
     if (shares := kinds.get('shares', 0) - sum(weights.get('sector', {}).values())) > WORTH_ASKING:
-        ask('sector', f'N-PORT has no sectors. {percent(shares)} of the fund is in shares without one.')
+        ask(questions, 'sector', f'N-PORT has no sectors. {percent(shares)} of the fund is in shares without one.')
     if (missing := sum(unplaced.values())) > WORTH_ASKING:
         largest = ', '.join(f'{code} {percent(share)}' for code, share in list(unplaced.items())[:4])
-        ask('country', f'{percent(missing)} is registered where Ledgerly has no country ({largest}). A country and region table from the issuer is better.')
+        ask(questions, 'country', f'{percent(missing)} is registered where Ledgerly has no country ({largest}). A country and region table from the issuer is better.')
     invested = sum(kinds.get(k, 0) for k in ('shares', 'bonds', 'other'))
     if data.hedged and invested - sum(weights.get('currency', {}).values()) > WORTH_ASKING:
-        ask('currency', f"{', '.join(data.hedged[:3])} hedges its currencies, so the currency of its holdings is not the exposure and was left out.")
-    for dimension in result['over']:
-        ask('country' if dimension == 'region' else dimension, f'The {dimension} rows add up to more than 100%, so they were left out.')
+        ask(questions, 'currency', f"{', '.join(data.hedged[:3])} hedges its currencies, so the currency of its holdings is not the exposure and was left out.")
+    for dimension in summary['over']:
+        ask(questions, 'country' if dimension == 'region' else dimension, f'The {dimension} rows add up to more than 100%, so they were left out.')
     if (unmatched := sum(f['weight'] for f in data.unmatched)) > WORTH_ASKING:
-        ask('inside', f'Held funds worth {percent(unmatched)} could not be matched: {", ".join(f["name"] for f in data.unmatched[:4])}. If you know a ticker, '
+        ask(questions, 'inside', f'Held funds worth {percent(unmatched)} could not be matched: {", ".join(f["name"] for f in data.unmatched[:4])}. If you know a ticker, '
             'run again with --inside "name=TICKER".')
 
+
+def fund_note(data: FundData, weights: dict, kinds: dict[str, float], mixed: bool) -> list[Part]:
     inside = list(dict.fromkeys(data.looked_inside))
-    note = [
+    return [
         part(f"Calculated from its SEC holdings report (N-PORT) and those of {len(inside)} fund{'s' * (len(inside) > 1)} it holds." if inside
              else 'Added up from the holdings in its SEC report (N-PORT).'),
         *([part(f'Some sectors and countries are from {origin(data.issuer_sources)}.', 'sector', 'country')] if mixed else []),
@@ -89,14 +110,27 @@ def fund_draft(symbol: str, data, cost, names: CompanyNames) -> dict:
         *([part(f"The funds are {', '.join(inside)}.")] if inside else []),
         *([part('Maturities leave out mortgage and asset-backed bonds.', 'maturity')] if weights.get('maturity') and kinds.get('assetBacked') else []),
         *([part('Countries are as reported there, usually where the issuer is registered.', 'country')] if weights.get('country') else [])]
-    draft = {'symbol': symbol, 'name': data.name, 'asOf': data.as_of, 'sourceUrl': data.sources[0], 'fetchedOn': date.today().isoformat(),
-             'data_source': sources, 'basis': 'calculated' if inside else None, 'expenseRatio': cost[0] if cost else None, 'weights': weights,
-             'companies': result['companies']}
-    return {'kind': 'fund', 'status': 'draft', 'draft': draft, 'note': note, 'given': given, 'questions': questions,
-            'evidence': {'mix': kinds, 'derivatives': round(data.derivatives, 4), 'unplaced': unplaced, 'unmatched': data.unmatched}}
 
 
-def company_draft(symbol: str, data, names: CompanyNames) -> dict:
+def fund_draft(symbol: str, data: FundData, cost: Cost | None, names: CompanyNames) -> Gathered:
+    summary = summarise(data.positions, repo.allowed_keys(), names, data.issuer)
+    weights, kinds = summary['weights'], summary['kinds']
+    given: dict[str, str] = {}
+    questions: dict[str, str] = {}
+    credit_quality(data, weights, kinds, given, questions)
+    cost = fund_cost(cost, data, given, questions)
+    own_sources = data.own_tables.sources if data.own_tables and 'creditQuality' in given else []
+    sources = list(dict.fromkeys([*data.sources, *data.issuer_sources, *([cost[1]] if cost else []), *own_sources]))
+    mixed = issuer_tables(data, weights, given)
+    gaps(data, summary, questions)
+    draft: Draft = {'symbol': symbol, 'name': data.name, 'asOf': data.as_of, 'sourceUrl': data.sources[0], 'fetchedOn': date.today().isoformat(),
+                    'data_source': sources, 'basis': 'calculated' if data.looked_inside else None, 'expenseRatio': cost[0] if cost else None,
+                    'weights': weights, 'companies': summary['companies']}
+    return {'kind': 'fund', 'status': 'draft', 'draft': draft, 'note': fund_note(data, weights, kinds, mixed), 'given': given, 'questions': questions,
+            'evidence': {'mix': kinds, 'derivatives': round(data.derivatives, 4), 'unplaced': summary['unplaced'], 'unmatched': data.unmatched}}
+
+
+def company_draft(symbol: str, data: CompanyData, names: CompanyNames) -> Gathered:
     keys, questions, weights = repo.allowed_keys(), {}, {}
     note = [part(f'One company. Figures are from its {data.form} for the period ending {data.as_of}.')]
     if data.country not in keys['country']:
@@ -111,18 +145,18 @@ def company_draft(symbol: str, data, names: CompanyNames) -> dict:
         weights['currency'] = {data.currency: 1.0}
         note.append(part('Currency is the one it reports in.', 'currency'))
     questions['industry'] = 'The SEC does not use GICS. Choose one key from the business. The sector follows from it.'
-    draft = {'symbol': symbol, 'name': data.name, 'asOf': data.as_of, 'sourceUrl': data.source, 'fetchedOn': date.today().isoformat(),
+    draft: Draft = {'symbol': symbol, 'name': data.name, 'asOf': data.as_of, 'sourceUrl': data.source, 'fetchedOn': date.today().isoformat(),
              'data_source': [data.source], 'weights': weights, 'companies': {names(data.name): 1.0}}
     return {'kind': 'company', 'status': 'draft', 'draft': draft, 'note': note, 'given': {}, 'questions': questions,
             'evidence': {'office': data.country, 'industryCode': data.industry_code, 'category': data.category, 'business': data.business}}
 
 
-def needs_source(symbol: str, name: str, why: str) -> dict:
+def needs_source(symbol: str, name: str, why: str) -> Gathered:
     return {'kind': 'unknown', 'status': 'needs-source', 'questions': {'everything': why}, 'note': [], 'given': {}, 'evidence': {},
             'draft': {'symbol': symbol, 'name': name, 'fetchedOn': date.today().isoformat(), 'data_source': [], 'weights': {}}}
 
 
-def carry_over(result: dict, old: dict) -> None:
+def carry_over(result: Gathered, old: dict) -> None:
     """Keeps answers of the existing row that are still true, so that nobody has to look them up again."""
     draft, questions, weights = result['draft'], result['questions'], old['weights']
     if old.get('basis') == 'similar-fund' and draft.get('basis') != 'similar-fund':
@@ -146,7 +180,7 @@ def carry_over(result: dict, old: dict) -> None:
     sources = [s for s in old.get('data_source', []) if 'sec.gov/' not in s]
     for field in kept:
         if field == 'expenseRatio':
-            draft[field] = old[field]
+            draft['expenseRatio'] = old['expenseRatio']
         else:
             draft['weights'][field] = weights[field]
         questions.pop(field, None)
@@ -155,11 +189,11 @@ def carry_over(result: dict, old: dict) -> None:
     result['kept'] = kept
 
 
-def gather(symbol: str, name: str, tickers: Tickers, names: CompanyNames, args: argparse.Namespace) -> dict:
+def gather(symbol: str, name: str, listed: bool, tickers: Tickers, names: CompanyNames, args: argparse.Namespace) -> Gathered:
     if args.like:
         return similar_fund(symbol, name, tickers, names, args)
     # A workplace plan's code is not a ticker, so it is not worth asking the SEC for a newer list.
-    sec = tickers.lookup(symbol) if repo.is_listed(symbol) else tickers.local(symbol)
+    sec = tickers.lookup(symbol) if listed else tickers.local(symbol)
     if sec is None:
         return needs_source(symbol, name, 'Not in the SEC ticker lists. Use the fund manager\'s own documents, or --like when a similar fund is public.')
     import sec_filings as filings
@@ -176,7 +210,7 @@ def gather(symbol: str, name: str, tickers: Tickers, names: CompanyNames, args: 
     return company_draft(symbol, company, names)
 
 
-def similar_fund(symbol: str, name: str, tickers: Tickers, names: CompanyNames, args: argparse.Namespace) -> dict:
+def similar_fund(symbol: str, name: str, tickers: Tickers, names: CompanyNames, args: argparse.Namespace) -> Gathered:
     """The figures of a public fund, for one that publishes nothing itself."""
     import sec_filings as filings
     sec = tickers.lookup(args.like)
@@ -189,7 +223,7 @@ def similar_fund(symbol: str, name: str, tickers: Tickers, names: CompanyNames, 
     # Another fund has another cost, so it is never copied.
     draft |= {'name': name or symbol, 'basis': 'similar-fund', 'expenseRatio': None}
     if result['given'].pop('expenseRatio', None):
-        draft['data_source'] = [*fund.sources, *fund.issuer_sources, *(fund.own_tables.sources if 'creditQuality' in result['given'] else [])]
+        draft['data_source'] = [*fund.sources, *fund.issuer_sources, *(fund.own_tables.sources if fund.own_tables and 'creditQuality' in result['given'] else [])]
         draft['data_source'] = list(dict.fromkeys(draft['data_source']))
     result['questions'].pop('expenseRatio', None)
     return result
@@ -248,7 +282,8 @@ def main() -> int:
     if any('=' not in pair for pair in args.inside):
         parser.error('--inside needs NAME=TICKER')
     args.inside = dict(pair.rsplit('=', 1) for pair in args.inside)
-    tickers, names = Tickers(), CompanyNames(table.known_companies())
+    entries = table.read()
+    tickers, names, listed = Tickers(), CompanyNames(table.known_companies(entries)), repo.listed([s for s, _ in rows if repo.SYMBOL.fullmatch(s)])
     summary: dict = {'complete': [], 'open': [], 'needs-source': [], 'existing-is-newer': [], 'failed': {}}
     asked = []
 
@@ -257,10 +292,10 @@ def main() -> int:
         if not repo.SYMBOL.fullmatch(symbol):
             summary['failed'][symbol[:40]] = 'not a usable symbol'
             continue
-        old = table.existing_fund(symbol)
+        old = table.existing_fund(symbol, entries)
         repo.stock_pace()
         try:
-            result = gather(symbol, (old or {}).get('name') or name, tickers, names, args)
+            result = gather(symbol, (old or {}).get('name') or name, symbol in listed, tickers, names, args)
         except Exception as error:  # noqa: BLE001  One bad filing must not stop the others.
             repo.draft_path(symbol).unlink(missing_ok=True)
             summary['failed'][symbol] = f'{type(error).__name__}: {error}'[:300]

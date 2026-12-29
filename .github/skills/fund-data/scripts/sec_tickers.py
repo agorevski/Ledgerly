@@ -2,9 +2,11 @@
 
     python3 sec_tickers.py lookup VOO MSFT BRK.B    local first; downloads only when a ticker is missing
     python3 sec_tickers.py refresh                  download now, if the SEC has a newer copy
+    python3 sec_tickers.py refresh --references     the same, into the copies in ../references
 
-The copies live in ../references. company_tickers.json lists companies and a few trusts; most mutual funds and ETFs are
-only in company_tickers_mf.json, with their series and share class.
+The copies in ../references come with the repository. Newer ones are downloaded to the cache folder, so that a lookup never
+changes the repository. company_tickers.json lists companies and a few trusts; most mutual funds and ETFs are only in
+company_tickers_mf.json, with their series and share class.
 """
 from __future__ import annotations
 
@@ -16,6 +18,8 @@ import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+import repo
 
 REFERENCES = Path(__file__).resolve().parent.parent / 'references'
 COMPANIES = 'company_tickers.json'
@@ -47,32 +51,32 @@ def normal(ticker: str) -> str:
     return ticker.strip().upper().replace('.', '-')
 
 
-def _replace(path: Path, data: bytes) -> None:
-    temporary = path.with_name(path.name + '.tmp')
-    temporary.write_bytes(data)
-    os.replace(temporary, path)
-
-
 def _rows(name: str, data: bytes) -> list:
     parsed = json.loads(data)
     return parsed['data'] if name == FUNDS else list(parsed.values())
 
 
 class Tickers:
-    def __init__(self, folder: Path = REFERENCES, opener=urllib.request.urlopen, smallest: int = 1000):
-        self.folder, self.opener, self.smallest = folder, opener, smallest
+    """`folder` gets the downloads. Until it has a list, the copy in `seed` is used."""
+
+    def __init__(self, folder: Path | None = None, opener=urllib.request.urlopen, smallest: int = 1000, seed: Path = REFERENCES):
+        self.folder, self.opener, self.smallest, self.seed = folder or repo.WORK / 'sec-tickers', opener, smallest, seed
         self.refreshed = False
         self._index: dict[str, SecId] | None = None
         self._by_series: dict[str, list[str]] | None = None
 
+    def _path(self, name: str) -> Path:
+        own = self.folder / name
+        return own if own.exists() or not (self.seed / name).exists() else self.seed / name
+
     def refresh(self) -> list[str]:
         """Download what changed. A broken answer never replaces a good copy. Returns the names of the updated files."""
-        versions_file = self.folder / VERSIONS
+        versions_file = self._path(VERSIONS)
         versions = json.loads(versions_file.read_text()) if versions_file.exists() else {}
         updated = []
         for name in (COMPANIES, FUNDS):
             headers = {'User-Agent': identity()}
-            if (self.folder / name).exists() and name in versions:
+            if self._path(name).exists() and name in versions:
                 headers['If-Modified-Since'] = versions[name]
             try:
                 with self.opener(urllib.request.Request(URL + name, headers=headers), timeout=60) as response:
@@ -85,11 +89,11 @@ class Tickers:
                 raise ConnectionError(f'The SEC could not be reached for {name}: {getattr(error, "reason", error)}. The local copies were kept.') from error
             if len(_rows(name, data)) < self.smallest:
                 raise ValueError(f'{name} from the SEC is unexpectedly short, so the old copy was kept')
-            _replace(self.folder / name, data)
+            repo.save_text(self.folder / name, data)
             versions.pop(name, None)
             if version:
                 versions[name] = version
-            _replace(versions_file, (json.dumps(versions, indent=2, sort_keys=True) + '\n').encode())
+            repo.save_text(self.folder / VERSIONS, json.dumps(versions, indent=2, sort_keys=True) + '\n')
             updated.append(name)
         self.refreshed, self._index, self._by_series = True, None, None
         return updated
@@ -97,13 +101,13 @@ class Tickers:
     @property
     def index(self) -> dict[str, SecId]:
         if self._index is None:
-            if not all((self.folder / name).exists() for name in (COMPANIES, FUNDS)):
+            if not all(self._path(name).exists() for name in (COMPANIES, FUNDS)):
                 self.refresh()
             index = {}
-            for row in _rows(COMPANIES, (self.folder / COMPANIES).read_bytes()):
+            for row in _rows(COMPANIES, self._path(COMPANIES).read_bytes()):
                 index[normal(row['ticker'])] = SecId(row['ticker'], row['cik_str'], title=row['title'])
             # Last, because the exact series and class say more than a company.
-            for cik, series, share_class, ticker in _rows(FUNDS, (self.folder / FUNDS).read_bytes()):
+            for cik, series, share_class, ticker in _rows(FUNDS, self._path(FUNDS).read_bytes()):
                 if ticker:
                     index[normal(ticker)] = SecId(ticker, cik, series_id=series, class_id=share_class)
             self._index = index
@@ -135,7 +139,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('lookup').add_argument('tickers', nargs='+')
-    commands.add_parser('refresh')
+    commands.add_parser('refresh').add_argument('--references', action='store_true', help='update the copies that come with the repository')
     args = parser.parse_args()
     try:
         return run(args)
@@ -144,7 +148,7 @@ def main() -> int:
 
 
 def run(args: argparse.Namespace) -> int:
-    tickers = Tickers()
+    tickers = Tickers(REFERENCES) if getattr(args, 'references', False) else Tickers()
     if args.command == 'refresh':
         print('Updated: ' + (', '.join(tickers.refresh()) or 'nothing, the local copies are current'))
         return 0

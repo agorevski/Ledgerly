@@ -3,8 +3,8 @@ import { isListed, problemsIn, SYMBOL, type FundFile } from './exposure-format.t
 import { EXPOSURE_KEYS } from './exposure-keys.ts'
 
 /**
- * Reads data/exposure/stocks.csv and data/exposure/funds.csv, with one row for each symbol. Run by plain Node, like exposure-format.ts.
- * Only .github/skills/fund-data/scripts/table.py writes them.
+ * Reads and writes data/exposure/stocks.csv and data/exposure/funds.csv, with one row for each symbol. Run by plain Node, like exposure-format.ts.
+ * The only definition of their format: .github/skills/fund-data/scripts/table.py reads and writes them through this file.
  */
 export const TABLES = ['stocks.csv', 'funds.csv'] as const
 export type TableName = (typeof TABLES)[number]
@@ -109,18 +109,26 @@ const toFund = (table: TableName, cell: (column: string) => string, problems: st
   return Object.fromEntries(Object.entries(fund).filter(([, v]) => v !== undefined)) as unknown as FundFile
 }
 
-const readTable = (table: TableName, text: string, today: string): Entry[] => {
-  const broken = (...problems: string[]): Entry[] => [{ file: table, problems }]
+export type Cells = Record<string, string>
+
+/** The cells of each row by column, or what is wrong with the table as a whole. */
+const parseTable = (table: TableName, text: string): { rows: { cells: string[]; line: number }[]; header: string[] } | { problems: string[] } => {
   let rows: ReturnType<typeof parseRows>
-  try { rows = parseRows(text) } catch (e) { return broken((e as Error).message) }
+  try { rows = parseRows(text) } catch (e) { return { problems: [(e as Error).message] } }
   const header = rows.shift()?.cells ?? []
-  if (!header.includes('symbol')) return broken('needs a first line with the names of the columns')
+  if (!header.includes('symbol')) return { problems: ['needs a first line with the names of the columns'] }
   const wrong = [
     ...header.filter((c) => !COLUMNS[table].includes(c)).map((c) => `has an unknown column "${c}"`),
     ...new Set(header.filter((c, i) => header.indexOf(c) !== i).map((c) => `has the column "${c}" twice`)),
   ]
-  if (wrong.length) return broken(...wrong)
+  return wrong.length ? { problems: wrong } : { rows, header }
+}
 
+/** `keep` keeps the fund of a row with problems too, so that the scripts can repair it. The app never uses such a row. */
+const readTable = (table: TableName, text: string, today: string, keep: boolean): Entry[] => {
+  const parsed = parseTable(table, text)
+  if ('problems' in parsed) return [{ file: table, problems: parsed.problems }]
+  const { rows, header } = parsed
   const at = new Map(header.map((c, i) => [c, i]))
   return rows.map(({ cells, line }) => {
     const cell = (column: string) => cells[at.get(column) ?? -1] ?? ''
@@ -133,18 +141,80 @@ const readTable = (table: TableName, text: string, today: string): Entry[] => {
     if (symbol && !isListed(symbol) && !cell('local')) problems.push('is not a listed ticker, so it needs yes in the column local')
     const fund = toFund(table, cell, problems)
     problems.push(...problemsIn(fund, today))
-    return problems.length ? row : { ...row, fund }
+    return problems.length && !keep ? row : { ...row, fund }
   })
 }
 
-/** Every row of the tables given. A symbol that has several rows is a problem in each of them, because nothing says which is right. */
-export const readTables = (texts: Partial<Record<TableName, string>>, today: string): Entry[] => {
-  const entries = TABLES.flatMap((t) => (texts[t] === undefined ? [] : readTable(t, texts[t], today)))
+/**
+ * Every row of the tables given. A symbol that has several rows is a problem in each of them, because nothing says which is right.
+ * Only a row without problems has a fund, unless `keep` is set.
+ */
+export const readTables = (texts: Partial<Record<TableName, string>>, today: string, keep = false): Entry[] => {
+  const entries = TABLES.flatMap((t) => (texts[t] === undefined ? [] : readTable(t, texts[t], today, keep)))
   const rowsOf = new Map<string, number>()
   for (const { symbol } of entries) if (symbol) rowsOf.set(symbol, (rowsOf.get(symbol) ?? 0) + 1)
   return entries.map((e) => {
     if (!e.symbol || rowsOf.get(e.symbol) === 1) return e
-    const { fund: _, ...rest } = e
-    return { ...rest, problems: [...e.problems, 'has more than one row'] }
+    const { fund, ...rest } = e
+    return { ...rest, ...(keep && fund ? { fund } : {}), problems: [...e.problems, 'has more than one row'] }
   })
+}
+
+// Writing
+
+const quoted = (cell: string) => (/[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell)
+/** At most six decimals, without trailing zeros: 0.0838, 1. */
+const numberText = (n: number) => n.toFixed(6).replace(/\.?0+$/, '')
+
+/** A table with these rows in this order. Cells of other columns are left out, and missing ones are blank. */
+export const writeTable = (table: TableName, rows: Cells[]): string =>
+  [COLUMNS[table], ...rows.map((r) => COLUMNS[table].map((c) => r[c] ?? ''))].map((r) => `${r.map(quoted).join(',')}\n`).join('')
+
+/** The cells of a fund. Throws for what the table has no place for, rather than losing it. */
+export const fundCells = (table: TableName, fund: FundFile, local: boolean): Cells => {
+  const row: Cells = { local: local ? 'yes' : '' }
+  for (const f of ['symbol', 'name', 'asOf', 'sourceUrl', 'fetchedOn', 'updated_date', 'basis', 'note'] as const) if (fund[f]) row[f] = fund[f]
+  const sources = fund.data_source ?? []
+  const odd = sources.find((s) => s.includes('|'))
+  if (odd) throw new Error(`a source may not contain "|": ${odd}`)
+  row.data_source = sources.join(' | ')
+  if (fund.expenseRatio !== undefined && fund.expenseRatio !== null) row.expenseRatio = numberText(fund.expenseRatio)
+  const weights = Object.entries(fund.weights).filter(([, rows]) => rows && Object.keys(rows).length) as [string, Record<string, number>][]
+  const companies = fund.companies ?? {}
+  if (table === 'stocks.csv') {
+    for (const [field, rows] of [...weights, ['company', companies] as [string, Record<string, number>]]) {
+      const values = Object.values(rows)
+      if (!values.length) continue
+      if (values.length !== 1 || values[0] !== 1) throw new Error(`${table} holds one value for ${field}, which counts for all of the company`)
+      row[field] = Object.keys(rows)[0]
+    }
+  } else {
+    for (const [d, rows] of weights) for (const [key, weight] of Object.entries(rows)) row[`${d}:${key}`] = numberText(weight)
+    const name = Object.keys(companies).find((n) => n.includes(';'))
+    if (name) throw new Error(`a company name may not contain ";": ${name}`)
+    row.companies = Object.entries(companies).map(([n, w]) => `${n}=${numberText(w)}`).join('; ')
+  }
+  const unknown = Object.entries(row).filter(([column, cell]) => cell && !COLUMNS[table].includes(column)).map(([column]) => column)
+  if (unknown.length) throw new Error(`${table} has no column for ${unknown.join(', ')} (${fund.symbol})`)
+  return row
+}
+
+/**
+ * Both tables with the row of `fund` in `table`, in order of symbol, and every other row as it was. A code that is not a listed ticker is always
+ * local. Throws when a table cannot be read as a whole.
+ */
+export const putRow = (texts: Record<TableName, string>, table: TableName, fund: FundFile, local: boolean): { texts: Record<TableName, string>; row: Cells } => {
+  const row = fundCells(table, fund, local || !isListed(fund.symbol))
+  const out = {} as Record<TableName, string>
+  for (const t of TABLES) {
+    const parsed = parseTable(t, texts[t])
+    if ('problems' in parsed) throw new Error(`${t} ${parsed.problems.join('; ')}. Repair it first, see git diff`)
+    const rows = parsed.rows.map(({ cells, line }) => {
+      if (cells.length !== parsed.header.length) throw new Error(`${t} has a row with the wrong number of cells (line ${line}). Repair it first, see git diff`)
+      return Object.fromEntries(parsed.header.map((c, i) => [c, cells[i]]))
+    }).filter((r) => r.symbol !== fund.symbol)
+    if (t === table) rows.push(row)
+    out[t] = writeTable(t, rows.sort((a, b) => (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0)))
+  }
+  return { texts: out, row }
 }

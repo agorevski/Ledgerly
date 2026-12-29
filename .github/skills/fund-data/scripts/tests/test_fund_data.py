@@ -4,6 +4,7 @@
 # dependencies = []
 # ///
 """Offline tests: uv run .github/skills/fund-data/scripts/tests/test_fund_data.py"""
+import contextlib
 import io
 import json
 import multiprocessing
@@ -23,8 +24,8 @@ import notes
 import publish
 import repo
 import table
-from holdings import REGION_OF, REGIONS, CompanyNames, Position, clean_name, issuer_country, maturity_key, office_may_mislead, summarise
-from sec_tickers import COMPANIES, FUNDS, Tickers
+from holdings import CompanyNames, Position, clean_name, issuer_country, maturity_key, office_may_mislead, regions_of, summarise
+from sec_tickers import COMPANIES, FUNDS, VERSIONS, Tickers
 
 COMPANY_LIST = {'0': {'cik_str': 789019, 'ticker': 'MSFT', 'title': 'MICROSOFT CORP'}, '1': {'cik_str': 1067983, 'ticker': 'BRK-B', 'title': 'BERKSHIRE'}}
 FUND_LIST = {'fields': ['cik', 'seriesId', 'classId', 'symbol'], 'data': [[36405, 'S000002839', 'C000092055', 'VOO']]}
@@ -40,9 +41,10 @@ class TickerLists(unittest.TestCase):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.requests = []
         self.remote = {COMPANIES: COMPANY_LIST, FUNDS: FUND_LIST}
-        Tickers(self.folder, self.open, smallest=1).refresh()
+        self.seed = self.folder / 'seed'
+        Tickers(self.folder, self.open, smallest=1, seed=self.seed).refresh()
         self.requests.clear()
-        self.tickers = Tickers(self.folder, self.open, smallest=1)
+        self.tickers = Tickers(self.folder, self.open, smallest=1, seed=self.seed)
 
     def open(self, request, timeout):
         self.requests.append(request)
@@ -69,6 +71,21 @@ class TickerLists(unittest.TestCase):
         with self.assertRaisesRegex(ConnectionError, 'could not be reached .* no route'):
             self.tickers.lookup('NOPE')
 
+    def test_the_copies_in_the_repository_are_only_read(self):
+        cache = self.folder / 'cache'
+        self.seed.mkdir()
+        for name in (COMPANIES, FUNDS, VERSIONS):
+            (self.seed / name).write_bytes((self.folder / name).read_bytes())
+        before = {p.name: p.read_bytes() for p in self.seed.iterdir()}
+        self.remote[FUNDS] = {'data': [*FUND_LIST['data'], [1, 'S1', 'C1', 'NEWF']]}
+        tickers = Tickers(cache, self.open, smallest=1, seed=self.seed)
+        self.assertEqual(tickers.lookup('VOO').class_id, 'C000092055')
+        self.assertEqual(self.requests, [])
+        self.assertEqual(tickers.lookup('NEWF').series_id, 'S1')
+        self.assertEqual(self.requests[0].get_header('If-modified-since'), Answer.headers['Last-Modified'])
+        self.assertEqual({p.name: p.read_bytes() for p in self.seed.iterdir()}, before)
+        self.assertEqual(sorted(p.name for p in cache.iterdir()), sorted([COMPANIES, FUNDS, VERSIONS]))
+
     def test_a_short_answer_keeps_the_old_copy(self):
         before = (self.folder / COMPANIES).read_bytes()
         self.remote[COMPANIES] = {}
@@ -81,11 +98,8 @@ class Holdings(unittest.TestCase):
     def sum(self, *positions):
         return summarise(list(positions), repo.allowed_keys(), CompanyNames(['Alphabet', 'Tencent']))
 
-    def test_regions_match_the_app(self):
-        keys = repo.allowed_keys()
-        self.assertLessEqual(set(REGIONS), set(keys['region']))
-        self.assertLessEqual(set(REGION_OF), set(keys['country']))
-        self.assertEqual(set(keys['country']) - set(REGION_OF), {'AR', 'VN'})
+    def test_regions_follow_the_app(self):
+        self.assertEqual(regions_of({'KR': 0.2, 'GR': 0.1, 'JP': 0.3, 'AR': 0.1}), {'japan': 0.3, 'emerging-asia': 0.2, 'emerging-emea': 0.1})
 
     def test_share_classes_are_one_company_and_cash_is_left_out(self):
         result = self.sum(
@@ -134,6 +148,16 @@ class Holdings(unittest.TestCase):
             self.assertEqual(clean_name(name), clean)
 
 
+class Locks(unittest.TestCase):
+    def test_sec_slots_are_shared_and_given_back(self):
+        self.enterContext(mock.patch.object(repo, 'WORK', Path(self.enterContext(tempfile.TemporaryDirectory()))))
+        self.enterContext(mock.patch.object(repo, 'SEC_SLOTS', 2))
+        with repo.sec_slot(), repo.sec_slot(), contextlib.ExitStack() as third:
+            self.assertFalse(repo._claim_slot(third))
+        with contextlib.ExitStack() as again:
+            self.assertTrue(repo._claim_slot(again))
+
+
 class IssuerFiles(unittest.TestCase):
     def test_ishares_holdings(self):
         text = '''Some ETF
@@ -156,6 +180,9 @@ Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Location
      Totals may not equal 100\nQuality Breakdown Weight (%)\nAaa 3.50\nBaa 11.47\n1\n'''
         as_of, tables, cost = issuer_files.parse_spdr(text, 'SPY')
         self.assertEqual((as_of, round(cost, 6)), ('2026-09-30', 0.000945))
+        # Holders pay the net cost, after a fee waiver.
+        waived = text.replace('Gross Expense Ratio (%) 0.0945', 'Gross Expense Ratio (%) 0.20\nNet Expense Ratio (%) 0.15')
+        self.assertEqual(round(issuer_files.parse_spdr(waived, 'SPY')[2], 6), 0.0015)
         self.assertEqual({k: round(v, 4) for k, v in tables['sector'].items()}, {'information-technology': 0.3971, 'financials': 0.114})
         self.assertEqual(set(tables['creditQuality']), {'aaa', 'bbb'})
         self.assertIsNone(issuer_files.parse_spdr(text, 'SPYG'))
@@ -270,7 +297,7 @@ class Tables(unittest.TestCase):
         self.enterContext(mock.patch.object(repo, 'WORK', self.folder / 'work'))
         self.enterContext(mock.patch.object(repo, 'EXPOSURE', self.folder / 'exposure'))
         for name in (table.STOCKS, table.FUNDS):
-            repo.save_text(repo.EXPOSURE / name, table.to_text(name, []))
+            repo.save_text(repo.EXPOSURE / name, ','.join(repo.columns()[name]) + '\n')
 
     def run_upsert(self, changes, *flags):
         with mock.patch.object(sys, 'argv', ['table.py', 'upsert', '-', *flags]), mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(changes))), \
@@ -316,7 +343,7 @@ class Tables(unittest.TestCase):
             for symbol in symbols:
                 self.assertEqual(self.run_upsert({symbol: row}, '--table', name)[0], 0)
             self.run_upsert({symbols[1]: {'name': 'Renamed'}})
-            self.assertEqual([r['symbol'] for r in table.read_rows(f'{name}.csv')], sorted(symbols))
+            self.assertEqual([e['symbol'] for e in table.read() if e['file'].startswith(name)], sorted(symbols))
 
     def test_what_is_refused_leaves_the_file_alone(self):
         self.run_upsert({'VOO': self.FUND}, '--table', 'funds')
@@ -324,7 +351,8 @@ class Tables(unittest.TestCase):
         source = {'asOf': '2026-10-31', 'data_source': self.FUND['data_source']}
         for changes, flags in (({'VOO': {'weights': {'sector': {'energy': 0.1}}}}, ()), ({'VOO': {**source, 'weights': {'sector': {'technology': 0.1}}}}, ()),
                                ({'VOO': {'asOf': '2026-01-31'}}, ()), ({'VOO': {'companies': None}}, ()), ({'VOO': {'data_source': ['https://example.com/s']}}, ()),
-                               ({'VOO': {'price': 5}}, ()), ({'NEW': self.FUND}, ()), ({'VOO': self.FUND}, ('--table', 'stocks'))):
+                               ({'VOO': {'price': 5}}, ()), ({'NEW': self.FUND}, ()), ({'VOO': self.FUND}, ('--table', 'stocks')),
+                               ({'VOO': {**source, 'weights': {'sector': [0.1]}}}, ()), ({'VOO': {**source, 'asOf': 20261031}}, ()), ({'VOO': {'data_source': None}}, ())):
             self.assertEqual(self.run_upsert(changes, *flags)[0], 1, changes)
             self.assertEqual((self.lines(), len(self.lines(table.STOCKS))), (before, 1))
         self.assertEqual(self.run_upsert({'VOO': {'companies': None}}, '--allow-loss')[0], 0)
@@ -334,7 +362,7 @@ class Tables(unittest.TestCase):
         self.run_upsert({'PLAN-1': self.FUND}, '--table', 'funds')
         self.run_upsert({'ABCD': self.FUND}, '--table', 'funds', '--local')
         self.run_upsert({'ABCD': {'name': 'New'}, 'VOO': self.FUND}, '--table', 'funds')
-        self.assertEqual({r['symbol']: r['local'] for r in table.read_rows(table.FUNDS)}, {'ABCD': 'yes', 'PLAN-1': 'yes', 'VOO': ''})
+        self.assertEqual({e['symbol']: e.get('local', False) for e in table.read()}, {'ABCD': True, 'PLAN-1': True, 'VOO': False})
 
     def test_a_damaged_table_is_never_written_over(self):
         path = repo.EXPOSURE / table.FUNDS
@@ -350,7 +378,7 @@ class Tables(unittest.TestCase):
             worker.start()
         for worker in workers:
             worker.join()
-        self.assertEqual([r['symbol'] for r in table.read_rows(table.FUNDS)], sorted(sum(names, [])))
+        self.assertEqual([e['symbol'] for e in table.read()], sorted(sum(names, [])))
 
     def test_a_draft_goes_to_the_table_it_belongs_in(self):
         stock = {'weights': {'country': {'US': 1.0}}, 'companies': {'A': 1.0}}

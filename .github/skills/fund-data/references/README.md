@@ -9,8 +9,8 @@ open. Read the page for your fund before you search the web.
 | A workplace plan's fund, such as a collective trust or target date trust | [workplace-plans.md](workplace-plans.md) |
 | What the scripts read at the SEC, and its limits | [sec-filings.md](sec-filings.md) |
 
-`company_tickers.json` and `company_tickers_mf.json` are unchanged copies of the SEC's lists, and `company_tickers.versions.json` holds their dates. Only
-`scripts/sec_tickers.py` changes them.
+`company_tickers.json` and `company_tickers_mf.json` are unchanged copies of the SEC's lists, and `company_tickers.versions.json` holds their dates. The
+scripts only read them, and keep newer downloads in their cache folder. Only `scripts/sec_tickers.py refresh --references` changes them.
 
 ## Adding a source
 

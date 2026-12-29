@@ -28,17 +28,19 @@ from pathlib import Path
 
 import repo
 import table
+from model import Gathered
 from notes import CHOSEN, compose, origin
 from table import Refused, answered_weights, guard
 
 ANSWERS = table.FIELDS - {'fetchedOn'}
 
 
-def merge(gathered: dict, answer: dict) -> dict:
-    fund = json.loads(json.dumps(gathered['draft']))
+def merge(gathered: Gathered, answer: dict) -> dict:
+    fund: dict = json.loads(json.dumps(gathered['draft']))
     is_company = gathered['kind'] == 'company'
     if unknown := set(answer) - ANSWERS:
         raise Refused(f"unknown fields in the answers: {', '.join(sorted(unknown))}")
+    table.check_shape(answer)
     table.need_origin(answer, is_company)
 
     for field in ('name', 'sourceUrl', 'basis', 'note', 'expenseRatio', 'companies'):
@@ -49,7 +51,7 @@ def merge(gathered: dict, answer: dict) -> dict:
     # One date per row, so the oldest figures decide.
     if dates := [d for d in (fund.get('asOf'), answer.get('asOf')) if d]:
         fund['asOf'] = min(dates)
-    fund['data_source'] = list(dict.fromkeys([*fund['data_source'], *answer.get('data_source', [])]))
+    fund['data_source'] = list(dict.fromkeys([*fund['data_source'], *(answer.get('data_source') or [])]))
     if not fund.get('sourceUrl') and fund['data_source']:
         fund['sourceUrl'] = fund['data_source'][0]
     if 'note' not in answer and gathered['note']:
@@ -65,7 +67,7 @@ def merge(gathered: dict, answer: dict) -> dict:
     return fund
 
 
-def still_open(gathered: dict, answer: dict) -> set[str]:
+def still_open(gathered: Gathered, answer: dict) -> set[str]:
     """Breakdowns that gather.py could fill only in part, and that nobody answered."""
     fields = set(gathered['questions']) - set(answer.get('weights', {}))
     return fields | ({'region'} if 'country' in fields else set())
@@ -87,6 +89,8 @@ def main() -> int:
     parser.add_argument('--dry-run', action='store_true', help='print the rows and save nothing')
     args = parser.parse_args()
     answers = json.loads(args.answers.read_text(encoding='utf-8')) if args.answers else {}
+    if not isinstance(answers, dict):
+        parser.error('the answers must be an object with a symbol for each fund')
     symbols = [s.strip().upper() for s in args.symbols]
     if stray := set(answers) - set(symbols):
         parser.error(f"answers.json has symbols that were not named: {', '.join(sorted(stray))}")
@@ -94,10 +98,15 @@ def main() -> int:
     failed = False
     for symbol in symbols:
         try:
+            if not repo.SYMBOL.fullmatch(symbol) or not isinstance(answers.get(symbol, {}), dict):
+                raise Refused('is not a usable symbol with an object of answers')
             source = repo.draft_path(symbol)
             if not source.exists():
                 raise Refused('there is no draft. Run gather.py first')
-            gathered = json.loads(source.read_text(encoding='utf-8'))
+            try:
+                gathered: Gathered = json.loads(source.read_text(encoding='utf-8'))
+            except json.JSONDecodeError as error:
+                raise Refused(f'the draft cannot be read ({error}). Run gather.py again') from error
             if gathered['draft']['fetchedOn'] != date.today().isoformat():
                 raise Refused('the draft is from another day. Run gather.py again')
             answer = answers.get(symbol, {})
@@ -114,7 +123,7 @@ def main() -> int:
             row = result['row']
             parts = [d for d in repo.allowed_keys() if any(c == d or c.startswith(f'{d}:') for c in row)]
             print(f"saved    {result['table']}: {symbol}{' (local)' if 'local' in row else ''}  figures from {row['asOf']}, has {', '.join(parts) or 'no breakdowns'}")
-        except (Refused, ValueError) as error:
+        except Refused as error:
             failed = True
             print(f'REFUSED  {symbol}: {error}')
     return 1 if failed else 0

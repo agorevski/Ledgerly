@@ -85,10 +85,6 @@ def _report(filings):
     return report
 
 
-def has_holdings_report(sec: SecId) -> bool:
-    return bool(_series_report(sec.series_id) if sec.series_id else _registrant_report(sec.cik))
-
-
 def read_fund(sec: SecId, tickers: Tickers, inside: dict[str, str]) -> FundData | None:
     """`inside` names a ticker for a held fund that could not be matched: {name in N-PORT: ticker}."""
     report = _series_report(sec.series_id) if sec.series_id else _registrant_report(sec.cik)

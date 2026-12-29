@@ -10,7 +10,7 @@ shows missing figures as unknown.
 
 | Step | Who | Does |
 | --- | --- | --- |
-| `scripts/sec_tickers.py` | Python | Finds the ticker in the local SEC lists. Downloads newer lists only when it is missing |
+| `scripts/sec_tickers.py` | Python | Finds the ticker in the local SEC lists. Downloads newer lists to its cache folder only when it is missing |
 | `scripts/gather.py` | Python, edgartools | Reads the SEC filings and the files of iShares and State Street, calculates the breakdowns, and lists open questions |
 | Open questions | You | Industry of a company, and sectors or ratings that no script can read |
 | `scripts/publish.py` | Python | Merges your answers, checks the row and saves it |
@@ -73,7 +73,7 @@ What the script does, so that you can explain the figures:
 - **Funds:** adds up every holding in the newest N-PORT report by country, region, currency, maturity, US government backing and company
   (the largest 25). Idle cash and derivatives are not counted. The cost comes from the prospectus data for exactly this share class.
 - **iShares and State Street:** adds their own sectors, for iShares also the countries, and for State Street the ratings, and the cost when the prospectus data
-  has none. iShares has them for the same date. A State Street fact sheet may be up to 45 days off.
+  has none. Like the prospectus data, that is the net cost after a fee waiver, or else the gross cost. iShares has them for the same date. A State Street fact sheet may be up to 45 days off.
 - **Funds of funds:** looks inside each held fund and proves the match with its legal identifier (LEI), or without one by its exact ticker or name. If one is not matched and you know
   its ticker, run again with `--inside "name=TICKER"`.
 - **Companies:** country of the head office and reporting currency, from the newest 10-K, 20-F or 40-F.
@@ -193,7 +193,7 @@ leave deleting the file to the user.
 ## 5. Keep the references useful
 
 If you found a very good source that is not in `references/` yet, add it, and correct any entry that no longer works. The rules for what
-belongs there are in [`references/README.md`](references/README.md). `gather.py` may have downloaded newer SEC lists there. Keep those.
+belongs there are in [`references/README.md`](references/README.md). The scripts never change the SEC lists there.
 
 After a change to a script, run `uv run .github/skills/fund-data/scripts/tests/test_fund_data.py`.
 

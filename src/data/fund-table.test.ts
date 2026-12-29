@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { cells, csv } from '../../tools/fund-csv'
-import { readTables } from './fund-table'
+import { fundCells, putRow, readTables, TABLES, writeTable, type TableName } from './fund-table'
 
 const TODAY = '2026-06-01'
 const funds = (...rows: Record<string, string>[]) => readTables({ 'funds.csv': csv('funds.csv', rows) }, TODAY)
@@ -42,4 +43,29 @@ it('refuses a table that is damaged as a whole, and a row whose cells have shift
   }
   expect(readTables({ 'stocks.csv': good.replace('Fund AAA', 'Fund, AAA') }, TODAY)[0].problems).toEqual([expect.stringContaining('cells instead of')])
   expect(readTables({ 'stocks.csv': `\uFEFF${good.replaceAll('\n', '\r\n')}` }, TODAY)[0].fund).toBeDefined()
+})
+
+it('writes the published tables back byte for byte', () => {
+  const texts = Object.fromEntries(TABLES.map((t) => [t, readFileSync(new URL(`../../data/exposure/${t}`, import.meta.url), 'utf8')])) as Record<TableName, string>
+  const entries = readTables(texts, '2999-12-31', true)
+  for (const table of TABLES) {
+    const rows = entries.filter((e) => e.file.startsWith(table))
+    expect(rows.every((e) => e.fund), table).toBe(true)
+    expect(writeTable(table, rows.map((e) => fundCells(table, e.fund!, !!e.local))), table).toBe(texts[table])
+    // Replacing a row with itself changes nothing either.
+    const first = rows[0]
+    if (first) expect(putRow(texts, table, first.fund!, !!first.local).texts).toEqual(texts)
+  }
+})
+
+it('puts a row in its place, keeps the others as they are, and refuses what it cannot write', () => {
+  const texts = { 'stocks.csv': csv('stocks.csv', []), 'funds.csv': csv('funds.csv', [cells('AAA', { note: 'Says "about", roughly' }), cells('CCC')]) }
+  const fund = readTables(texts, TODAY)[1].fund!
+  const { texts: out, row } = putRow(texts, 'funds.csv', { ...fund, symbol: 'PLAN-1', weights: { country: { US: 0.25 } }, companies: { 'A=B': 1 / 3 } }, false)
+  expect(out['stocks.csv']).toBe(texts['stocks.csv'])
+  expect(readTables(out, TODAY).map((e) => [e.symbol, e.local, e.problems])).toEqual([['AAA', undefined, []], ['CCC', undefined, []], ['PLAN-1', true, []]])
+  expect([row['country:US'], row.companies]).toEqual(['0.25', 'A=B=0.333333'])
+  expect(() => putRow(texts, 'stocks.csv', { ...fund, weights: { country: { US: 0.5 } } }, false)).toThrow('one value for country')
+  expect(() => putRow(texts, 'stocks.csv', { ...fund, expenseRatio: 0.01 }, false)).toThrow('no column for expenseRatio')
+  expect(() => putRow({ ...texts, 'funds.csv': `${texts['funds.csv']}VTI,too short\n` }, 'funds.csv', fund, false)).toThrow('wrong number of cells')
 })

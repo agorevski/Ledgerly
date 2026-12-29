@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { todayISO } from '../src/core/dates.ts'
 import { readTables, TABLES } from '../src/data/fund-table.ts'
 
 /** Checks data/exposure/stocks.csv and funds.csv. Run by plain Node: npm run check:funds [-- SYMBOL ...] */
@@ -43,9 +44,7 @@ export const checkFunds = (dir: string, today: string, symbols: string[] = []): 
 }
 
 const main = () => {
-  const now = new Date()
-  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
-  const reports = checkFunds(fileURLToPath(new URL('../data/exposure', import.meta.url)), today, process.argv.slice(2))
+  const reports = checkFunds(fileURLToPath(new URL('../data/exposure', import.meta.url)), todayISO(), process.argv.slice(2))
   for (const { file, errors, warnings } of reports) {
     console.log(`${errors.length ? 'ERROR' : warnings.length ? 'WARN ' : 'OK   '} ${file}`)
     for (const e of errors) console.log(`        error: ${e}`)

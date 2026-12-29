@@ -5,12 +5,14 @@ import csv
 import io
 import json
 import re
+import sys
 import urllib.error
 import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from functools import cache, lru_cache
+from urllib.parse import urlsplit
 
 import repo
 
@@ -40,11 +42,17 @@ class IssuerTables:
 
 
 def _get(url: str) -> bytes | None:
+    """None when the site fails. That only leaves questions open, but standard error says why, so that it is not taken for missing data."""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Ledgerly fund research)'}), timeout=60) as response:
             return response.read()
-    except (urllib.error.URLError, TimeoutError):
-        return None
+    except urllib.error.HTTPError as error:
+        # iShares has no file for a day without trading, so that is not worth a message.
+        if error.code != 404:
+            print(f'  {urlsplit(url).hostname} answered {error.code} {error.reason}', file=sys.stderr)
+    except (urllib.error.URLError, TimeoutError) as error:
+        print(f'  {urlsplit(url).hostname} could not be reached: {getattr(error, "reason", error)}', file=sys.stderr)
+    return None
 
 
 @cache
@@ -160,7 +168,8 @@ def parse_spdr(text: str, ticker: str) -> tuple[str, dict[str, dict[str, float]]
             for key, (_, value) in zip(keys, rows, strict=True):
                 sums[key] += value / 100
             tables[dimension] = dict(sums)
-    cost = re.search(r'Gross Expense Ratio \(%\)\s+(\d*\.\d+)', text)
+    # What holders pay after a fee waiver, as in the prospectus data (sec_filings.read_cost).
+    cost = re.search(r'Net Expense Ratio \(%\)\s+(\d*\.\d+)', text) or re.search(r'Gross Expense Ratio \(%\)\s+(\d*\.\d+)', text)
     return f'{year}-{month}-{day}', tables, round(float(cost[1]) / 100, 8) if cost else None
 
 
