@@ -7,6 +7,7 @@ import './shared.css'
 
 /** Still imported from here by the exposure page. */
 export { useLedgerData as useData } from '@/app'
+export { plural } from '@/core/text'
 
 export const KIND_LABEL: Record<AccountKind, string> = {
   checking: 'Checking', savings: 'Savings', cash: 'Cash', credit: 'Credit card', investment: 'Investment', loan: 'Loan', asset: 'Property or other asset',
@@ -20,7 +21,6 @@ export const GROUPS: { id: GroupId; label: string; kinds: AccountKind[]; color: 
   { id: 'loan', label: 'Loans', kinds: ['loan'], color: '#c9568a' },
 ]
 export const inOrder = (accounts: Account[]) => [...accounts].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
-export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
 /** Arrow, amount and percentage. For debts, going up is bad. */
 export function Change({ value, ratio, goodWhen = 'up', precision = 'whole', children }: {

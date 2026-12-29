@@ -1,11 +1,10 @@
 import { BookmarkPlus, FolderOpen, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { save, useToday } from '@/app'
-import { fmtDate, fromDate } from '@/core/dates'
 import { del, newId, put, useLedger } from '@/core/store'
 import type { LedgerData, Scenario, ScenarioItem } from '@/core/types'
+import { fmtStampDate, plural } from '@/core/text'
 import { Button, Dialog, EmptyState, IconButton, Menu, TextField } from '@/ui'
-import { plural } from '../goals/logic'
 import { exampleItems, pruneItems } from './decisions'
 import { replaceDraft, useDraft } from './draft'
 
@@ -59,7 +58,7 @@ export function ScenarioMenu({ data, items }: { data: LedgerData; items: Scenari
               <li key={s.id} className="list-row">
                 <button type="button" className="grow wi-open" onClick={() => load(s)}>
                   <b className="truncate">{s.name}</b>
-                  <span className="hint">{plural(s.items.length, 'decision')}, saved {fmtDate(fromDate(new Date(s.createdAt)))}{s.id === scenarioId ? ', open now' : ''}</span>
+                  <span className="hint">{plural(s.items.length, 'decision')}, saved {fmtStampDate(s.createdAt)}{s.id === scenarioId ? ', open now' : ''}</span>
                 </button>
                 <IconButton size="sm" label={`Rename ${s.name}`} icon={<Pencil size={16} />} onClick={() => setNaming({ scenario: s })} />
                 <IconButton size="sm" label={`Delete ${s.name}`} icon={<Trash2 size={16} />} onClick={() => save('Delete scenario', [del('scenarios', s.id)], { undo: `${s.name} deleted` })} />

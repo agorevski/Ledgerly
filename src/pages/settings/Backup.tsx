@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { saveSettings } from '@/app'
 import { todayISO } from '@/core/dates'
 import { readCold, snapshot, useLedger } from '@/core/store'
+import { download } from '@/core/text'
 import type { RepairStep } from '@/data/export'
 import { Button, Dialog, toast } from '@/ui'
-import { download } from '../reports/parts'
 
 export const failed = (e: unknown) => toast({ tone: 'error', message: `Nothing was changed. ${e instanceof Error ? e.message : String(e)}` })
 

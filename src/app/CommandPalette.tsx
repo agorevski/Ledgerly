@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEv
 import { fmtDate } from '@/core/dates'
 import { parseMoney } from '@/core/money'
 import { useLedger } from '@/core/store'
+import { signedAmount } from '@/core/text'
 import { AccountIcon, Dialog, MerchantAvatar, Money } from '@/ui'
 import { saveSettings, useResolvedTheme } from './appearance'
 import { PAGES } from './nav'
@@ -73,7 +74,7 @@ function useItems(query: string): Item[] {
       items.push({
         id: `tx-${t.id}`, group: 'Transactions', label: t.payee || category || 'Transaction', sub: [fmtDate(t.date), category].filter(Boolean).join(' · '),
         icon: <MerchantAvatar name={t.payee || category || '?'} />,
-        right: <Money value={t.type === 'expense' ? -t.amount : t.amount} sign={t.type === 'income' ? 'always' : t.type === 'transfer' ? 'never' : 'auto'} tone={t.type === 'transfer' ? undefined : 'income'} />,
+        right: <Money value={signedAmount(t)} sign={t.type === 'income' ? 'always' : t.type === 'transfer' ? 'never' : 'auto'} tone={t.type === 'transfer' ? undefined : 'income'} />,
         run: () => openTransaction({ id: t.id }),
       })
     }

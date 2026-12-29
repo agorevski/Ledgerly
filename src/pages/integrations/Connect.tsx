@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { href, navigate, useLedgerData } from '@/app'
 import { useLedger } from '@/core/store'
 import type { AccountKind, Connection, Institution } from '@/core/types'
+import { plural } from '@/core/text'
 import { ProviderError, type ConnectAdvice, type IntegrationProvider, type SourceAccountInfo } from '@/integrations/core'
 import { connectAccounts, linkSource, suggestAccounts, type AccountChoice } from '@/integrations/pipeline'
 import { AccountIcon, Button, Checkbox, Dialog, Money, Select, toast } from '@/ui'
 import { KIND_LABEL } from '../accounts/shared'
-import { count, messageOf, releaseHeld, synchronise } from './actions'
+import { messageOf, releaseHeld, synchronise } from './actions'
 
 const current = (id: string) => useLedger.getState().connections.find((c) => c.id === id)
 type Bank = Pick<Institution, 'name' | 'kind'>
@@ -142,7 +143,7 @@ export function LinkAccountsDialog({ connection, infos, institution, first, onCl
       const ids = useLedger.getState().sourceAccounts.filter((s) => s.connectionId === connection.id && s.accountId && infos.some((i) => i.externalId === s.externalId)).map((s) => s.id)
       const left = await releaseHeld(ids)
       toast(left
-        ? { message: `Accounts linked. ${count(left, 'entry', 'entries')} still ${left === 1 ? 'needs' : 'need'} your review.`, action: { label: 'Review', onClick: () => navigate(href('import', ['review'], { connection: connection.id })) } }
+        ? { message: `Accounts linked. ${plural(left, 'entry', 'entries')} still ${left === 1 ? 'needs' : 'need'} your review.`, action: { label: 'Review', onClick: () => navigate(href('import', ['review'], { connection: connection.id })) } }
         : 'Accounts linked')
     } catch (e) {
       setBusy(false)
@@ -199,7 +200,7 @@ export function MoveSourceDialog({ sourceId, onClose }: { sourceId: string; onCl
       await linkSource(source.id, to)
       onClose()
       const left = await releaseHeld([source.id])
-      toast(left ? `Linked. ${count(left, 'entry', 'entries')} still ${left === 1 ? 'needs' : 'need'} your review.` : 'Linked. New entries go there from now on.')
+      toast(left ? `Linked. ${plural(left, 'entry', 'entries')} still ${left === 1 ? 'needs' : 'need'} your review.` : 'Linked. New entries go there from now on.')
     } catch (e) { setError(messageOf(e)) }
   }
   return (

@@ -5,6 +5,7 @@ import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
 import { openingChanges, planOpenings } from '@/data/opening'
 import type { Account, Cents, LedgerData } from '@/core/types'
+import { plural } from '@/core/text'
 import { clearedBalance, isDebt } from '@/engine'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { onlyAccount } from '@/integrations/pipeline/reconcile'
@@ -12,7 +13,6 @@ import { AccountIcon, Badge, Button, Card, Checkbox, confirm, DatePicker, EmptyS
 import { Causes, SOURCE_LABEL, useEvidence } from './Causes'
 import { finishReconcile, reconcile, signed } from './logic'
 import { useDescribe } from './Register'
-import { plural } from './shared'
 import { adjustment } from './ValueDialogs'
 
 export function ReconcilePage({ account, data }: { account: Account; data: LedgerData }) {

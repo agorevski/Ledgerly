@@ -5,6 +5,7 @@ import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
 import { del, newId, put } from '@/core/store'
 import type { Account, BalanceSnapshot, Cents, ContributionSource, ISODate, LedgerData, RetirementDetail } from '@/core/types'
+import { plural } from '@/core/text'
 import {
   contributionYears, Dec, dec, employerStockId, isDebt, planFees, positions, unmarkedTransfers, vesting,
   type EmployerStock, type VestingFact,
@@ -18,7 +19,6 @@ import { reconcileBalance } from '@/integrations/pipeline'
 import { onlyAccount } from '@/integrations/pipeline/reconcile'
 import { DifferenceDialog, SOURCE_LABEL, useEvidence } from './Causes'
 import { parseNumber, signed } from './logic'
-import { plural } from './shared'
 
 type Open = 'vesting' | 'contribution' | { limit: number } | null
 const ORDER = Object.keys(SOURCES) as (ContributionSource | 'unspecified')[]

@@ -1,5 +1,4 @@
 import { isActive } from '@/app/sync'
-import { fmtDate, fromDate, todayISO } from '@/core/dates'
 import type { BalanceSnapshot, Connection, LedgerData, SourceAccount, SyncRun } from '@/core/types'
 import type { Capability, SourceAccountInfo } from '@/integrations/core'
 
@@ -67,12 +66,6 @@ export const plainError = (error: { code: string; message: string }): string => 
   network: 'The institution, or the service that connects to it, could not be reached. Check your internet connection, or try again later.',
   'not-ready': 'The institution is still preparing your data. Ledgerly tries again later.',
 }[error.code] ?? error.message)
-
-export const when = (at: number, today = todayISO()): string => {
-  const d = new Date(at)
-  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(d)
-  return `${fromDate(d) === today ? 'Today' : fmtDate(fromDate(d))}, ${time}`
-}
 
 /** Entries left behind by a closed tab stay 'running', so only recent ones count. */
 export const runningElsewhere = (runs: SyncRun[], connectionId: string, now: number) =>

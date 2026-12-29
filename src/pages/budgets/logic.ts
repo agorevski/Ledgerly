@@ -1,22 +1,21 @@
-import { addMonths, addMonthsToMonth, daysInMonth, fmtDay, fmtMonth, monthEnd, monthOf, monthRange, monthStart } from '@/core/dates'
+import { addMonths, addMonthsToMonth, daysInMonth, fmtDay, monthEnd, monthOf, monthRange, monthStart } from '@/core/dates'
 import type { Budget, Category, Cents, ISODate, ISOMonth, LedgerData } from '@/core/types'
+import { monthName, plural } from '@/core/text'
 import { byCategory, recurringTotals, summary, type BudgetStatus, type BudgetTotal } from '@/engine'
 
-export const monthName = (m: ISOMonth) => fmtMonth(m).split(' ')[0]
-const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 type Fmt = (c: Cents) => string
 
 /** The sentence under the gauge. Finished months are described, not advised on. */
 export const gaugeText = (t: Pick<BudgetTotal, 'month' | 'limit' | 'left' | 'daysLeft' | 'safeDaily'>, today: ISODate, money: Fmt): { before: string; amount?: string; after: string } => {
   const past = t.month < monthOf(today)
-  const name = monthName(t.month)
+  const name = monthName(t.month, today)
   if (past) {
     if (t.left < 0) return { before: `You finished ${name} `, amount: money(-t.left), after: ' over budget.' }
     return t.left ? { before: `You finished ${name} with `, amount: money(t.left), after: ' to spare.' } : { before: `You spent exactly what you planned in ${name}.`, after: '' }
   }
-  if (t.left < 0) return { before: `You are over budget with ${days(t.daysLeft)} left, counting today.`, after: '' }
-  if (t.safeDaily <= 0) return { before: `The budget is used up, with ${days(t.daysLeft)} left counting today.`, after: '' }
-  return { before: 'You can spend ', amount: money(t.safeDaily), after: t.daysLeft === 1 ? ' today.' : ` a day for the next ${days(t.daysLeft)}.` }
+  if (t.left < 0) return { before: `You are over budget with ${plural(t.daysLeft, 'day')} left, counting today.`, after: '' }
+  if (t.safeDaily <= 0) return { before: `The budget is used up, with ${plural(t.daysLeft, 'day')} left counting today.`, after: '' }
+  return { before: 'You can spend ', amount: money(t.safeDaily), after: t.daysLeft === 1 ? ' today.' : ` a day for the next ${plural(t.daysLeft, 'day')}.` }
 }
 
 export interface CardWords { badge: string; tone: 'negative' | 'warning' | 'positive'; note: string }

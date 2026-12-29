@@ -2,19 +2,19 @@ import { Ellipsis, FileUp, GitMerge, Link2Off, ListTree, Plug, Star } from 'luci
 import { useMemo, useState } from 'react'
 import { href, navigate, save } from '@/app'
 import { isActive } from '@/app/sync'
-import { fmtDate, fromDate } from '@/core/dates'
+import { fmtDate } from '@/core/dates'
 import { del } from '@/core/store'
 import type { Account, BalanceSnapshot, LedgerData, SourceAccount } from '@/core/types'
+import { fmtStamp, fmtStampDate, plural } from '@/core/text'
 import { isDebt } from '@/engine'
 import { balanceConflicts, linkSource, setPrimarySource } from '@/integrations/pipeline'
 import { Badge, Button, Card, confirm, IconButton, Menu, Money, toast } from '@/ui'
 import { failed } from '../integrations/actions'
 import { MoveSourceDialog } from '../integrations/Connect'
 import { SourceRowsDialog } from '../integrations/Provenance'
-import { balanceSource, entriesBySource, MANUAL, when } from '../integrations/sources'
+import { balanceSource, entriesBySource, MANUAL } from '../integrations/sources'
 import { useProvidersOf } from '../settings/providers'
 import '../integrations/integrations.css'
-import { plural } from './shared'
 
 /** Where an account's data comes from, which source leads, and days on which they disagree. */
 export function Sources({ account, data, onMerge }: { account: Account; data: LedgerData; onMerge: () => void }) {
@@ -56,7 +56,7 @@ export function Sources({ account, data, onMerge }: { account: Account; data: Le
                 <span className="strong">{s.name}{s.mask && ` ··${s.mask}`}</span>
                 <span className="hint">
                   {c ? <a className="link" href={href('settings', ['integrations'])}>{c.name}{!live ? ', disconnected' : name ? `, through ${name}` : ', connected'}</a> : 'Files'}
-                  {` · ${plural(added, 'entry', 'entries')} added`}{c?.lastSyncAt ? ` · updated ${when(c.lastSyncAt)}` : s.lastSeenAt ? ` · last seen ${fmtDate(fromDate(new Date(s.lastSeenAt)))}` : ''}
+                  {` · ${plural(added, 'entry', 'entries')} added`}{c?.lastSyncAt ? ` · updated ${fmtStamp(c.lastSyncAt)}` : s.lastSeenAt ? ` · last seen ${fmtStampDate(s.lastSeenAt)}` : ''}
                 </span>
               </span>
               {several && primary === s.connectionId && <Badge tone="accent">Main source</Badge>}

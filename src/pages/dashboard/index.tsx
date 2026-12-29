@@ -4,12 +4,13 @@ import { HeaderControls, href, MonthSwitcher, navigate, openImport, useLedgerDat
 import { monthEnd, monthOf, monthStart } from '@/core/dates'
 import { defaultSettings, useLedger } from '@/core/store'
 import type { WidgetId } from '@/core/types'
+import { monthName } from '@/core/text'
 import { budgetOverview, forecast, summary } from '@/engine'
 import { Button, EmptyState, Masked, useMoneyText } from '@/ui'
 import { billsDue } from './bills'
 import { Customize } from './Customize'
 import { layoutSpans, normaliseWidgets } from './layout'
-import { greetingSentence, monthName } from './review'
+import { greetingSentence } from './review'
 import {
   AccountsWidget, BillsWidget, BudgetWidget, CashFlowWidget, GoalsWidget, InsightsWidget, InvestmentsWidget,
   MonthWidget, NetWorthWidget, RecentWidget, SpendingWidget, type View,

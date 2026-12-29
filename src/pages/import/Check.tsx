@@ -1,8 +1,9 @@
 import { ArrowRight, Check as Tick, Scale } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { hideNumbers } from '@/core/money'
-import { fmtDate, fromDate } from '@/core/dates'
+import { fmtDate } from '@/core/dates'
 import { useLedger } from '@/core/store'
+import { fmtStampDate, plural } from '@/core/text'
 import { dec } from '@/engine'
 import { messageOf, previewImport, type Decision, type ImportPlan, type ImportPreview, type PlanItem, type Reason, type Reconciliation } from '@/integrations/pipeline'
 import { Badge, Button, Checkbox, EmptyState, Masked, Money, Segmented, useMoneyText, usePrivacy } from '@/ui'
@@ -12,7 +13,7 @@ import { undecided } from '../transactions/opening'
 import { Compare, useTarget } from './Compare'
 import { decide, patchJob, removeJob, saveJob, type Job } from './flow'
 import { groupItems, needsCash, needsDirection, outcomeOf, possibleTransfers, sourceRow, type Group } from './logic'
-import { described, Line, Notes, Notice, plural, WindowList } from './parts'
+import { described, Line, Notes, Notice, WindowList } from './parts'
 
 const REASON: Partial<Record<Reason, string>> = {
   uncertain: 'not read with certainty', possible: 'possibly the same as an entry you have', 'transfer-side': 'possibly part of a transfer you have', 'pending-posted': 'possibly the final version of a pending entry', future: 'dated in the future',
@@ -80,7 +81,7 @@ export function Check({ job }: { job: Job }) {
         {job.error && <Notice tone="error"><p>{job.error}</p></Notice>}
         {problem && <Notice tone="error"><p>{problem}</p></Notice>}
         {job.notice && <Notice tone="warning"><p>{job.notice}</p></Notice>}
-        {plan.sameFile && <Notice title={`You imported this same file on ${fmtDate(fromDate(new Date(plan.sameFile.createdAt)))}`}><p>{tally.import ? `${plural(tally.import, 'row')} will be added all the same, because the chosen account does not have ${tally.import === 1 ? 'it' : 'them'}. If you imported this file into another account, go back and choose that one.` : 'Rows that are already here are skipped, so nothing is added twice.'}</p></Notice>}
+        {plan.sameFile && <Notice title={`You imported this same file on ${fmtStampDate(plan.sameFile.createdAt)}`}><p>{tally.import ? `${plural(tally.import, 'row')} will be added all the same, because the chosen account does not have ${tally.import === 1 ? 'it' : 'them'}. If you imported this file into another account, go back and choose that one.` : 'Rows that are already here are skipped, so nothing is added twice.'}</p></Notice>}
 
         <dl className="im-tally" aria-live="polite">
           <div><dt>Will be imported</dt><dd>{tally.import.toLocaleString('en-US')}</dd></div>

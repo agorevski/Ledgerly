@@ -2,6 +2,7 @@ import { CircleAlert, CircleHelp, FileSpreadsheet, FileText, Info, TriangleAlert
 import type { CSSProperties, ReactNode } from 'react'
 import { hideNumbers } from '@/core/money'
 import { fmtDate } from '@/core/dates'
+import { plural } from '@/core/text'
 import type { SourceActivity } from '@/integrations/core'
 import type { ItemKind } from '@/integrations/pipeline'
 import { Masked, Money } from '@/ui'
@@ -9,7 +10,6 @@ import { KINDS, SOURCES } from '../investments/parts'
 import { useWindowed } from '../transactions/useWindowed'
 import { describe, originalFields, type Described, type SourceRow } from './logic'
 
-export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
 export const activityLabel = (a: Pick<SourceActivity, 'kind' | 'quantity' | 'contribution'>) =>
   a.contribution ? `Contribution: ${SOURCES[a.contribution]}` : a.kind === 'transfer-in' && !a.quantity ? 'Transfer in' : a.kind === 'transfer-out' && !a.quantity ? 'Transfer out' : KINDS[a.kind].label

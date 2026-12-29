@@ -2,11 +2,12 @@ import { ArrowRight, CircleCheckBig, ListChecks } from 'lucide-react'
 import { href, navigate, useLedgerData } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { useLedger } from '@/core/store'
+import { plural } from '@/core/text'
 import type { ImportReport } from '@/integrations/pipeline'
 import { Button, Masked, useMoneyText } from '@/ui'
 import { Balances } from './Check'
 import { finishJob, nextJob, patchJob, useFlow, type Job } from './flow'
-import { Facts, Notes, Notice, plural } from './parts'
+import { Facts, Notes, Notice } from './parts'
 import { Unread } from './Preview'
 
 const FIELD: Record<string, string> = { date: 'date', payee: 'name', amount: 'amount', type: 'direction', accountId: 'account', toAccountId: 'other account', notes: 'notes', status: 'status', cash: 'cash', quantity: 'shares', price: 'price', authorizedDate: 'purchase date', checkNumber: 'check number' }

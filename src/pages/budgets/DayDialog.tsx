@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Plus } from 'lucide-react'
 import { fmtDate, todayISO, toDate } from '@/core/dates'
 import type { ISODate, LedgerData, Transaction } from '@/core/types'
+import { signedAmount } from '@/core/text'
 import { openTransaction } from '@/app'
 import { summary } from '@/engine'
 import { Button, CategoryIcon, Dialog, EmptyState, Money } from '@/ui'
@@ -24,7 +25,7 @@ export function DayDialog({ date, data, onClose }: { date: ISODate; data: Ledger
         <button type="button" className="list-row" onClick={() => openTransaction({ id: t.id })}>
           <CategoryIcon category={t.type === 'transfer' ? { icon: 'arrow-left-right', color: '#7d858c' } : category} />
           <span className="grow"><span className="strong">{t.payee || 'No merchant'}</span><span className="hint">{names}</span></span>
-          <Money value={t.type === 'expense' ? -t.amount : t.amount} tone="income" sign={t.type === 'income' ? 'always' : t.type === 'transfer' ? 'never' : 'auto'} />
+          <Money value={signedAmount(t)} tone="income" sign={t.type === 'income' ? 'always' : t.type === 'transfer' ? 'never' : 'auto'} />
         </button>
       </li>
     )

@@ -1,13 +1,14 @@
 import { addDays, addMonths, addMonthsToMonth, diffDays, fmtDate, fmtDay, fmtMonth, fromDate, monthEnd, monthOf, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import type { ISODate, LedgerData } from '@/core/types'
+import { plural } from '@/core/text'
 import { byCategory, byMonth, changeRatio, monthToDate, payeeKey } from './aggregate'
 import { budgetOverview } from './budgets'
 import { forecast, type Forecast } from './forecast'
 import { goalStatus } from './goals'
 import { balances } from './ledger'
 import { overdue, upcoming } from './recurring'
-import { moneyText, plural } from './text'
+import { moneyText } from './text'
 
 export type Tone = 'positive' | 'neutral' | 'warning' | 'critical'
 export interface Insight {

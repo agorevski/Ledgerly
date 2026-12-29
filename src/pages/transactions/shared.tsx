@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { del, snapshot, useLedger } from '@/core/store'
 import type { Account, Category, ISODate, Transaction, TxStatus } from '@/core/types'
+import { plural } from '@/core/text'
 import { openingChanges, planOpenings, type OpeningPlan } from '@/data/opening'
 import { AccountIcon, CategoryIcon, confirm, type SelectOption } from '@/ui'
 import { save } from '@/app'
@@ -10,7 +11,7 @@ export const STATUS_LABEL: Record<TxStatus, string> = { pending: 'Pending', clea
 export const STATUS_OPTIONS = (Object.keys(STATUS_LABEL) as TxStatus[]).map((value) => ({ value, label: STATUS_LABEL[value] }))
 export const TRANSFER_ICON = { icon: 'arrow-left-right', color: '#7d858c' }
 
-export const count = (n: number, word = 'transaction') => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`
+export const count = (n: number) => plural(n, 'transaction')
 
 export function useLookup(): Lookup {
   const accounts = useLedger((s) => s.accounts)

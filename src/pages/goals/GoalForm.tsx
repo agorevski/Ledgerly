@@ -5,9 +5,10 @@ import { GoalScene } from '@/charts'
 import { addDays } from '@/core/dates'
 import { newId } from '@/core/store'
 import type { Cents, Goal, GoalScene as Scene } from '@/core/types'
+import { plural } from '@/core/text'
 import { goalStatus, isDebt } from '@/engine'
 import { AccountIcon, Button, DatePicker, Dialog, MoneyInput, Select, Switch, TextField, useMoneyText } from '@/ui'
-import { lowestSaved, plural, saveGoalChanges, statusText } from './logic'
+import { lowestSaved, saveGoalChanges, statusText } from './logic'
 
 const SCENES: { value: Scene; label: string }[] = [
   { value: 'mountain', label: 'Mountains' }, { value: 'japan', label: 'Japan' }, { value: 'beach', label: 'Beach' }, { value: 'home', label: 'Home' },

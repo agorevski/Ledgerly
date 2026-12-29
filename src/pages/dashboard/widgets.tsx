@@ -6,6 +6,7 @@ import { addDays, addMonths, addMonthsToMonth, fmtDay, fmtDate, fmtMonth, fmtMon
 import { money0 as whole, pct } from '@/core/money'
 import { useLedger } from '@/core/store'
 import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, Transaction } from '@/core/types'
+import { monthName, signedAmount } from '@/core/text'
 import {
   balances, budgetOverview, byCategory, byMonth, compareTx, goalStatus, insights, investmentSeries, monthToDate,
   netWorthSeries, portfolio, summary, trackedFrom, worthChange, type BudgetStatus, type Forecast, type Insight, type Summary,
@@ -17,7 +18,7 @@ import {
 import { EstimateNote, TrackedNote } from '../accounts/shared'
 import { completeOccurrence } from '../recurring/actions'
 import { billsDue, billsOfMonth, totalOf, type BillRow } from './bills'
-import { monthFilter, monthName, monthReview } from './review'
+import { monthFilter, monthReview } from './review'
 
 export interface View {
   data: LedgerData
@@ -301,7 +302,6 @@ export function BillsWidget({ view }: Props) {
 /* Recent transactions */
 
 const dayText = (d: ISODate, today: ISODate) => (d === today || d === addDays(today, -1) ? fmtRelative(d, today) : d.slice(0, 4) === today.slice(0, 4) ? fmtDay(d) : fmtDate(d))
-const signed = (t: Transaction): Cents => (t.type === 'expense' ? -t.amount : t.amount)
 
 export function RecentWidget({ view }: Props) {
   const { data, today, month, asOf, current } = view
@@ -325,7 +325,7 @@ export function RecentWidget({ view }: Props) {
               <button type="button" className="dash-row" onClick={() => openTransaction({ id: t.id })}>
                 <MerchantAvatar name={t.payee || kind(t)} />
                 <span className="grow"><span className="dash-name truncate">{t.payee || 'No merchant'}</span><span className="hint truncate">{kind(t)}, {dayText(t.date, today)}</span></span>
-                <span className="strong">{t.type === 'transfer' ? <Money value={t.amount} /> : <Money value={signed(t)} tone="income" sign="always" />}</span>
+                <span className="strong">{t.type === 'transfer' ? <Money value={t.amount} /> : <Money value={signedAmount(t)} tone="income" sign="always" />}</span>
               </button>
             </li>
           ))}

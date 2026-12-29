@@ -1,11 +1,11 @@
 import { fmtMonthYear, monthOf } from '@/core/dates'
 import { del, put, type Change } from '@/core/store'
 import type { Cents, Goal, Scenario } from '@/core/types'
+import { plural } from '@/core/text'
 import { goalSaved, type GoalStatus } from '@/engine'
 
 export type Contribution = Goal['contributions'][number]
 
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export const byOrder = (a: Goal, b: Goal) => a.order - b.order
 

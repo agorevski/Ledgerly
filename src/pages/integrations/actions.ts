@@ -7,7 +7,6 @@ import { applyImport, applyRollback, heldRows, planReview } from '@/integrations
 import { toast } from '@/ui'
 import { MANUAL, plainError } from './sources'
 
-export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export const failed = (e: unknown) => void toast({ tone: 'error', message: messageOf(e) })
 

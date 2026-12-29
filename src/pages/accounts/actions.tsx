@@ -3,10 +3,11 @@ import { save, useLedgerData, useToday } from '@/app'
 import { isActive } from '@/app/sync'
 import { put, snapshot } from '@/core/store'
 import type { Account } from '@/core/types'
+import { plural } from '@/core/text'
 import { balances, isFinished } from '@/engine'
 import { AccountIcon, Button, confirm, Dialog, Select } from '@/ui'
 import { accountUse, moveTargets, planDelete } from './logic'
-import { inOrder, KIND_LABEL, plural } from './shared'
+import { inOrder, KIND_LABEL } from './shared'
 
 /** Still imported from here by the exposure page. */
 export { save }

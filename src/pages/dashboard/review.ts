@@ -1,11 +1,11 @@
-import { addMonthsToMonth, fmtDay, fmtMonth, monthEnd, monthOf, monthStart } from '@/core/dates'
+import { addMonthsToMonth, fmtDay, monthEnd, monthOf, monthStart } from '@/core/dates'
 import { pct } from '@/core/money'
 import type { Cents, ISODate, ISOMonth, LedgerData } from '@/core/types'
+import { monthName, plural } from '@/core/text'
 import { byCategory, lines, summary, type BudgetStatus, type BudgetTotal, type Insight, type Summary } from '@/engine'
-import { moneyText, plural } from '@/engine/text'
+import { moneyText } from '@/engine/text'
 
 /** "November", or "November 2025" when it is not in the current year. */
-export const monthName = (m: ISOMonth, today: ISODate) => (m.slice(0, 4) === today.slice(0, 4) ? fmtMonth(m).split(' ')[0] : fmtMonth(m))
 
 export const monthFilter = (m: ISOMonth) => ({ from: monthStart(m), to: monthEnd(m) })
 

@@ -5,6 +5,7 @@ import {
 } from '@/app'
 import { emptyData, put, useLedger } from '@/core/store'
 import type { Transaction } from '@/core/types'
+import { download } from '@/core/text'
 import { transactionsToCsv } from '@/data/export'
 import { summary } from '@/engine'
 import { Button, Checkbox, EmptyState, Money } from '@/ui'
@@ -73,14 +74,7 @@ export default function TransactionsPage() {
   const clear = () => { setMarked(new Set()); setSelecting(false); anchor.current = null }
   const selectAll = (on: boolean) => setMarked(on ? new Set(shown.map((t) => t.id)) : new Set())
 
-  const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([transactionsToCsv(useLedger.getState(), shown)], { type: 'text/csv' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `ledgerly-transactions-${today}.csv`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  }
+  const exportCsv = () => download(`ledgerly-transactions-${today}.csv`, transactionsToCsv(useLedger.getState(), shown), 'text/csv')
 
   const header = <HeaderControls><RangePicker key={`${range.start}${range.end}`} value={range} onChange={setRange} /></HeaderControls>
   if (!transactions.length) {

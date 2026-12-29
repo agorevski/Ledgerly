@@ -1,11 +1,12 @@
 import { ArrowRight, Check, FileUp, RotateCcw, X } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { plural } from '@/core/text'
 import { href, navigate } from '@/app'
 import { PRESETS, presetById } from '@/integrations/formats'
 import { Badge, Button, IconButton, ProgressBar, Select, TextField } from '@/ui'
 import { addFiles, forgetLayout, nextJob, openJob, removeJob, reset, retryJob, patchJob, readJob, cancelJob, useFlow, type Job } from './flow'
 import { ACCEPT, FORMAT_LABEL } from './logic'
-import { FileGlyph, Notice, plural } from './parts'
+import { FileGlyph, Notice } from './parts'
 import type { DataCategory } from '@/integrations/formats'
 
 export const CATEGORY_LABEL: Record<DataCategory, string> = {

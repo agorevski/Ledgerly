@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'r
 import { Bell, Check, ChevronLeft, ChevronRight, Plus, Receipt, Repeat } from 'lucide-react'
 import { addDays, addMonths, fmtDate, fmtDay, fmtMonth, fmtRelative, monthEnd, monthOf, monthStart, parts, toDate, weekday } from '@/core/dates'
 import type { ISODate, LedgerData, Recurring, Reminder } from '@/core/types'
+import { signedAmount } from '@/core/text'
 import { openTransaction, setQuery, useLedgerData, useMedia, useRoute, useToday } from '@/app'
 import { summary } from '@/engine'
 import { Button, CategoryIcon, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, Segmented, useMoneyText } from '@/ui'
@@ -251,7 +252,7 @@ function DayPanel({ ref, data, day, today, add, onOpen }: { ref: React.Ref<HTMLE
               {others.map((t) => (
                 <li key={t.id}><button type="button" className="cal-row-open" onClick={() => onOpen({ key: t.id, date: t.date, title: t.payee, tone: 'bill', state: 'done', tx: t })}>
                   <CategoryIcon size="sm" category={t.type === 'transfer' ? { icon: 'arrow-left-right', color: '#7d858c' } : categories.get(t.categoryId ?? t.splits?.[0]?.categoryId ?? '')} />
-                  <span className="grow truncate">{t.payee || 'No merchant'}</span><Money value={t.type === 'expense' ? -t.amount : t.amount} tone={t.type === 'income' ? 'positive' : undefined} />
+                  <span className="grow truncate">{t.payee || 'No merchant'}</span><Money value={signedAmount(t)} tone={t.type === 'income' ? 'positive' : undefined} />
                 </button></li>
               ))}
             </ul>

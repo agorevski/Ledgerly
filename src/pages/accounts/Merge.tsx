@@ -4,12 +4,13 @@ import { href, navigate, useLedgerData } from '@/app'
 import { isActive } from '@/app/sync'
 import { fmtDate } from '@/core/dates'
 import type { Account } from '@/core/types'
+import { plural } from '@/core/text'
 import { txEffect } from '@/engine'
 import { applyMerge, previewMerge, type MergeChoice, type MergeDifference, type MergeField, type MergeOptions, type MergePair, type MergePlan, type MergeValues } from '@/integrations/pipeline'
 import { AccountIcon, Button, Checkbox, Dialog, Money, Select, toast } from '@/ui'
 import { failed, saveBackup } from '../settings/Backup'
 import { KINDS } from '../investments/parts'
-import { inOrder, KIND_LABEL, plural } from './shared'
+import { inOrder, KIND_LABEL } from './shared'
 
 const SHOWN = 100
 const FIELD: Record<MergeField, string> = {

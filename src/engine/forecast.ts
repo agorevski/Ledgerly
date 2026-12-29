@@ -1,11 +1,12 @@
 import { addDays, addMonths, diffDays, fmtDay, monthEnd, monthOf } from '@/core/dates'
 import type { AccountKind, Cents, ISODate, ISOMonth, LedgerData, Recurring, ScenarioItem, Transaction } from '@/core/types'
+import { plural } from '@/core/text'
 import { payeeKey, savingsRate } from './aggregate'
 import { amortize, loanPayment } from './debt'
 import { goalSaved, MAX_GOAL_MONTHS } from './goals'
 import { balances, isDebt, isLiquid } from './ledger'
 import { isFinished, monthlyEquivalent, occurrences } from './recurring'
-import { moneyText, plural } from './text'
+import { moneyText } from './text'
 
 export interface ForecastPoint {
   date: ISODate

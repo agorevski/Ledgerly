@@ -1,5 +1,6 @@
 import { del, put, TABLES, type Change } from '@/core/store'
 import type { Cents, Category, ColdTable, Connection, LedgerData, Rule, RuleConditions, TextTest, Transaction, TxClass } from '@/core/types'
+import { plural } from '@/core/text'
 import { isActive, PAIRING_KEY } from '@/app/sync'
 import type { IntegrationProvider } from '@/integrations/core'
 import { orderRules, ruleApplies } from '@/integrations/pipeline'
@@ -60,7 +61,7 @@ export const usageOf = (map: Map<string, Usage>, id: string) => map.get(id) ?? N
 export const isUsed = (u: Usage) => u.transactions + u.budgets + u.recurring + u.rules > 0
 export const usageText = (u: Usage) => {
   const parts = ([['transactions', 'transaction', 'transactions'], ['budgets', 'budget', 'budgets'], ['recurring', 'recurring payment', 'recurring payments'], ['rules', 'payee rule', 'payee rules']] as const)
-    .filter(([k]) => u[k]).map(([k, one, many]) => `${u[k].toLocaleString('en-US')} ${u[k] === 1 ? one : many}`)
+    .filter(([k]) => u[k]).map(([k, one, many]) => plural(u[k], one, many))
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? ''
 }
 

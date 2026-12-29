@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { HIDDEN_AMOUNT } from '@/core/money'
-import { fmtDate, fromDate } from '@/core/dates'
+import { fmtDate } from '@/core/dates'
 import { coldTable, useLedger } from '@/core/store'
 import type { SourceAccount, SourceRecord } from '@/core/types'
+import { fmtStampDate } from '@/core/text'
 import { recordsOf } from '@/integrations/pipeline'
 import { Button, Dialog, Masked, usePrivacy } from '@/ui'
 import { useLedgerData } from '@/app'
@@ -48,7 +49,7 @@ function useOrigins() {
     return (r: SourceRecord) => {
       const b = batches.get(r.batchId)
       const from = b?.fileName ?? (b && b.connectionId !== MANUAL ? names.get(b.connectionId) : undefined) ?? 'A file'
-      return { from, account: r.sourceAccountId ? accounts.get(r.sourceAccountId)?.name : undefined, on: b ? fmtDate(fromDate(new Date(b.createdAt))) : undefined }
+      return { from, account: r.sourceAccountId ? accounts.get(r.sourceAccountId)?.name : undefined, on: b ? fmtStampDate(b.createdAt) : undefined }
     }
   }, [connections, importBatches, sourceAccounts])
 }
