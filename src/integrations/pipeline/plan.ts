@@ -5,7 +5,7 @@ import { dec, isKnownBalance, txEffect } from '@/engine'
 import type { SourceActivity, SourceBalance, SourceBatch, SourceSecurity, SourceTransaction } from '@/integrations/core'
 import { accountKey, resolveAccounts } from './accounts'
 import { createClassifier, forMatching, PAYMENT_WORDS, recognise, TRANSFER_WORDS } from './classify'
-import { matchRows, type Existing, type Incoming, type Match } from './dedupe'
+import { legacyKey, legacyOf, matchRows, type Existing, type Incoming, type Match } from './dedupe'
 import { entryOf, isTx, isTxValues } from './applied'
 import { same } from './equal'
 import { KnownRows, push, undecided } from './known'
@@ -15,11 +15,10 @@ import {
 import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket, shareBucket, tradeBucket } from './securities'
 import { bodyOf, exactText, INVALID, securityKey, transactionBody } from './text'
 import { isPosition } from './positions'
+import type { Steps } from './steps'
 import { pairSides, WINDOW, type Side } from './transfers'
 import type { ImportPlan, PlanInput, PlanItem, PlannedAccount, Reason, SourceValues, Target } from './types'
 
-export interface Progress { step: 'checking' | 'comparing' | 'classifying' | 'saving'; done: number; total: number }
-type Steps<T> = Generator<Progress, T>
 const EVERY = 500
 const FUTURE = 7
 /** A correction in a file is about recent entries. Older ones with the same reference may only share the number. */
@@ -40,14 +39,6 @@ export const movesMoney = (t: { payee?: string; description: string; memo?: stri
   return classification === 'transfer' || classification === 'loan-payment' || classification === 'investment' || classification === 'contribution' || classification === 'distribution' || TRANSFER_WORDS.test(text)
     || (PAYMENT_WORDS.test(text) && (/\b(card|crd|cc|loan|mortgage)\b/i.test(text) || ((account?.kind === 'credit' || account?.kind === 'loan') && amount > 0)))
 }
-
-/**
- * Versions before the pipeline gave each imported row an `importId`: this key followed by `|` and a number for equal rows.
- * Only rows saved then have one, and a file row still finds such a row by it.
- */
-const legacyKey = (accountId: string, t: Pick<SourceTransaction, 'externalId' | 'date' | 'amount' | 'description'>) =>
-  t.externalId ? `fit|${accountId}|${t.externalId}|${t.amount}` : `row|${accountId}|${t.date}|${t.amount}|${t.description.toLowerCase().replace(/\s+/g, ' ').trim()}`
-const legacyOf = (importId: string) => importId.slice(0, importId.lastIndexOf('|'))
 
 /** Accounts report a current balance without a list of balances. It becomes one, dated today, for synchronised sources. */
 const withBalances = (batch: SourceBatch, sync: boolean, today: string): SourceBatch => {
@@ -532,27 +523,6 @@ const canBeTransfer = (a: Pick<Activity, 'kind' | 'contribution'>) =>
 export const activityValues = (a: SourceActivity, cash: number | undefined): Partial<Activity> => {
   const { id: _i, accountId: _a, createdAt: _c, holdingId: _h, ...rest } = buildActivity(a, '', cash ?? 0, undefined, '')
   return rest
-}
-
-export const runSteps = <T>(steps: Generator<Progress, T>): T => {
-  let s = steps.next()
-  while (!s.done) s = steps.next()
-  return s.value
-}
-/** Runs without blocking the page: gives control back about every 12 milliseconds. */
-export const runResponsive = async <T>(steps: Generator<Progress, T>, o: { signal?: AbortSignal; onProgress?: (p: Progress) => void } = {}): Promise<T> => {
-  let started = performance.now()
-  let s = steps.next()
-  while (!s.done) {
-    if (performance.now() - started > 12) {
-      o.onProgress?.(s.value)
-      await new Promise((resolve) => setTimeout(resolve))
-      o.signal?.throwIfAborted()
-      started = performance.now()
-    }
-    s = steps.next()
-  }
-  return s.value
 }
 
 const signature = (i: PlanItem) => [i.action, i.accountId, i.target?.id, i.transfer?.state, i.transfer?.key ?? i.transfer?.target?.id, i.draft?.table === 'transactions' ? i.draft.row.categoryId : ''].join('|')

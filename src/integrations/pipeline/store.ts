@@ -1,74 +1,23 @@
-import { addDays, todayISO } from '@/core/dates'
-import { ChangedElsewhere, coldTable, hasUnsavedChanges, newId, put, snapshot, TABLES, useLedger, type Change } from '@/core/store'
-import type { Account, Activity, AuditEntry, Connection, ImportBatch, Institution, ISODate, LedgerData, SourceRecord, SyncRun } from '@/core/types'
-import { changedCounts, countsChanged, keepsToday, pricedOn, securityOf, startingCashError, type HoldingFact, type Stated } from '@/engine'
+import { todayISO } from '@/core/dates'
+import { coldTable, newId, put, snapshot, useLedger } from '@/core/store'
+import type { Connection, Institution, ISODate, LedgerData, SourceRecord, SyncRun } from '@/core/types'
+import type { HoldingFact } from '@/engine'
 import { emptyBatch, type SourceAccountInfo, type SourceBatch } from '@/integrations/core'
 import { MANUAL, resolveAccounts } from './accounts'
 import { buildSteps, type Built } from './build'
 import { countOf, heldOf, waitsFor, writtenRow } from './applied'
-import { isUndone, loadKnown, loadStated, push, recordsBy } from './known'
-import { isPosition, settleSteps, withClosed, type FullRead, type StatedCount } from './positions'
+import { auditTrail, batchRecords, byUser, heldRecords, isUndone, loadKnown, loadStated, recordsBy, type ByUser } from './known'
 import { MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
-import { planDifferences, planSteps, runResponsive, type Progress } from './plan'
+import { unsureImports } from './migrate'
+import { planDifferences, planSteps } from './plan'
 import { planRollback, type RollbackDecision, type RollbackPlan } from './rollback'
-import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource, UndoEntry } from './types'
-import { same } from './equal'
-import { Work } from './work'
+import { runResponsive } from './steps'
+import { fresh, inTurn, onCurrentData, PipelineError, save, settled, type RunOptions } from './turn'
+import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource } from './types'
 
-export type PipelineErrorCode = 'unsaved-changes' | 'not-saved' | 'busy' | 'not-found' | 'not-allowed' | 'stale-checkpoint'
-export class PipelineError extends Error {
-  constructor(readonly code: PipelineErrorCode, message: string, options?: ErrorOptions) { super(message, options) }
-}
-export interface RunOptions { signal?: AbortSignal; onProgress?: (p: Progress) => void; today?: ISODate }
+export { PipelineError, type PipelineErrorCode, type RunOptions } from './turn'
 
 const HIGH = '\uffff'
-/** Records are read from disk and rows from memory. While a write is waiting to be repeated, the two do not match. */
-const settled = () => {
-  if (hasUnsavedChanges()) throw new PipelineError('unsaved-changes', 'Earlier changes are not saved yet. Try again in a moment.')
-}
-const isCurrent = (data: LedgerData) => {
-  const now = useLedger.getState()
-  return TABLES.every((t) => now[t] === data[t])
-}
-/**
- * The one retry. Another tab, or the user in this one, may change something while `work` reads or saves; then it throws
- * ChangedElsewhere, here or in `writeFrom`, and is worked out again from what is on disk.
- */
-const fresh = async <T>(work: () => Promise<T>): Promise<T> => {
-  for (let i = 0; i < 5; i++) {
-    try { return await work() } catch (e) {
-      // Loading waits for an edit that is being saved right now. One that cannot be saved is reported in the end.
-      if (!(e instanceof ChangedElsewhere || (i < 4 && e instanceof PipelineError && e.code === 'unsaved-changes'))) throw e
-      await useLedger.getState().load()
-    }
-  }
-  throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
-}
-/** One import, rollback or merge at a time. */
-let line: Promise<unknown> = Promise.resolve()
-const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-  const again = () => fresh(work)
-  const p = line.then(again, again)
-  line = p.catch(() => undefined)
-  return p
-}
-/** `base` is what the changes were worked out from. A write that fails leaves the ledger as it was. */
-const save = async (base: LedgerData, changes: Change[]) => {
-  try {
-    await useLedger.getState().writeFrom(base, changes)
-  } catch (cause) {
-    if (cause instanceof ChangedElsewhere) throw cause
-    throw new PipelineError('not-saved', 'The changes could not be written to disk, so nothing was changed. Try again.', { cause })
-  }
-}
-/** Reads from disk, then works on memory. Throws ChangedElsewhere if the ledger changed in between, so decisions never rest on old data. */
-const onCurrentData = async <T>(read: (data: LedgerData) => Promise<T>): Promise<{ data: LedgerData; read: T }> => {
-  settled()
-  const data = snapshot()
-  const result = await read(data)
-  if (!isCurrent(data)) throw new ChangedElsewhere()
-  return { data, read: result }
-}
 
 /* Importing */
 
@@ -80,42 +29,6 @@ const plan = async (batch: SourceBatch, source: ImportSource, choices: Record<st
   return runResponsive(planSteps({ batch, source, data, known, choices, today: o.today ?? todayISO() }), o)
 }
 
-/** What the user did to rows that imports made. Nothing that is learnt later about the history may take it back. */
-interface ByUser {
-  /** Starting balances and stated shares that are not as an import or an undo left them. */
-  edited: ReadonlySet<string>
-  /** Holdings whose stated shares were deleted. */
-  deleted: ReadonlySet<string>
-}
-const byUser = async (accountIds: ReadonlySet<string>, data: LedgerData): Promise<ByUser> => {
-  const shares = new Map(data.activities.flatMap((a) => (accountIds.has(a.accountId) && isPosition(a.id) ? [[a.id, a] as const] : [])))
-  const accounts = new Map(data.accounts.flatMap((a) => (accountIds.has(a.id) ? [[a.id, a] as const] : [])))
-  const edited = new Set([...shares.keys(), ...accounts.keys()])
-  /** Stated shares that are not there any more, with the last thing an import did to them. */
-  const missing = new Map<string, Activity | null>()
-  const undone = new Set(data.importBatches.filter((b) => b.status !== 'applied').map((b) => b.id))
-  const core = (a: Activity) => [a.kind, a.date, a.quantity, a.price, a.cash]
-  const start = (a: Account) => [a.openingBalance, a.openingDate]
-  const check = (u: Pick<UndoEntry, 'table' | 'id' | 'after'>) => {
-    if (u.table === 'activities' && isPosition(u.id)) {
-      const share = shares.get(u.id)
-      if (!share) missing.set(u.id, u.after as Activity | null)
-      else if (u.after && same(core(share), core(u.after as Activity))) edited.delete(u.id)
-    } else if (u.table === 'accounts' && u.after && accounts.has(u.id) && same(start(accounts.get(u.id)!), start(u.after as Account))) edited.delete(u.id)
-  }
-  const batches = data.importBatches.filter((b) => b.accountIds.some((id) => accountIds.has(id))).sort((x, y) => x.createdAt - y.createdAt)
-  const trail = new Map<string, AuditEntry[]>()
-  for (const e of await coldTable('auditLog').where('batchId').anyOf(batches.map((b) => b.id)).sortBy('at')) push(trail, e.batchId!, e)
-  for (const b of batches) {
-    for (const e of trail.get(b.id) ?? []) {
-      const detail = e.detail as Partial<ImportAudit> & { positions?: Activity[] }
-      if (e.action !== 'import.rolled-back' && undone.has(b.id)) continue
-      detail.undo?.forEach(check)
-      detail.positions?.forEach((after) => check({ table: 'activities', id: after.id, after }))
-    }
-  }
-  return { edited, deleted: new Set([...missing.values()].flatMap((a) => (a?.holdingId && !undone.has(a.batchId ?? '') ? [a.holdingId] : []))) }
-}
 const byUserFor = (batch: SourceBatch, source: ImportSource, data: LedgerData): Promise<Partial<ByUser>> => {
   if (!batch.activityFrom?.length) return Promise.resolve({})
   const keys = new Set(batch.activityFrom.map((a) => a.account))
@@ -173,135 +86,9 @@ export const storeSync = (input: { connection: Connection; batch: SourceBatch; r
     return { report: result.report, ...(result.report.batchId ? { batchId: result.report.batchId } : {}) }
   })
 
-/** Marks the import that `repairHistory` makes. */
-const REPAIR = 'history'
-/** What the repair of one account changes, and in plain words what it did or why it did not. */
-interface Repaired { work: Work; text: string }
-interface RepairFacts extends ByUser { stated: StatedCount[]; waiting: ReadonlySet<string | undefined> }
-
-/** Tries the whole correction, then only days, and keeps what leaves today's total and share counts right. */
-function* repairAccount(data: LedgerData, read: FullRead, facts: RepairFacts, batchId: string, today: ISODate): Generator<void, Repaired | undefined> {
-  const account = data.accounts.find((a) => a.id === read.accountId)!
-  const byHand = facts.edited.has(account.id)
-  const balances = data.balanceSnapshots.filter((s) => s.accountId === account.id && s.source === 'provider' && s.date === read.date)
-  const balance = balances.length === 1 ? balances[0] : undefined
-  const says: Stated = { accountId: account.id, date: read.date, counts: read.facts, ...(balance ? { balance } : {}) }
-  function* attempt(only?: ReadonlySet<string>): Generator<void, Work> {
-    const work = new Work(data)
-    let n = 0
-    const list = read.facts.filter((f) => !only || only.has(f.holdingId))
-    const since = new Map(list.map((f) => [f.holdingId, read.since]))
-    // The same ledger always gives the same ids, so doing this twice can never add anything twice.
-    const moves = yield* settleSteps(work, facts.stated, {
-      createId: () => `${REPAIR}-${account.id}-${++n}`, now: Date.now(), fresh: list, since, only: new Set(since.keys()), edited: facts.edited, deleted: facts.deleted, batchId,
-    })
-    if (byHand) return work
-    if (!only && balance && !facts.waiting.has(account.id) && countsChanged(data, work.ledger(), balance, moves) && pricedOn(work.ledger(), account.id, read.date)) {
-      const error = startingCashError(work.ledger(), balance)
-      if (error) work.put('accounts', { ...account, openingBalance: account.openingBalance + error })
-    }
-    const next = work.get('accounts', account.id)!
-    const day = addDays(read.since, -1)
-    if (next.openingBalance && next.openingDate > day) work.put('accounts', { ...next, openingDate: day })
-    return work
-  }
-  const changes = (w: Work) => w.undo(() => false).length > 0
-  const full = yield* attempt()
-  if (!changes(full)) return undefined
-  const changed = changedCounts(data, full.ledger(), says, today)
-  if (keepsToday(data, full.ledger(), says, today)) {
-    const cash = full.get('accounts', account.id)!.openingBalance !== account.openingBalance
-    return { work: full, text: `${account.name}: shares held before the first activity are now counted from before it. ${changed.size
-      ? `Share counts that were wrong now match what the institution states${cash ? ', and the starting cash was worked out again so that the total does too' : ''}.` : 'Share counts and today’s total are the same as before.'}` }
-  }
-  const why = byHand ? 'you entered or changed its starting balance' : facts.waiting.has(account.id) ? 'some of its rows wait for your review'
-    : !balance ? 'there is no single balance from the institution to compare it with' : !pricedOn(data, account.id, read.date) ? 'some of its holdings have no price for that day' : 'its records do not add up to what the institution states'
-  yield
-  const days = yield* attempt(new Set(data.holdings.filter((h) => h.accountId === account.id && !changed.has(securityOf(h))).map((h) => h.id)))
-  if (changes(days) && keepsToday(data, days.ledger(), { ...says, counts: [], balance: undefined }, today))
-    return { work: days, text: `${account.name}: shares held before the first activity are now counted from before it, where that changes only days. Other share counts were left as they were, because ${why}. Compare them with what the institution shows.` }
-  return { work: new Work(data), text: `${account.name} was left as it was, because ${why}. Some of its share counts or dates may be wrong. Compare them with what the institution shows.` }
-}
-
-/**
- * Puts right what earlier versions saved: shares without a known history were dated on the day of the synchronisation.
- * Works only from what is stored. `connectionIds` are connections whose updates always had everything the source could give, so
- * their earliest activity shows how far back it goes. The next full update goes further where it can. Runs once for each
- * connection, appears in the import history, and can be undone there. An account whose total or share counts of today
- * would become wrong is left as it is, and the entry in the history says so.
- */
-export const repairHistory = (connectionIds: string[], o: RunOptions = {}): Promise<{ batchId?: string }> =>
-  inTurn(async () => {
-    const today = o.today ?? todayISO()
-    const { data, read } = await onCurrentData(async (d) => {
-      const reads: { connectionId: string; from: FullRead }[] = []
-      const holdings = (accountId: string) => d.holdings.filter((h) => h.accountId === accountId).map((h) => h.id)
-      const done = new Set(d.importBatches.flatMap((b) => (b.format === REPAIR ? [b.connectionId] : [])))
-      const stated: StatedCount[] = []
-      for (const connectionId of connectionIds.filter((id) => !done.has(id))) {
-        const batches = new Set(d.importBatches.filter((b) => b.connectionId === connectionId && b.kind === 'sync' && b.status !== 'rolled-back').map((b) => b.id))
-        const since = d.activities.reduce((m, a) => (a.batchId && batches.has(a.batchId) && !isPosition(a.id) && a.date < m ? a.date : m), '9999')
-        if (since === '9999') continue
-        for (const s of d.sourceAccounts) {
-          // Two connections of one account would each explain it in their own way.
-          if (s.connectionId !== connectionId || !s.accountId || reads.some((r) => r.from.accountId === s.accountId)) continue
-          const all = await loadStated(holdings(s.accountId))
-          const mine = all.filter((f) => batches.has(f.batchId ?? ''))
-          // An update that already knew where the history begins has done this.
-          if (!mine.length || mine.some((f) => f.since)) continue
-          const [first, date] = [mine[0].date, mine.at(-1)!.date]
-          const facts = [...new Map(mine.filter((f) => f.date === date).map((f) => [f.holdingId, f])).values()]
-          // What the first list did not show arrived later.
-          const early = new Set(mine.filter((f) => f.date === first).map((f) => f.holdingId))
-          const seen = new Set(mine.map((f) => f.holdingId))
-          reads.push({ connectionId, from: { accountId: s.accountId, since, date, facts: withClosed(d, { accountId: s.accountId, since, date, facts }).filter((f) => early.has(f.holdingId) || !seen.has(f.holdingId)) } })
-          for (const f of all) stated.push(f)
-        }
-      }
-      if (!reads.length) return { reads, facts: undefined }
-      const waiting = new Set((await heldRecords()).map((r) => d.sourceAccounts.find((s) => s.id === r.sourceAccountId)?.accountId))
-      return { reads, facts: { waiting, stated, ...(await byUser(new Set(reads.map((r) => r.from.accountId)), d)) } }
-    })
-    let last: string | undefined
-    const changes: Change[] = []
-    for (const connectionId of new Set(read.reads.map((r) => r.connectionId))) {
-      const batchId = `${REPAIR}-${connectionId}`
-      const mine = read.reads.filter((r) => r.connectionId === connectionId).map((r) => r.from)
-      const undo: UndoEntry[] = []
-      const texts: string[] = []
-      for (const r of mine) {
-        const result = await runResponsive((function* () {
-          const steps = repairAccount(data, r, read.facts!, batchId, today)
-          let step = steps.next()
-          while (!step.done) { yield { step: 'saving' as const, done: 0, total: mine.length }; step = steps.next() }
-          return step.value
-        })(), o)
-        if (!result) continue
-        changes.push(...result.work.changes())
-        undo.push(...result.work.undo(() => false))
-        texts.push(result.text)
-      }
-      if (!texts.length) continue
-      last = batchId
-      const at = Date.now()
-      const counts = { processed: 0, created: 0, updated: 0, duplicates: 0, review: 0, rejected: 0, removed: 0 }
-      const detail: ImportAudit = { undo, repeats: true, report: { counts, matched: 0, declined: 0, conflicts: [] } }
-      changes.push(
-        put('importBatches', { id: batchId, createdAt: at, connectionId, kind: 'sync', format: REPAIR, accountIds: mine.map((r) => r.accountId), counts, status: 'applied', warnings: ['Ledgerly checked this history by itself. Nothing was fetched.', ...texts] }),
-        put('auditLog', { id: `${batchId}-applied`, at, action: 'import.applied', batchId, detail }),
-      )
-    }
-    if (changes.length) await save(data, changes)
-    return last ? { batchId: last } : {}
-  })
-
 /* Rows kept for review */
 
 export interface HeldRow { id: string; batchId: string; kind: Held['held']; item: unknown; sourceAccountId?: string; targetId?: string; message?: string }
-const heldRecords = async (): Promise<SourceRecord[]> => {
-  const batches = useLedger.getState().importBatches.filter((b) => b.counts.review).map((b) => b.id)
-  return batches.length ? coldTable('sourceRecords').where('batchId').anyOf(batches).filter((r) => r.outcome === 'review').toArray() : []
-}
 const heldRow = (r: SourceRecord, { held, item }: Held): HeldRow => ({
   id: r.id, batchId: r.batchId, kind: held, item,
   ...(r.sourceAccountId ? { sourceAccountId: r.sourceAccountId } : {}), ...(r.targetId ? { targetId: r.targetId } : {}), ...(r.message ? { message: r.message } : {}),
@@ -350,11 +137,9 @@ export const planReview = async (ids: string[], o: RunOptions = {}): Promise<Imp
 
 /* History and rollback */
 
-export const batchRecords = (batchId: string): Promise<SourceRecord[]> => coldTable('sourceRecords').where('batchId').equals(batchId).toArray()
 /** Where a row came from: every source that has it, with the original values. */
 export const recordsOf = async (targetId: string): Promise<SourceRecord[]> => (await coldTable('sourceRecords').where('targetId').equals(targetId).toArray()).filter((r) => !isUndone(r))
-export const auditTrail = (batchId?: string): Promise<AuditEntry[]> =>
-  batchId ? coldTable('auditLog').where('batchId').equals(batchId).sortBy('at') : coldTable('auditLog').orderBy('at').toArray()
+export { auditTrail, batchRecords }
 
 const recordsForTargets = async (ids: string[], data: LedgerData): Promise<SourceRecord[]> => {
   const table = coldTable('sourceRecords')
@@ -385,17 +170,7 @@ const readRollback = async (batchId: string, data: LedgerData) => {
   const waiting: SourceRecord[] = []
   const held = records.filter((r) => r.outcome === 'review')
   for (const r of await recordsBy('fingerprint', [...new Set(held.map((h) => h.fingerprint))])) if (r.batchId !== batchId && waitsFor(r)) waiting.push(r)
-  /** Later imports by an earlier version, which counted the rows that were already here but not which ones. */
-  const unsure: ImportBatch[] = []
-  const batch = data.importBatches.find((b) => b.id === batchId)
-  for (const b of data.importBatches) {
-    if (!batch || b.id === batchId || b.status === 'rolled-back' || b.createdAt < batch.createdAt || !b.counts.duplicates || !b.accountIds.some((a) => batch.accountIds.includes(a))) continue
-    const noted = async (id: string) => (await auditTrail(id)).some((e) => e.action === 'import.applied' && (e.detail as ImportAudit).repeats)
-    if (await noted(b.id)) continue
-    if ((await batchRecords(b.id)).filter((r) => r.outcome === 'duplicate' || r.outcome === 'matched').length >= b.counts.duplicates) continue
-    const again = data.importBatches.filter((x) => x.fileHash && x.fileHash === b.fileHash && x.createdAt > b.createdAt && x.status !== 'rolled-back')
-    if (!(await Promise.all(again.map((x) => noted(x.id)))).some(Boolean)) unsure.push(b)
-  }
+  const unsure = await unsureImports(batchId, data)
   const busySources = new Set<string>()
   for (const id of new Set([...records.flatMap((r) => (r.sourceAccountId ? [r.sourceAccountId] : [])), ...undo.flatMap((u) => (u.table === 'sourceAccounts' ? [u.id] : []))])) {
     if (await coldTable('sourceRecords').where('fingerprint').between(id + '|', id + '|' + HIGH).filter((r) => r.batchId !== batchId && !isUndone(r)).first()) busySources.add(id)

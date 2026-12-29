@@ -1,12 +1,13 @@
 import { addDays, todayISO } from '@/core/dates'
-import { coldTable } from '@/core/store'
-import type { ImportBatch, LedgerData, SourceRecord } from '@/core/types'
+import { coldTable, useLedger } from '@/core/store'
+import type { Account, Activity, AuditEntry, ImportBatch, LedgerData, SourceRecord } from '@/core/types'
 import type { SourceBatch } from '@/integrations/core'
-import { statedCounts } from './positions'
+import { same } from './equal'
+import { isPosition, statedCounts } from './positions'
 import { findHolding } from './securities'
 import { bodyOf, INVALID } from './text'
 import { entryOf, waitsFor } from './applied'
-import type { AppliedEntry, ImportSource } from './types'
+import type { AppliedEntry, ImportAudit, ImportSource, UndoEntry } from './types'
 
 /** A pending charge can take weeks to post, and an entry can move by a few days, so more than the exact period is read. */
 const MARGIN = 45
@@ -129,3 +130,51 @@ export const loadKnown = async (batch: SourceBatch, source: ImportSource, data: 
 
 /** Share counts the import history has for these holdings, for `settlePositions`. */
 export const loadStated = async (holdingIds: string[]) => statedCounts(await recordsBy('targetId', [...new Set(holdingIds)], HOLDINGS))
+
+/** What the user did to rows that imports made. Nothing that is learnt later about the history may take it back. */
+export interface ByUser {
+  /** Starting balances and stated shares that are not as an import or an undo left them. */
+  edited: ReadonlySet<string>
+  /** Holdings whose stated shares were deleted. */
+  deleted: ReadonlySet<string>
+}
+export const byUser = async (accountIds: ReadonlySet<string>, data: LedgerData): Promise<ByUser> => {
+  const shares = new Map(data.activities.flatMap((a) => (accountIds.has(a.accountId) && isPosition(a.id) ? [[a.id, a] as const] : [])))
+  const accounts = new Map(data.accounts.flatMap((a) => (accountIds.has(a.id) ? [[a.id, a] as const] : [])))
+  const edited = new Set([...shares.keys(), ...accounts.keys()])
+  /** Stated shares that are not there any more, with the last thing an import did to them. */
+  const missing = new Map<string, Activity | null>()
+  const undone = new Set(data.importBatches.filter((b) => b.status !== 'applied').map((b) => b.id))
+  const core = (a: Activity) => [a.kind, a.date, a.quantity, a.price, a.cash]
+  const start = (a: Account) => [a.openingBalance, a.openingDate]
+  const check = (u: Pick<UndoEntry, 'table' | 'id' | 'after'>) => {
+    if (u.table === 'activities' && isPosition(u.id)) {
+      const share = shares.get(u.id)
+      if (!share) missing.set(u.id, u.after as Activity | null)
+      else if (u.after && same(core(share), core(u.after as Activity))) edited.delete(u.id)
+    } else if (u.table === 'accounts' && u.after && accounts.has(u.id) && same(start(accounts.get(u.id)!), start(u.after as Account))) edited.delete(u.id)
+  }
+  const batches = data.importBatches.filter((b) => b.accountIds.some((id) => accountIds.has(id))).sort((x, y) => x.createdAt - y.createdAt)
+  const trail = new Map<string, AuditEntry[]>()
+  for (const e of await coldTable('auditLog').where('batchId').anyOf(batches.map((b) => b.id)).sortBy('at')) push(trail, e.batchId!, e)
+  for (const b of batches) {
+    for (const e of trail.get(b.id) ?? []) {
+      // Imports by earlier versions kept the shares they stated in `positions`.
+      const detail = e.detail as Partial<ImportAudit> & { positions?: Activity[] }
+      if (e.action !== 'import.rolled-back' && undone.has(b.id)) continue
+      detail.undo?.forEach(check)
+      detail.positions?.forEach((after) => check({ table: 'activities', id: after.id, after }))
+    }
+  }
+  return { edited, deleted: new Set([...missing.values()].flatMap((a) => (a?.holdingId && !undone.has(a.batchId ?? '') ? [a.holdingId] : []))) }
+}
+
+/** Rows that wait for review, in any import. */
+export const heldRecords = async (): Promise<SourceRecord[]> => {
+  const batches = useLedger.getState().importBatches.filter((b) => b.counts.review).map((b) => b.id)
+  return batches.length ? coldTable('sourceRecords').where('batchId').anyOf(batches).filter((r) => r.outcome === 'review').toArray() : []
+}
+
+export const batchRecords = (batchId: string): Promise<SourceRecord[]> => coldTable('sourceRecords').where('batchId').equals(batchId).toArray()
+export const auditTrail = (batchId?: string): Promise<AuditEntry[]> =>
+  batchId ? coldTable('auditLog').where('batchId').equals(batchId).sortBy('at') : coldTable('auditLog').orderBy('at').toArray()

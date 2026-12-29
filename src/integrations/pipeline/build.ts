@@ -3,7 +3,7 @@ import { newId, type Change, put } from '@/core/store'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, SourceRecord, Transaction, TxClass } from '@/core/types'
 import { knownBalanceId, openingChanges, planOpenings, type EntryChange, type Moved, type OpeningChoice } from '@/data/opening'
 import {
-  balances, changedCounts, clearedBalance, Dec, dec, investmentBook, investmentEntries, keepsToday, onlyAccount, positions, pricedOn, ROUNDING, securityOf, startingCashError, txEffect,
+  balances, clearedBalance, datesOnly, Dec, dec, investmentBook, investmentEntries, keepsToday, onlyAccount, positions, pricedOn, ROUNDING, startingCashError, txEffect,
   type HoldingFact, type Stated,
 } from '@/engine'
 import type { SourceHolding, SourceSecurity } from '@/integrations/core'
@@ -12,7 +12,8 @@ import { same } from './equal'
 import { countOf, entryOf, isTx, isTxValues, noteOf } from './applied'
 import { KnownRows, push, undecided } from './known'
 import { costOfPosition, isPosition, newPosition, settleSteps, startingShares, statedCounts, withClosed, type StatedCount } from './positions'
-import { activityValues, type Progress } from './plan'
+import { activityValues } from './plan'
+import { withFallback, type ImportProgress } from './steps'
 import { reconcileBalance, type StatedBalance, type HeldAmount } from './reconcile'
 import { applyEdits, balanceDate, isDate, mergeRow, messageOf, sourceFields, valuesOf } from './rows'
 import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
@@ -66,26 +67,37 @@ const chosenFields = (e: Edits | undefined): string[] =>
  * What an import tells about the time before it is used only where today's total and share counts stay as they would be
  * without it, or become what the source states. Otherwise only days change, where that is safe, or nothing does.
  */
-export function* buildSteps(input: BuildInput): Generator<Progress, Built> {
-  const full = yield* tryBuild(input, {})
-  const accounts = [...full.corrected.keys()].filter((id) => input.data.accounts.some((a) => a.id === id))
-  if (!accounts.length) return full
-  const { today } = input.plan
-  const plain = yield* tryBuild(input, { off: new Set(accounts) })
-  const misses = (b: Tried, ids: Iterable<string>) => [...ids].filter((id) => !keepsToday(plain.next, b.next, b.corrected.get(id) ?? full.corrected.get(id)!, today) || b.missing.openings.includes(id) !== plain.missing.openings.includes(id))
-  const wrong = misses(full, accounts)
-  if (!wrong.length) return full
-  const name = (id: string) => input.data.accounts.find((a) => a.id === id)!.name
-  const only = new Map(wrong.map((id) => {
-    const changed = changedCounts(plain.next, full.next, full.corrected.get(id)!, today)
-    return [id, new Set(input.data.holdings.filter((h) => h.accountId === id && !changed.has(securityOf(h))).map((h) => h.id))] as const
-  }))
-  const notes = wrong.map((id) => leftAlone(name(id)))
-  const days = yield* tryBuild(input, { only, notes })
-  const still = new Set(misses(days, accounts))
-  return still.size ? yield* tryBuild(input, { off: still, only: new Map([...only].filter(([id]) => !still.has(id))), notes }) : days
+export function* buildSteps(input: BuildInput): Generator<ImportProgress, Built> {
+  const { data, plan: { today } } = input
+  /** The same import without the correction, when there is one. */
+  let plain: Tried | undefined
+  let only = new Map<string, ReadonlySet<string>>()
+  let notes: string[] = []
+  const corrected = (full: Tried) => [...full.corrected.keys()].filter((id) => data.accounts.some((a) => a.id === id))
+  const misses = (b: Tried, full: Tried) => (plain ? corrected(full).filter((id) => !keepsToday(plain!.next, b.next, b.corrected.get(id) ?? full.corrected.get(id)!, today)
+    || b.missing.openings.includes(id) !== plain!.missing.openings.includes(id)) : [])
+  const { result } = yield* withFallback<ImportProgress, Tried>([
+    function* () {
+      const full = yield* tryBuild(input, {})
+      if (corrected(full).length) plain = yield* tryBuild(input, { off: new Set(corrected(full)) })
+      return full
+    },
+    // Only days, in the accounts where the whole correction would change a figure of today.
+    function* ([full]) {
+      const wrong = misses(full, full)
+      only = new Map(wrong.map((id) => [id, datesOnly(data.holdings, plain!.next, full.next, full.corrected.get(id)!, today)]))
+      notes = wrong.map((id) => leftAlone(data.accounts.find((a) => a.id === id)!.name))
+      return yield* tryBuild(input, { only, notes })
+    },
+    // Nothing, where even that would.
+    function* ([full, days]) {
+      const still = new Set(misses(days, full))
+      return yield* tryBuild(input, { off: still, only: new Map([...only].filter(([id]) => !still.has(id))), notes })
+    },
+  ], (b, [full]) => !misses(b, full ?? b).length)
+  return result
 }
-function* tryBuild(input: BuildInput, limits: Limits): Generator<Progress, Tried> {
+function* tryBuild(input: BuildInput, limits: Limits): Generator<ImportProgress, Tried> {
   const { plan, data, now, createId = newId, unattended } = input
   const { batch, source, today } = plan
   const decisions = input.decisions?.items ?? {}

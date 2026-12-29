@@ -81,6 +81,11 @@ export const changedCounts = (without: LedgerData, corrected: LedgerData, { acco
   }
   return out
 }
+/** Holdings of the account whose share counts the correction leaves as they were. Only their days may still be corrected. */
+export const datesOnly = (holdings: Holding[], without: LedgerData, corrected: LedgerData, stated: Stated, today: ISODate): Set<string> => {
+  const changed = changedCounts(without, corrected, stated, today)
+  return new Set(holdings.filter((h) => h.accountId === stated.accountId && !changed.has(securityOf(h))).map((h) => h.id))
+}
 /** Whether today's total and every share count of the account are the same as without the correction, or what its source states. */
 export const keepsToday = (without: LedgerData, corrected: LedgerData, stated: Stated, today: ISODate): boolean => {
   const { accountId } = stated

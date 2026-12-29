@@ -91,7 +91,8 @@ synchronisation that brings nothing new leaves no batch and no records, only its
 the user set while importing. For balances and plan details it is the written row. For holdings it is the
 stated share count, value and cost, with `since` when the same import had all activity from that day on. For rows in review it is the row itself, so that it can be replayed.
 A repeat of a row that is in review elsewhere has the id of that record in `waitsFor`. The types are in
-[`pipeline/types.ts`](../src/integrations/pipeline/types.ts).
+[`pipeline/types.ts`](../src/integrations/pipeline/types.ts). The value is stored without a tag, so code reads it only through `appliedOf` in
+[`pipeline/applied.ts`](../src/integrations/pipeline/applied.ts), which tells the shapes apart.
 
 A record with outcome `removed` and **no** `targetId` was rolled back, or withdrawn by the source while it was still in review. With a
 `targetId`, the source withdrew an entry that was in the ledger.

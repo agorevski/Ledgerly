@@ -10,7 +10,8 @@ import {
   applyImport, balanceConflicts, heldRows, holdingFacts, planImport, previewImport, recognise, reconcileBalance, setPrimarySource, storeSync, type ImportRule,
 } from './index'
 import { buildSteps, type BuildInput } from './build'
-import { planSteps, runSteps } from './plan'
+import { planSteps } from './plan'
+import { runSteps } from './steps'
 import type { PlanInput } from './types'
 import { cleanPayee } from './text'
 

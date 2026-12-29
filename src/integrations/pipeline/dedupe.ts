@@ -1,10 +1,19 @@
 import { addDays, diffDays } from '@/core/dates'
 import type { ISODate, SourceRecord } from '@/core/types'
+import type { SourceTransaction } from '@/integrations/core'
 import { entryOf, heldOf, isTx } from './applied'
 import { same } from './equal'
 import { push, type KnownRows } from './known'
 import { bodyOf, merchantKey, similarText } from './text'
 import type { Candidate, Reason, Target } from './types'
+
+/**
+ * Versions before the pipeline gave each imported row an `importId`: this key followed by `|` and a number for equal rows.
+ * Only rows saved then have one, and a file row still finds such a row by it.
+ */
+export const legacyKey = (accountId: string, t: Pick<SourceTransaction, 'externalId' | 'date' | 'amount' | 'description'>) =>
+  t.externalId ? `fit|${accountId}|${t.externalId}|${t.amount}` : `row|${accountId}|${t.date}|${t.amount}|${t.description.toLowerCase().replace(/\s+/g, ' ').trim()}`
+export const legacyOf = (importId: string) => importId.slice(0, importId.lastIndexOf('|'))
 
 /** An incoming row, reduced to what can be compared. */
 export interface Incoming {

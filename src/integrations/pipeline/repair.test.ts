@@ -20,7 +20,8 @@ import { applyRollback, repairHistory, storeSync } from './index'
 interface Ledger { name?: string; version?: string; seed: number; scene: Scene; data: LedgerData; cold: ColdData }
 const VERSIONS = ['a70a249', '94b0e70', '590ac74']
 const read = (path: string | URL) => JSON.parse(gunzipSync(readFileSync(path)).toString()) as Ledger[]
-const SEEDS = Number(process.env.SEEDS) || 40
+/** The scenes overlap with history.test.ts, so a few are enough by default. SEEDS=40 or more plays the full set. */
+const SEEDS = Number(process.env.SEEDS) || 15
 
 const now = () => snapshot()
 const today = () => {
