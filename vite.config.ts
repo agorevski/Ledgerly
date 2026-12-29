@@ -39,8 +39,7 @@ const documentTools = (): Map<string, string> => {
 
 const TYPES: Record<string, string> = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' }
 
-const documentToolsPlugin = (): Plugin => {
-  const files = documentTools()
+const documentToolsPlugin = (files: Map<string, string>): Plugin => {
   return {
     name: 'ledgerly-document-tools',
     configureServer(server) {
@@ -92,14 +91,15 @@ const contentSecurityPolicy = (): Plugin => ({
   },
 })
 
-const ocrSupport = [...documentTools().keys()].filter((f) => /\/(wasm|standard_fonts)\/[^/]+\.(wasm|js|pfb|ttf)$/.test(f)).map((f) => `/${f}`)
+const tools = documentTools()
+const ocrSupport = [...tools.keys()].filter((f) => /\/(wasm|standard_fonts)\/[^/]+\.(wasm|js|pfb|ttf)$/.test(f)).map((f) => `/${f}`)
 
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   define: { __DOCUMENT_TOOLS__: JSON.stringify({ pdfjs: `/${PDFJS}`, tesseract: `/${TESSERACT}`, ocrSupport }) },
   plugins: [
     react(),
-    documentToolsPlugin(),
+    documentToolsPlugin(tools),
     exposureServer(),
     VitePWA({
       registerType: 'prompt',
@@ -115,9 +115,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        globIgnores: ['**/node_modules/**/*', 'vendor/**'],
+        globIgnores: ['vendor/**'],
         navigateFallback: '/index.html',
-        // The bundled fund data takes the main script past the 2 MiB default.
+        // The bundled fund data, loaded only by the Exposure page, takes its chunk past the 2 MiB default. It is kept for offline use.
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Without this the first visit is uncontrolled, and tools loaded during it would not be kept for offline use.
         clientsClaim: true,
@@ -138,5 +138,5 @@ export default defineConfig({
     // Last, so that it sees everything the others put into the page.
     contentSecurityPolicy(),
   ],
-  test: { environment: 'node', include: ['src/**/*.test.ts', 'tools/**/*.test.ts'] },
+  test: { environment: 'node', include: ['src/**/*.test.{ts,tsx}', 'tools/**/*.test.ts'] },
 })

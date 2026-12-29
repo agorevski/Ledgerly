@@ -1,5 +1,5 @@
 import type { Account, AssetClass, Cents, ExposureDimension, Holding, ISODate, LedgerData } from '@/core/types'
-import { EXPOSURE_KEYS } from '@/data/exposure'
+import { EXPOSURE_KEYS } from '@/data/exposure-keys'
 import { positions } from './investments'
 import { valuesAt } from './ledger'
 
