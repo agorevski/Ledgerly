@@ -10,7 +10,8 @@ what they do not say. For how data gets here, see [financial-data-architecture.m
 - Schema version 3. Version 1 had the tables under [Ledger](#ledger) except `activities`, `balanceSnapshots` and `retirementDetails`, and
   kept purchases and sales in a table `trades`. Version 2 only adds empty tables, so version 1 data is not rewritten. Version 3 moves every
   trade into `activities` once, in the upgrade transaction, with the same id and figures; a sale keeps `method: 'average'`
-  ([`legacy.ts`](../src/core/legacy.ts)). Trades whose holding is missing counted towards nothing and stay in `trades`, which is no longer read.
+  and, as before, sells no more than was held then ([`legacy.ts`](../src/core/legacy.ts)). Trades whose holding is missing, and sales
+  made while nothing was held, counted towards nothing and stay in `trades`, which is no longer read.
 - All tables except `sourceRecords` and `auditLog` are also held in memory. Those two can be large, are read on demand, and must be
   written with `writeFrom()`, or with `commit()` and `{ undoable: false }`.
 - Every write goes through the store, which saves all its changes in one IndexedDB transaction. `commit()` is for edits and shows them before
@@ -145,7 +146,7 @@ pairing key.
 
 A backup is one JSON file with `format: "ledgerly-backup"`, `version: 3` and every table, including original rows. It contains connection
 rows but no pairing key, Plaid keys or access tokens. Version 1 and 2 files are still accepted; their `trades` become activities as in the
-database, and trades whose holding is missing are removed only as part of a repair the user agrees to. A restore checks each field and the references between rows in
+database, and trades whose holding is missing, or sales made while nothing was held, are removed only as part of a repair the user agrees to. A restore checks each field and the references between rows in
 [`validate.ts`](../src/data/export/validate.ts) before anything is replaced. The `targetId` of a source record is not checked, because its entry
 may have been deleted. When every problem can be repaired, a repaired copy is offered ([`repair.ts`](../src/data/export/repair.ts)).
 

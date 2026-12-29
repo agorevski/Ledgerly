@@ -1,7 +1,7 @@
 import { fmtDate, todayISO } from '@/core/dates'
-import { migrateTrades, type LegacyTrade } from '@/core/legacy'
+import { migrateTrades, type LegacyTrade, type TradeMigration } from '@/core/legacy'
 import { COLD, TABLES, defaultSettings, type ColdData } from '@/core/store'
-import type { ISODate, LedgerData, Settings } from '@/core/types'
+import type { Activity, ISODate, LedgerData, Settings } from '@/core/types'
 import { planRepair, type Repair, type RepairStep } from './repair'
 import { checkLegacyTrades, describeTrade, isObj, validateLedger } from './validate'
 
@@ -40,7 +40,8 @@ export const createBackup = (data: LedgerData, cold: ColdData, now: number): str
 
 /**
  * Moves the trades of an older backup into its activities, with the same ids and figures, as the database does when it
- * is upgraded. Trades whose holding is missing counted towards nothing; they are only removed with consent.
+ * is upgraded. Trades that counted towards nothing, because their holding is missing or nothing was held when they
+ * were sold, are only removed with consent.
  */
 const fromTrades = (data: LedgerData, trades: unknown): { errors: string[]; orphans?: RepairStep } => {
   if (trades === undefined) return { errors: [] }
@@ -48,15 +49,26 @@ const fromTrades = (data: LedgerData, trades: unknown): { errors: string[]; orph
   if (errors.length || !Array.isArray(data.holdings) || !Array.isArray(data.activities)) return { errors }
   const rows = trades as LegacyTrade[]
   const holdings = data.holdings.filter((h) => isObj(h) && typeof h.id === 'string')
-  const { activities, orphans } = migrateTrades(rows, holdings, data.activities.flatMap((a) => (isObj(a) ? [a.id] : [])))
+  let moved: TradeMigration
+  try {
+    moved = migrateTrades(rows, holdings, data.activities.filter(isObj) as unknown as Activity[])
+  } catch {
+    return { errors: ['The investment activities are damaged, so the trades cannot be moved into them.'] }
+  }
+  const { activities, orphans, skipped } = moved
   data.activities = [...data.activities, ...activities]
-  if (!orphans.length) return { errors: [] }
+  if (!orphans.length && !skipped.length) return { errors: [] }
   const name = (t: LegacyTrade) => describeTrade(t as unknown as Record<string, unknown>, rows.indexOf(t))
+  const gone = [...orphans, ...skipped].sort((a, b) => rows.indexOf(a) - rows.indexOf(b))
   return {
-    errors: orphans.map((t) => `${name(t)} refers to a holding that is not in the backup ("${t.holdingId}").`),
+    errors: gone.map((t) => orphans.includes(t)
+      ? `${name(t)} refers to a holding that is not in the backup ("${t.holdingId}").`
+      : `${name(t)} never counted, because ${t.kind === 'sell' ? 'nothing was held when it was sold' : 'it bought no shares'}.`),
     orphans: {
-      text: 'Removed, because the holding is missing. These trades are not part of any balance now',
-      items: orphans.map((t) => `${name(t)}: ${t.kind === 'buy' ? 'bought' : 'sold'} ${t.shares} at ${(t.price / 100).toFixed(2)} on ${fmtDate(t.date)}`),
+      text: orphans.length && skipped.length ? 'Removed, because the holding is missing or nothing was held. These trades are not part of any balance now'
+        : orphans.length ? 'Removed, because the holding is missing. These trades are not part of any balance now'
+        : 'Removed, because nothing was held. These trades were never part of any balance',
+      items: gone.map((t) => `${name(t)}: ${t.kind === 'buy' ? 'bought' : 'sold'} ${t.shares} at ${(t.price / 100).toFixed(2)} on ${fmtDate(t.date)}`),
     },
   }
 }

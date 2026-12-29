@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import { create } from 'zustand'
-import type { ColdTable, Holding, LedgerData, Settings, TableName, Tables, WidgetId } from './types'
+import type { Activity, ColdTable, Holding, LedgerData, Settings, TableName, Tables, WidgetId } from './types'
 import { migrateTrades, type LegacyTrade } from './legacy'
 import { configureMoney } from './money'
 
@@ -36,8 +36,8 @@ class LedgerDB extends Dexie {
       const trades = (await tx.table(LEGACY_TRADES).toArray()) as LegacyTrade[]
       if (!trades.length) return
       const holdings = (await tx.table('holdings').toArray()) as Holding[]
-      const ids = (await tx.table('activities').toCollection().primaryKeys()) as string[]
-      const { activities, done } = migrateTrades(trades, holdings, ids)
+      const existing = (await tx.table('activities').toArray()) as Activity[]
+      const { activities, done } = migrateTrades(trades, holdings, existing)
       await tx.table('activities').bulkAdd(activities)
       await tx.table(LEGACY_TRADES).bulkDelete(done)
     })

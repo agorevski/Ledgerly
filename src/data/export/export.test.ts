@@ -244,6 +244,13 @@ describe('trades in backups before version 3', () => {
     expect(r.repaired.steps[0].items[0]).toMatch(/^Trade 2 \(t2\): bought 2.5 at 10.00 on /)
     expect(r.repaired.data.activities.map((a) => a.id)).toEqual(['t1'])
   })
+  test('one sold while nothing was held is removed only by a repair the user agrees to, and a sale is cut to what was held', () => {
+    const r = restore([{ ...buy, id: 't0', kind: 'sell', date: '2026-01-01' }, buy, { ...buy, id: 't2', kind: 'sell', shares: 4, fee: 0 }])
+    if (r.ok || !r.repaired) throw new Error('expected a repair')
+    expect(r.errors).toEqual(['Trade 1 (t0) never counted, because nothing was held when it was sold.'])
+    expect(r.repaired.steps[0].items[0]).toMatch(/^Trade 1 \(t0\): sold 2.5 at 10.00 on /)
+    expect(r.repaired.data.activities.map((a) => [a.id, a.quantity, a.cash])).toEqual([['t1', '2.5', -2525], ['t2', '2.5', 2500]])
+  })
 })
 
 test('CSV export guards formulas and writes one line per split', () => {

@@ -15,7 +15,8 @@ test('upgrading from version 1 keeps existing data, and moves trades into activi
   await v1.table('holdings').put({ id: 'h', accountId: 'inv', symbol: 'A', name: 'A', assetClass: 'us-stock', color: '', prices: [] })
   const buy = { id: 't1', holdingId: 'h', date: '2026-01-02', kind: 'buy', shares: 3, price: 1250.5, fee: 10 }
   const orphan = { ...buy, id: 't2', holdingId: 'gone' }
-  await v1.table('trades').bulkPut([buy, { ...buy, id: 't3', kind: 'sell', shares: 1, fee: 0 }, orphan])
+  const early = { ...buy, id: 't0', date: '2026-01-01', kind: 'sell' }
+  await v1.table('trades').bulkPut([early, buy, { ...buy, id: 't3', kind: 'sell', shares: 1, fee: 0 }, orphan])
   v1.close()
   const s = useLedger.getState
   await s().load()
@@ -25,8 +26,8 @@ test('upgrading from version 1 keeps existing data, and moves trades into activi
     { id: 't1', accountId: 'inv', holdingId: 'h', date: '2026-01-02', kind: 'buy', quantity: '3', price: '12.505', fee: 10, cash: -3762, createdAt: 0 },
     { id: 't3', accountId: 'inv', holdingId: 'h', date: '2026-01-02', kind: 'sell', quantity: '1', price: '12.505', fee: 0, cash: 1251, method: 'average', createdAt: 0 },
   ])
-  // A trade whose holding is missing counted towards nothing. It stays where it was, unread.
-  expect(await new Dexie('ledgerly').open().then(async (db) => { const rows = await db.table('trades').toArray(); db.close(); return rows })).toEqual([orphan])
+  // A trade whose holding is missing counted towards nothing, nor did a sale before anything was held. They stay where they were, unread.
+  expect(await new Dexie('ledgerly').open().then(async (db) => { const rows = await db.table('trades').toArray(); db.close(); return rows })).toEqual([early, orphan])
   await s().replaceAll({ ...s(), rules: [] })
 })
 test('commit, undo and redo persist across reload', async () => {
