@@ -1,4 +1,5 @@
 import type { ActivityKind, Cents, Decimal, ISODate, Security } from '@/core/types'
+import { byDate } from '@/core/dates'
 import { detectDateOrder, parseDate, tidy } from './dates'
 import { balancesFollow, balanceSteps } from '../core/balances'
 import { Doubts } from '../core/doubts'
@@ -40,7 +41,7 @@ const closingCash = (rows: CashRow[]): CashRow | undefined => {
   if (new Set(rows.map((r) => r.currency)).size > 1) return undefined
   const found = new Map<string, CashRow>()
   for (const order of [rows, [...rows].reverse()]) {
-    const list = [...order].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    const list = [...order].sort(byDate)
     const follows = balanceSteps(list).every((s) => s.expected === undefined || s.expected === s.at.balance)
     const last = follows && list.findLast((r, i) => r.balance !== undefined && list[i + 1]?.date !== r.date)
     if (last) found.set(`${last.date}|${last.balance}`, last)

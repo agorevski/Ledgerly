@@ -2,7 +2,7 @@ import { ArrowLeft, Minus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { href, openTransaction, save, useLedgerData, usePageTitle, useToday } from '@/app'
 import { GoalScene, Legend, LineChart, type LineSeries } from '@/charts'
-import { fmtDate, fmtMonthYear, monthOf } from '@/core/dates'
+import { byDate, fmtDate, fmtMonthYear, monthOf } from '@/core/dates'
 import { money0 } from '@/core/money'
 import { put } from '@/core/store'
 import type { Goal } from '@/core/types'
@@ -112,7 +112,7 @@ function History({ goal, open }: { goal: Goal; open: OpenDialog }) {
   const [shown, setShown] = useState(PAGE)
   const rows = useMemo(() => {
     let total = goal.startingAmount
-    return [...goal.contributions].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((c) => ({ c, total: (total += c.amount) })).reverse()
+    return [...goal.contributions].sort(byDate).map((c) => ({ c, total: (total += c.amount) })).reverse()
   }, [goal])
   const remove = (c: Contribution) =>
     save('Delete goal entry', [put('goals', { ...goal, contributions: goal.contributions.filter((x) => x.id !== c.id) })], { undo: 'Entry deleted' })

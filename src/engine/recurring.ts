@@ -1,4 +1,4 @@
-import { addDays, addMonths, addMonthsToMonth, diffDays, monthEnd, monthOf, monthStart, monthsBetween, parts, toDate } from '@/core/dates'
+import { addDays, addMonths, addMonthsToMonth, byDate, diffDays, monthEnd, monthOf, monthsBetween, monthStart, parts, toDate } from '@/core/dates'
 import type { Cents, Frequency, ISODate, LedgerData, Recurring, Transaction } from '@/core/types'
 import { classifyFlow, kindLookup } from './flows'
 import { isDebt } from './ledger'
@@ -67,7 +67,7 @@ export const occurrences = (data: LedgerData, from: ISODate, to: ISODate): Occur
   const posted = postedKeys(data)
   return data.recurring
     .flatMap((r) => occurrenceDates(r, from, to).filter((d) => !posted.has(`${r.id}|${d}`)).map((date) => ({ recurring: r, date })))
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .sort(byDate)
 }
 
 /** The item moved past `after` (default: its nextDate). May land after endDate, which means it has finished. */

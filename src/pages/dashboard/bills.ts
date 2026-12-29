@@ -1,4 +1,4 @@
-import { addDays, monthEnd, monthOf, monthStart } from '@/core/dates'
+import { addDays, byDate, monthEnd, monthOf, monthStart } from '@/core/dates'
 import type { Cents, ISODate, ISOMonth, LedgerData, Recurring, Transaction } from '@/core/types'
 import { classifyFlow, EARLIEST, isBill, kindLookup, occurrenceDate, occurrences } from '@/engine'
 
@@ -37,7 +37,7 @@ export const billsOfMonth = (data: LedgerData, month: ISOMonth): BillRow[] => {
     const date = occurrenceDate(t)
     return monthOf(date) === month ? [{ key: t.id, name: t.payee, amount: t.amount, date, transaction: t }] : []
   })
-  return [...unpaid(data, monthStart(month), monthEnd(month)), ...paid.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))]
+  return [...unpaid(data, monthStart(month), monthEnd(month)), ...paid.sort(byDate)]
 }
 
 export const totalOf = (rows: BillRow[]): Cents => rows.reduce((s, r) => s + r.amount, 0)

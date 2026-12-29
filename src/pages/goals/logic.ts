@@ -1,4 +1,4 @@
-import { fmtMonthYear, monthOf } from '@/core/dates'
+import { byDate, fmtMonthYear, monthOf } from '@/core/dates'
 import { del, put, type Change } from '@/core/store'
 import type { Cents, Goal, Scenario } from '@/core/types'
 import { plural } from '@/core/text'
@@ -55,7 +55,7 @@ export const lowestSaved = (g: Goal): Cents =>
 
 export const withContribution = (g: Goal, c: Contribution): Goal => ({
   ...g,
-  contributions: [...g.contributions.filter((x) => x.id !== c.id), c].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)),
+  contributions: [...g.contributions.filter((x) => x.id !== c.id), c].sort(byDate),
 })
 
 /** Rows to save when an active goal swaps places with its neighbour. */
