@@ -1,4 +1,6 @@
-import type { Category } from '@/core/types'
+import { del, put, type Change } from '@/core/store'
+import type { Category, LedgerData } from '@/core/types'
+import { ruleKey } from '@/integrations/pipeline/classify'
 
 const expense = (id: string, name: string, icon: string, color: string): Category => ({ id, name, kind: 'expense', icon, color })
 const income = (id: string, name: string, icon: string, color: string): Category => ({ id, name, kind: 'income', icon, color })
@@ -31,3 +33,33 @@ const DEFAULTS: readonly Category[] = [
 ]
 
 export const defaultCategories = (): Category[] => DEFAULTS.map((c) => ({ ...c }))
+
+/** Moves everything from one category to another and deletes the first, as one batch. */
+export const mergeCategory = (data: LedgerData, from: string, to: string): Change[] => {
+  const out: Change[] = []
+  for (const t of data.transactions) {
+    const inSplits = t.splits?.some((s) => s.categoryId === from)
+    if (t.categoryId !== from && !inSplits) continue
+    out.push(put('transactions', {
+      ...t, ...(t.categoryId === from ? { categoryId: to } : {}),
+      ...(inSplits ? { splits: t.splits!.map((s) => (s.categoryId === from ? { ...s, categoryId: to } : s)) } : {}),
+    }))
+  }
+  for (const r of data.recurring) if (r.categoryId === from) out.push(put('recurring', { ...r, categoryId: to }))
+  let target = data.budgets.find((b) => b.categoryId === to)
+  for (const b of data.budgets.filter((x) => x.categoryId === from)) {
+    if (!target) out.push(put('budgets', (target = { ...b, categoryId: to })))
+    else {
+      if (target.period === b.period) out.push(put('budgets', (target = { ...target, amount: target.amount + b.amount })))
+      out.push(del('budgets', b.id))
+    }
+  }
+  const kept = new Set(data.rules.filter((r) => r.categoryId === to).map((r) => ruleKey(r)))
+  for (const r of data.rules) {
+    if (r.categoryId !== from) continue
+    out.push(kept.has(ruleKey(r)) ? del('rules', r.id) : put('rules', { ...r, categoryId: to }))
+    kept.add(ruleKey(r))
+  }
+  out.push(del('categories', from))
+  return out
+}

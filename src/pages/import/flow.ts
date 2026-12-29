@@ -6,11 +6,11 @@ import { createTemplate, LIMITS, type ColumnMapping, type ImportError, type Insp
 import type { AmountSign } from '@/integrations/formats/signs'
 import type { PdfProgress, PdfReview } from '@/integrations/pdf/types'
 import {
-  applyImport, MANUAL, planImport, planReview, type AccountChoice, type Decision, type Decisions, type ImportPlan, type ImportReport, type ImportSource,
+  applyImport, isUnnamed, MANUAL, nameAccounts, planImport, planReview, type AccountChoice, type Decision, type Decisions, type ImportPlan, type ImportReport, type ImportSource,
 } from '@/integrations/pipeline'
 import type { ManualImportProvider } from '@/integrations/providers/manual'
 import { save } from '@/app'
-import { dateOrderOf, isUnnamed, nameAccounts, needsMapping, settleStatement, type Fixes, type Mark } from './logic'
+import { dateOrderOf, needsMapping, settleStatement, type Fixes, type Mark } from './logic'
 import { signDoubt, type SignQuestion } from './signs'
 
 export type Stage =

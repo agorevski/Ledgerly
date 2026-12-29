@@ -4,11 +4,11 @@ import { useShallow } from 'zustand/react/shallow'
 import { money } from '@/core/money'
 import { del, newId, put, useLedger } from '@/core/store'
 import type { Rule, TextTest, TxClass } from '@/core/types'
-import { orderRules } from '@/integrations/pipeline'
+import { orderRules, ruleMatches } from '@/integrations/pipeline'
 import { Button, Card, CategoryIcon, Checkbox, Dialog, EmptyState, IconButton, Masked, MoneyInput, Select, TextField, useMoneyText } from '@/ui'
 import { save } from '@/app'
 import '../integrations/integrations.css'
-import { buildRule, moveRule, ruleErrors, ruleForm, ruleMatches, type RuleForm } from './logic'
+import { buildRule, moveRule, ruleErrors, ruleForm, type RuleForm } from './logic'
 
 const TYPES: Record<TxClass, string> = {
   income: 'Income', expense: 'Expense', transfer: 'Transfer', investment: 'Investment', dividend: 'Dividend', interest: 'Interest', tax: 'Tax', fee: 'Fee',

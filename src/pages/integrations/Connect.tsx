@@ -5,10 +5,10 @@ import { useLedger } from '@/core/store'
 import type { AccountKind, Connection, Institution } from '@/core/types'
 import { plural } from '@/core/text'
 import { ProviderError, type ConnectAdvice, type IntegrationProvider, type SourceAccountInfo } from '@/integrations/core'
-import { connectAccounts, linkSource, suggestAccounts, type AccountChoice } from '@/integrations/pipeline'
+import { connectAccounts, linkSource, releaseHeld, suggestAccounts, type AccountChoice } from '@/integrations/pipeline'
 import { AccountIcon, Button, Checkbox, Dialog, Money, Select, toast } from '@/ui'
 import { KIND_LABEL } from '../accounts/shared'
-import { messageOf, releaseHeld, synchronise } from './actions'
+import { messageOf, synchronise } from './actions'
 
 const current = (id: string) => useLedger.getState().connections.find((c) => c.id === id)
 type Bank = Pick<Institution, 'name' | 'kind'>
