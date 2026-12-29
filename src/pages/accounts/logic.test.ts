@@ -4,7 +4,7 @@ import type { Account, Holding, LedgerData, Trade } from '@/core/types'
 import { validateLedger } from '@/data/export/backup'
 import { balances, clearedBalance } from '@/engine'
 import { account, goal, ledger, rec, tx } from '@/engine/fixtures'
-import { baseDate, finishReconcile, numberText, parseNumber, planDelete, reconcile, toAccount, type AccountForm } from './logic'
+import { finishReconcile, numberText, parseNumber, planDelete, reconcile, toAccount, type AccountForm } from './logic'
 
 const apply = (data: LedgerData, changes: Change[]): LedgerData => {
   const next = structuredClone(data) as unknown as Record<string, { id: string }[]>
@@ -98,12 +98,6 @@ describe('reconcile', () => {
     const past = { ...data, accounts: data.accounts.map((a) => ({ ...a, reconciledThrough: '2026-02-28' })) }
     expect(reconcile(past, 'sav', { date: D, ending: 0 }, {}).items.map((i) => i.tx.id)).not.toContain(t.id)
   })
-})
-
-it('starts comparisons the day before the range, but not before any history', () => {
-  expect(baseDate(data, '2026-02-01', D)).toBe('2026-01-31')
-  expect(baseDate(data, '2020-01-01', D)).toBe('2024-01-01')
-  expect(baseDate(data, '2020-01-01', D, (a) => a.id === 'chk')).toBe('2025-01-01')
 })
 
 it('parses decimals typed by people', () => {

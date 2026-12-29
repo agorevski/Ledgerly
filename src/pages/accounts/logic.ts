@@ -1,9 +1,8 @@
-import { addDays, diffDays } from '@/core/dates'
 import { decimalOf, parseNumber as parse } from '@/core/number'
 import { del, put, useLedger, type Change } from '@/core/store'
 import { knownBalanceId } from '@/data/opening'
 import type { Account, AccountKind, Cents, ISODate, LedgerData, Recurring, Rule, ScenarioItem, Transaction } from '@/core/types'
-import { isDebt, register, trackedFrom, type RegisterRow, type Step } from '@/engine'
+import { isDebt, register, type RegisterRow } from '@/engine'
 
 const ledgerLocale = () => useLedger.getState().settings.locale
 /** parseNumber from core, reading ambiguous separators as the ledger locale does. */
@@ -15,25 +14,8 @@ export const numberText = (n: number, locale = ledgerLocale()): string => {
   return (s.includes('e') ? n.toFixed(12).replace(/\.?0+$/, '') : s).replace('.', decimalOf(locale))
 }
 
-/** Days for short ranges, weeks up to two years or so, then months. */
-export const stepFor = (from: ISODate, to: ISODate): Step => {
-  const days = diffDays(from, to)
-  return days <= 120 ? 'day' : days <= 800 ? 'week' : 'month'
-}
-
-/**
- * First date to chart and compare from: the close of the day before the range, so that the first day's
- * activity counts as change, but never before the accounts have any history.
- */
-export const baseDate = (data: LedgerData, start: ISODate, end: ISODate, match: (a: Account) => boolean = () => true): ISODate => {
-  const ids = new Set(data.accounts.filter(match).map((a) => a.id))
-  let first = end
-  const tracked = trackedFrom(data, match)
-  if (tracked && tracked < first) first = tracked
-  for (const t of data.transactions) if (t.date < first && (ids.has(t.accountId) || (t.toAccountId && ids.has(t.toAccountId)))) first = t.date
-  const before = addDays(start, -1)
-  return before > first ? before : first
-}
+/** Kept for the investments page, which still imports them from here. */
+export { baseDate, stepFor } from '@/engine'
 
 /** What a typed balance means for the ledger: debts are typed as a positive amount owed. */
 export const signed = (kind: AccountKind, typed: Cents): Cents => (isDebt(kind) && typed ? -typed : typed)

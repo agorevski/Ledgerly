@@ -1,7 +1,7 @@
 import { addDays, addMonths, addMonthsToMonth, diffDays, fmtDate, fmtDay, fmtMonth, fmtMonthShort, fmtMonthYear, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
 import type { Account, AccountKind, Cents, ISODate, ISOMonth, LedgerData, Transaction } from '@/core/types'
 import {
-  byCategory, byDay, byMerchant, byMonth, investmentReturn, investmentSeries, isDebt, isLiquid, lines, netWorth, netWorthSeries, payeeKey, previousRange, savingsRate, summary, trackedFrom, trackedValues, txEffect, valuesAt, worthChange, type Changed, type WorthChange,
+  byCategory, byDay, byMerchant, byMonth, baseDate, investmentReturn, investmentSeries, isDebt, isLiquid, lines, netWorth, netWorthMonths, netWorthSeries, payeeKey, previousRange, savingsRate, summary, txEffect, valuesAt, worthChange, type Changed, type WorthChange, type WorthMonth,
   type CategoryGroup, type Filter, type MerchantGroup, type MonthSummary, type NetWorthPoint, type Summary,
 } from '@/engine'
 import { csvText } from '@/data/export/csv'
@@ -206,30 +206,14 @@ export const categoryChanges = (now: CategoryGroup[], before: CategoryGroup[]): 
 
 /* Net worth */
 
-/** The first day there is anything to measure, so that opening balances do not look like growth. */
-const measuredFrom = (data: LedgerData, from: ISODate) => {
-  const opened = trackedFrom(data)
-  const start = addDays(from, -1)
-  return opened && opened > start ? opened : start
-}
-export interface NetWorthReport { start: NetWorthPoint; end: NetWorthPoint; change: WorthChange; months: (Bucket & NetWorthPoint & { change: Cents; tracked: Cents })[]; accounts: (Changed & { account: Account })[] }
+export interface NetWorthReport { start: NetWorthPoint; end: NetWorthPoint; change: WorthChange; months: (Bucket & WorthMonth)[]; accounts: (Changed & { account: Account })[] }
 export const netWorthReport = (all: LedgerData, span: Span, accountId?: string): NetWorthReport => {
   const data = accountId ? { ...all, accounts: all.accounts.filter((a) => a.id === accountId) } : all
-  const from = measuredFrom(data, span.from)
-  const start = netWorth(data, from < span.to ? from : span.to)
-  const list = months(span).filter((b) => b.to >= start.date)
-  const entered = trackedValues(data).filter((t) => data.accounts.some((a) => a.id === t.accountId))
-  let before = start
-  const rows = list.map((b) => {
-    const p = netWorth(data, b.to)
-    const tracked = entered.reduce((s, t) => s + (t.date > before.date && t.date <= p.date ? t.amount : 0), 0)
-    const row = { ...b, ...p, tracked, change: p.net - before.net - tracked }
-    before = p
-    return row
-  })
+  const { start, months: rows } = netWorthMonths(data, span.from, span.to)
+  const list = new Map(months(span).map((b) => [b.key, b]))
   const change = worthChange(data, start.date, span.to)
   return {
-    start, end: netWorth(data, span.to), months: rows, change,
+    start, end: netWorth(data, span.to), months: rows.map((r) => ({ ...list.get(r.month)!, ...r })), change,
     accounts: data.accounts.map((account, i) => ({ account, ...change.accounts[i] })).filter((r) => r.start || r.end).sort((x, y) => Math.abs(y.end) - Math.abs(x.end)),
   }
 }
@@ -294,18 +278,19 @@ export const annualReview = (data: LedgerData, year: number, today: ISODate): An
   const days = start <= to ? byDay(data, { from: start, to }) : []
   const spent = new Set(lines(data, span).filter((l) => l.type === 'expense').map((l) => l.date))
   const busiest = days.reduce<(typeof days)[number] | undefined>((m, d) => (d.expenses > (m?.expenses ?? 0) ? d : m), undefined)
-  const worthFrom = measuredFrom(data, from)
+  const measured = baseDate(data, from, to)
+  const worthFrom = measured < to ? measured : to
   const debts = data.accounts.map((a) => isDebt(a.kind))
   const owed = (v: Cents[]) => v.reduce((s, x, i) => s + (debts[i] ? Math.max(0, -x) : 0), 0)
-  const [a, b] = valuesAt(data, [worthFrom < to ? worthFrom : to, to])
+  const [a, b] = valuesAt(data, [worthFrom, to])
   const full = list.filter((m) => m.income || m.expenses)
-  const change = worthChange(data, worthFrom < to ? worthFrom : to, to)
+  const change = worthChange(data, worthFrom, to)
   return {
     span, soFar: to < `${year}-12-31`,
     previous: covered(before, first) === 'full' ? { span: before, totals: summary(data, before) } : null,
     totals: summary(data, span), months: list, categories: byCategory(data, span), merchants: byMerchant(data, span),
     purchases: data.transactions.filter((t) => t.type === 'expense' && !t.recurringId && t.amount > 0 && t.date >= from && t.date <= to).sort((x, y) => y.amount - x.amount).slice(0, 5),
-    netWorth: { start: netWorth(data, worthFrom < to ? worthFrom : to), end: netWorth(data, to), points: netWorthSeries(data, worthFrom < to ? worthFrom : to, to, 'week'), change },
+    netWorth: { start: netWorth(data, worthFrom), end: netWorth(data, to), points: netWorthSeries(data, worthFrom, to, 'week'), change },
     debt: { start: owed(a), end: owed(b), tracked: owed(change.accounts.map((c) => c.tracked)) },
     goals: data.goals.reduce((s, g) => s + g.contributions.reduce((n, c) => n + (c.date >= from && c.date <= to ? c.amount : 0), 0), 0),
     bestMonth: full.length > 1 ? full.reduce((m, x) => (x.net > m.net ? x : m)) : undefined,

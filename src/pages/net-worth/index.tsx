@@ -2,12 +2,11 @@ import { Plus, Scale } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { HeaderControls, href, navigate, RangePicker, useLedgerData, useRange, useToday } from '@/app'
 import { Legend, LineChart } from '@/charts'
-import { addDays, fmtDate, fmtMonth, monthOf, monthStart } from '@/core/dates'
+import { fmtDate, fmtMonth, monthOf, monthStart } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Cents } from '@/core/types'
-import { changeRatio, netWorthSeries, trackedValues, worthChange, type Changed } from '@/engine'
+import { baseDate, changeRatio, netWorthMonths, netWorthSeries, stepFor, worthChange, type Changed } from '@/engine'
 import { AccountIcon, Button, Card, EmptyState, Money, Segmented, Stat, usePrivacy } from '@/ui'
-import { baseDate, stepFor } from '../accounts/logic'
 import { Change, EstimateNote, GROUPS, inOrder, TrackedNote } from '../accounts/shared'
 import './net-worth.css'
 
@@ -32,17 +31,7 @@ export default function NetWorthPage() {
     }).filter((g) => g.accounts.length)
   }, [data, change])
 
-  const months = useMemo(() => {
-    const first = baseDate(data, '1970-01-02', end)
-    // Starts at the close of the month before, so the first month has something to compare with.
-    const points = netWorthSeries(data, addDays(monthStart(monthOf(range.start)), -1), end, 'month')
-    const entered = trackedValues(data)
-    return points.map((p, i) => {
-      const before = points[i - 1]
-      const tracked = before ? entered.reduce((s, t) => s + (t.date > before.date && t.date <= p.date ? t.amount : 0), 0) : 0
-      return { ...p, tracked, change: i && before.date >= first ? p.net - before.net - tracked : null }
-    }).slice(1).filter((p) => p.date >= first).reverse()
-  }, [data, range.start, end])
+  const months = useMemo(() => netWorthMonths(data, monthStart(monthOf(range.start)), end).months.reverse(), [data, range.start, end])
 
   if (!data.accounts.length) return (
     <div className="page wl-page">
@@ -123,8 +112,8 @@ export default function NetWorthPage() {
                 <tbody>
                   {visible.map((m) => (
                     <tr key={m.date}>
-                      <td className="nw-month">{fmtMonth(monthOf(m.date))}</td><td className="t-right nw-wide"><Money value={m.assets} precision="whole" /></td><td className="t-right nw-wide"><Money value={m.liabilities} precision="whole" /></td>
-                      <td className="t-right strong"><Money value={m.net} precision="whole" /></td><td className="t-right">{m.change !== null && <><Money value={m.change} tone="auto" sign="always" precision="whole" /><TrackedNote value={m.tracked}>{''}</TrackedNote></>}</td>
+                      <td className="nw-month">{fmtMonth(m.month)}</td><td className="t-right nw-wide"><Money value={m.assets} precision="whole" /></td><td className="t-right nw-wide"><Money value={m.liabilities} precision="whole" /></td>
+                      <td className="t-right strong"><Money value={m.net} precision="whole" /></td><td className="t-right"><Money value={m.change} tone="auto" sign="always" precision="whole" /><TrackedNote value={m.tracked}>{''}</TrackedNote></td>
                     </tr>
                   ))}
                 </tbody>
