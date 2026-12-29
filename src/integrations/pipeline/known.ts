@@ -12,6 +12,8 @@ import type { AppliedEntry, ImportAudit, ImportSource, UndoEntry } from './types
 /** A pending charge can take weeks to post, and an entry can move by a few days, so more than the exact period is read. */
 const MARGIN = 45
 const HIGH = '\uffff'
+/** Records of one source, optionally of one period: their fingerprints begin with the source and the date. */
+export const ofSource = (sourceAccountId: string, from = '', to = '') => coldTable('sourceRecords').where('fingerprint').between(sourceAccountId + '|' + from, sourceAccountId + '|' + to + HIGH)
 
 /** Rolled-back rows lose their target. A row the source removed keeps it. */
 export const isUndone = (r: SourceRecord) => r.outcome === 'removed' && r.targetId === undefined
@@ -83,7 +85,7 @@ export const loadKnown = async (batch: SourceBatch, source: ImportSource, data: 
   const dates = [...dated, ...batch.retirement.map((r) => r.asOf)].filter((d) => /^\d{4}-\d\d-\d\d$/.test(d))
   const found = new Map<string, SourceRecord>()
   const keep = (rows: SourceRecord[]) => { for (const r of rows) found.set(r.id, r) }
-  const range = (id: string, from: string, to: string) => table.where('fingerprint').between(id + '|' + from, id + '|' + to + HIGH).toArray()
+  const range = (id: string, from: string, to: string) => ofSource(id, from, to).toArray()
   /** The same in pieces of two months, so that reading years of daily updates does not hold up the page. */
   const pieces = async (id: string, from: string, to: string, fits: (r: SourceRecord) => boolean = () => true) => {
     for (let day = from; day <= to; day = addDays(day, 60)) {

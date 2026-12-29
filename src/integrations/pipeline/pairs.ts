@@ -105,7 +105,7 @@ export const pairTransactions = (from: Transaction[], into: Transaction[], a: st
 }
 
 /** An investment entry whichever table it is in. */
-export interface Held { id: string; row: Activity; trade?: Trade }
+export interface InvestmentRow { id: string; row: Activity; trade?: Trade }
 export const tradeAsActivity = (t: Trade, accountId: string): Activity => {
   const gross = Math.round(t.shares * t.price)
   return {
@@ -119,12 +119,12 @@ const agree = <T>(x: T | undefined, y: T | undefined) => x === undefined || y ==
 /** Everything two rows of one event cannot disagree about. */
 const compatible = (x: Activity, y: Activity) => agree(num(x.ratio), num(y.ratio)) && agree(x.direction, y.direction)
 
-export const pairInvestments = (from: Held[], into: Held[]): Found<Held>[] => {
-  const slots = new Slots<Held>()
-  const exact = ({ row: r }: Held) => JSON.stringify([r.date, r.kind, r.cash, r.holdingId, r.kind === 'split' && r.ratio ? '' : num(r.quantity)])
-  const whole = (h: Held) => JSON.stringify([exact(h), exactText(h.row.description ?? ''), h.row.contribution, h.row.fee])
+export const pairInvestments = (from: InvestmentRow[], into: InvestmentRow[]): Found<InvestmentRow>[] => {
+  const slots = new Slots<InvestmentRow>()
+  const exact = ({ row: r }: InvestmentRow) => JSON.stringify([r.date, r.kind, r.cash, r.holdingId, r.kind === 'split' && r.ratio ? '' : num(r.quantity)])
+  const whole = (h: InvestmentRow) => JSON.stringify([exact(h), exactText(h.row.description ?? ''), h.row.contribution, h.row.fee])
   /** The same shares of the same thing moving the same way, or for rows without shares the same cash. */
-  const loose = ({ row: r }: Held, date: ISODate) => {
+  const loose = ({ row: r }: InvestmentRow, date: ISODate) => {
     const what = r.kind === 'split' && r.holdingId ? 'split' : r.quantity && r.holdingId ? `${FAMILY[r.kind] ?? r.kind}|${num(r.quantity)}` : r.cash ? `${r.kind}|cash|${r.cash}` : undefined
     return what && `${date}|${r.holdingId}|${what}`
   }
@@ -209,9 +209,9 @@ export const combineTransactions = (from: Transaction, into: Transaction, choice
 
 const TERMS = ['kind', 'date', 'settlementDate', 'price', 'fee', 'cash'] as const
 /** Positions worked out from a statement give way to an entry that says what happened. */
-const derived = (h: Held) => h.id.startsWith('position-')
+const derived = (h: InvestmentRow) => h.id.startsWith('position-')
 
-export const combineInvestments = (from: Held, into: Held, choices: MergeValueChoices, known: KnownRows): Combined<Held> => {
+export const combineInvestments = (from: InvestmentRow, into: InvestmentRow, choices: MergeValueChoices, known: KnownRows): Combined<InvestmentRow> => {
   const differences: MergeDifference[] = []
   const lost: MergePair['lost'] = []
   // An activity can say everything a trade can, and sales can only name activities as their lots.
@@ -243,11 +243,11 @@ export const combineInvestments = (from: Held, into: Held, choices: MergeValueCh
 }
 
 /** Entries of an account's holdings and cash. A trade with the same id as an activity is the older copy of it. */
-export const investmentsOf = (data: LedgerData, accountId: string, holdingOf: (id: string) => string, into: string): Held[] => {
+export const investmentsOf = (data: LedgerData, accountId: string, holdingOf: (id: string) => string, into: string): InvestmentRow[] => {
   const mine = new Map(data.holdings.filter((h) => h.accountId === accountId).map((h) => [h.id, h]))
   const newer = new Set(data.activities.map((a) => a.id))
   return [
-    ...data.trades.filter((t) => mine.has(t.holdingId) && !newer.has(t.id)).map((t): Held => ({ id: t.id, row: tradeAsActivity({ ...t, holdingId: holdingOf(t.holdingId) }, into), trade: { ...t, holdingId: holdingOf(t.holdingId) } })),
-    ...data.activities.filter((a) => a.accountId === accountId).map((a): Held => ({ id: a.id, row: { ...a, accountId: into, ...(a.holdingId ? { holdingId: holdingOf(a.holdingId) } : {}) } })),
+    ...data.trades.filter((t) => mine.has(t.holdingId) && !newer.has(t.id)).map((t): InvestmentRow => ({ id: t.id, row: tradeAsActivity({ ...t, holdingId: holdingOf(t.holdingId) }, into), trade: { ...t, holdingId: holdingOf(t.holdingId) } })),
+    ...data.activities.filter((a) => a.accountId === accountId).map((a): InvestmentRow => ({ id: a.id, row: { ...a, accountId: into, ...(a.holdingId ? { holdingId: holdingOf(a.holdingId) } : {}) } })),
   ].sort((p, q) => (p.row.date < q.row.date ? -1 : p.row.date > q.row.date ? 1 : 0))
 }

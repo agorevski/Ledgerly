@@ -373,7 +373,7 @@ function* draftRows(c: Ctx, matches: Map<string, Match>, partial: Map<string, Ta
       const { record, target } = match
       if (match.reason === 'waiting' && record) item.heldBy = record.id
       item.repeat = match.reason === 'waiting' || match.reason === 'declined' || (!!record && record.externalId === row.externalId && record.fingerprint === item.fingerprint)
-      if (record && target && record.sourceAccountId === item.fingerprint.slice(0, item.fingerprint.indexOf('|')) && changed(c, item, record, target)) {
+      if (record && target && record.sourceAccountId === (c.planned.get(item.accountKey)?.source?.id ?? '') && changed(c, item, record, target)) {
         found = verdict('update', match.reason, match.reason === 'pending-posted' ? 'The pending entry has posted.' : 'The source changed this entry.')
         item.repeat = false
         item.recordId = record.id

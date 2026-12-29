@@ -6,7 +6,7 @@ import { emptyBatch, type SourceAccountInfo, type SourceBatch } from '@/integrat
 import { MANUAL, resolveAccounts } from './accounts'
 import { buildSteps, type Built } from './build'
 import { countOf, heldOf, waitsFor, writtenRow } from './applied'
-import { auditTrail, batchRecords, byUser, heldRecords, isUndone, loadKnown, loadStated, recordsBy, type ByUser } from './known'
+import { auditTrail, batchRecords, byUser, heldRecords, isUndone, loadKnown, loadStated, ofSource, recordsBy, type ByUser } from './known'
 import { MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
 import { unsureImports } from './migrate'
 import { planDifferences, planSteps } from './plan'
@@ -16,8 +16,6 @@ import { fresh, inTurn, onCurrentData, PipelineError, save, settled, type RunOpt
 import type { AccountChoice, Decisions, Held, ImportAudit, ImportPlan, ImportReport, ImportSource } from './types'
 
 export { PipelineError, type PipelineErrorCode, type RunOptions } from './turn'
-
-const HIGH = '\uffff'
 
 /* Importing */
 
@@ -142,11 +140,10 @@ export const recordsOf = async (targetId: string): Promise<SourceRecord[]> => (a
 export { auditTrail, batchRecords }
 
 const recordsForTargets = async (ids: string[], data: LedgerData): Promise<SourceRecord[]> => {
-  const table = coldTable('sourceRecords')
   if (ids.length <= 2000) return recordsBy('targetId', ids)
   const wanted = new Set(ids)
   const found: SourceRecord[] = []
-  for (const s of data.sourceAccounts) for (const r of await table.where('fingerprint').between(s.id + '|', s.id + '|' + HIGH).toArray()) if (r.targetId && wanted.has(r.targetId)) found.push(r)
+  for (const s of data.sourceAccounts) for (const r of await ofSource(s.id).toArray()) if (r.targetId && wanted.has(r.targetId)) found.push(r)
   return found
 }
 const readRollback = async (batchId: string, data: LedgerData) => {
@@ -173,7 +170,7 @@ const readRollback = async (batchId: string, data: LedgerData) => {
   const unsure = await unsureImports(batchId, data)
   const busySources = new Set<string>()
   for (const id of new Set([...records.flatMap((r) => (r.sourceAccountId ? [r.sourceAccountId] : [])), ...undo.flatMap((u) => (u.table === 'sourceAccounts' ? [u.id] : []))])) {
-    if (await coldTable('sourceRecords').where('fingerprint').between(id + '|', id + '|' + HIGH).filter((r) => r.batchId !== batchId && !isUndone(r)).first()) busySources.add(id)
+    if (await ofSource(id).filter((r) => r.batchId !== batchId && !isUndone(r)).first()) busySources.add(id)
   }
   const touched = [...records.map((r) => { const row = writtenRow(r); return row && 'holdingId' in row ? row : undefined }), ...undo.flatMap((u) => (u.table === 'activities' ? [u.before, u.after] as ({ holdingId?: string } | null)[] : [])), ...data.activities.filter((a) => a.batchId === batchId)]
   const stated = (await loadStated(touched.flatMap((x) => (x?.holdingId ? [merged[x.holdingId] ?? x.holdingId] : [])))).filter((f) => f.batchId !== batchId)

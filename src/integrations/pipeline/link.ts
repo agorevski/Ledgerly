@@ -6,7 +6,7 @@ import { balances, compareTx, Dec, investmentBook, type Book } from '@/engine'
 import { appliedOf, isTx } from './applied'
 import { same } from './equal'
 import { KnownRows } from './known'
-import { combineInvestments, combineTransactions, investmentsOf, pairInvestments, pairTransactions, type Held, type MergePair, type MergeValueChoices } from './pairs'
+import { combineInvestments, combineTransactions, investmentsOf, pairInvestments, pairTransactions, type InvestmentRow, type MergePair, type MergeValueChoices } from './pairs'
 import { isPosition, mergedCounts, settlePositions, statedCounts } from './positions'
 import { Work } from './work'
 
@@ -125,7 +125,7 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   const book = investmentBook(data)
   const joined = new Set([...holdingIds].flat())
   const moves = new Map([...book.holdings.values()].flatMap((s) => s.rows).map((r) => [r.id, r.shares]))
-  const settled = (h: Held): Held => {
+  const settled = (h: InvestmentRow): InvestmentRow => {
     const { row } = h
     if (row.kind !== 'merger' || row.direction || !row.quantity || !joined.has(row.holdingId ?? '')) return h
     const change = moves.get(h.id)
@@ -133,7 +133,7 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   }
   const mineOf = (id: string) => investmentsOf(data, id, (x) => holdingOf(x)!, into).map(settled)
   const [fromEntries, intoEntries] = [mineOf(from), mineOf(into)]
-  const place = (h: Held) => {
+  const place = (h: InvestmentRow) => {
     if (h.trade) work.put('trades', h.trade)
     else if (!same(h.row, work.get('activities', h.id))) work.put('activities', h.row)
   }
