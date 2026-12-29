@@ -1,5 +1,5 @@
 import type { ActivityKind, Cents, Decimal, ISODate, Security } from '@/core/types'
-import { detectDateOrder, parseDate, tidy } from '@/data/import/shared'
+import { detectDateOrder, parseDate, tidy } from './dates'
 import { emptyBatch } from '../core/types'
 import type { SourceAccountInfo, SourceActivity, SourceRetirement, SourceSecurity } from '../core/types'
 import { actionKey, readAction, readCapitalGain, readContributionSource, readSplit } from './actions'

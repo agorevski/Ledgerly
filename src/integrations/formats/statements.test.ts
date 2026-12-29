@@ -271,6 +271,22 @@ describe('QIF', () => {
     expect(b.transactions.map((t) => [t.date, t.amount, t.category, t.transferAccount])).toEqual([['2026-01-31', 1250, 'Interest Income', undefined], ['2026-01-15', 50000, undefined, 'Checking'], ['2026-01-20', -12000, undefined, undefined]])
     expect(b.errors).toEqual([])
   })
+  test('categories, transfers, splits, bad rows and a missing final separator', async () => {
+    const b = await read("!Type:Bank\nD1/15'26\nT-1,020.00\nPShop\nLFood:Groceries/Home\nMweekly\nN101\n^\nD1/16'26\nT-50.00\nPMove\nL[Savings]\n^\nD1/17'26\nT-10.00\nPMarket\nSGroceries\n$-7.00\nSDining\nElunch\n$-3.00\n^\nDbad\nT1\n^\nD1/18'26\nT0\n^\nD1/18'26\nTabc\n^\nD1/18'26\nT5.00\nMonly memo\n^\nD1/19'26\nT5.005\nPLast", 'a.qif')
+    expect(b.transactions.map(({ original: _o, location: _l, account: _a, ...t }) => t)).toEqual([
+      { date: '2026-01-15', amount: -102000, description: 'Shop', category: 'Food:Groceries', memo: 'weekly', checkNumber: '101' },
+      { date: '2026-01-16', amount: -5000, description: 'Move', transferAccount: 'Savings' },
+      { date: '2026-01-17', amount: -1000, description: 'Market', splits: [{ category: 'Groceries', amount: -700 }, { category: 'Dining', amount: -300, note: 'lunch' }] },
+      { date: '2026-01-18', amount: 500, description: 'only memo' },
+      { date: '2026-01-19', amount: 501, description: 'Last', warnings: ['5.005 was rounded to whole cents.'] },
+    ])
+    expect(b.errors.map((e) => [e.location?.row, e.message])).toEqual([[23, '"bad" is not a valid date'], [26, 'The amount is zero'], [29, '"abc" is not a valid amount']])
+    expect(b.warnings).toEqual(['The file does not say which account it belongs to.'])
+    const split = await read('!Type:Cat\nNFood\nE\n^\n!Type:CCard\nD01/20/2026\nT-10.00\nPX\nSDining\n$-9.00\n^\n', 'b.qif')
+    expect(split.transactions).toMatchObject([{ amount: -1000, description: 'X' }])
+    expect(split.transactions[0].splits).toBeUndefined()
+    expect(split.warnings).toEqual(['The file does not say which account it belongs to.', 'Line 6: the split could not be used, so "X" is imported as a single amount.'])
+  })
   test('unclear dates go to review unless the order is given', async () => {
     const text = '!Type:Bank\nD01/02/2026\nT-1.00\nPA\n^\n'
     expect((await read(text, 'a.qif')).transactions).toMatchObject([{ date: '2026-01-02', confidence: 0.5 }])

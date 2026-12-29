@@ -1,6 +1,7 @@
 import { parts } from '@/core/dates'
-import type { Cents, Frequency, ISODate, Recurring, Split, Transaction, TxStatus, TxType } from '@/core/types'
+import type { Category, Cents, Frequency, ISODate, Recurring, Split, Transaction, TxStatus, TxType } from '@/core/types'
 import { advance, payeeKey } from '@/engine'
+import type { Classifier } from '@/integrations/pipeline/classify'
 
 export interface FormSplit { id: string; categoryId: string; amount: Cents | null; note?: string }
 
@@ -33,6 +34,17 @@ export const toForm = (t: Partial<Transaction>, fallback: { date: ISODate; accou
     date: t.date ?? fallback.date, status: t.status ?? 'pending', notes: t.notes ?? '', tags: t.tags ?? [], tagText: '',
     splits: (t.splits ?? []).map((s) => ({ ...s, amount: sign * s.amount })), repeat: '', autopay: false,
   }
+}
+
+/** The category an import would give this entry, so typed and imported entries follow the same rules. */
+export const usualCategory = (
+  classify: Classifier['classify'], categories: ReadonlyMap<string, Category>, f: Pick<FormState, 'type' | 'amount' | 'negative' | 'payee' | 'accountId'>,
+): Category | undefined => {
+  if (f.type === 'transfer' || !f.payee.trim()) return undefined
+  const amount = (f.amount || 1) * (f.type === 'income' ? 1 : -1) * (f.negative ? -1 : 1)
+  const { categoryId } = classify({ payee: f.payee, description: f.payee, amount, accountId: f.accountId })
+  const category = categoryId ? categories.get(categoryId) : undefined
+  return category?.kind === f.type ? category : undefined
 }
 
 /** What the splits still have to account for. */

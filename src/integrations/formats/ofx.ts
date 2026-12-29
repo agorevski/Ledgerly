@@ -1,5 +1,5 @@
 import type { ActivityKind, Cents, ContributionSource, Decimal, ISODate, Security } from '@/core/types'
-import { parseDate, tidy } from '@/data/import/shared'
+import { parseDate, tidy } from './dates'
 import type { SourceAccountInfo, SourceActivity, SourceHolding, SourceRetirement, SourceSecurity, SourceTransaction } from '../core/types'
 import { emptyFileBatch, NO_QUANTITY, settlePrice } from './apply'
 import { checkCells, checkRows, ImportError } from './errors'

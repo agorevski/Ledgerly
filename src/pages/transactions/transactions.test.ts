@@ -3,7 +3,8 @@ import type { Account, Category, Transaction } from '@/core/types'
 import { validateLedger } from '@/data/export'
 import { emptyData } from '@/core/store'
 import { createMatcher, parseFilters, sortTransactions, type Lookup } from './filters'
-import { knownPayees, mergeTags, remainder, suggestPayees, toForm, toRecurring, toTransaction, validateForm } from './form'
+import { createClassifier } from '@/integrations/pipeline/classify'
+import { knownPayees, mergeTags, remainder, suggestPayees, toForm, toRecurring, toTransaction, usualCategory, validateForm } from './form'
 
 const account = (id: string, name: string): Account =>
   ({ id, name, kind: 'checking', institution: '', color: '#000', openingBalance: 0, openingDate: '2026-01-01', archived: false, order: 0 })
@@ -83,4 +84,23 @@ it('suggests merchants by prefix, then by use, with the latest spelling', () => 
     tx({ payee: 'STARBUCKS', date: '2026-01-01' }), tx({ payee: 'Starbucks', date: '2026-02-01' }), tx({ payee: 'Costar' }), tx({ payee: 'Costar' }), tx({ payee: 'Costar' }),
   ])
   expect(suggestPayees(known, 'star').map((k) => k.payee)).toEqual(['Starbucks', 'Costar'])
+})
+
+describe('category suggestion', () => {
+  const rent = category('rent', 'Rent')
+  const all = new Map([...categories, rent].map((c) => [c.id, c]))
+  const rules = [
+    { id: 'big', order: 0, match: '', categoryId: 'rent', when: { payee: { op: 'contains' as const, value: 'landlord' }, amount: { min: 50000 } } },
+    { id: 'small', order: 1, match: 'landlord', categoryId: 'fun' },
+  ]
+  const suggest = (amount: number | null, accountId = 'a') => usualCategory(
+    createClassifier({ categories: [...all.values()], rules, transactions: [] }).classify, all,
+    { type: 'expense', amount, negative: false, payee: 'Landlord LLC', accountId },
+  )?.id
+
+  it('applies conditioned rules to typed entries, as on import', () => {
+    expect(suggest(120000)).toBe('rent')
+    expect(suggest(2000)).toBe('fun')
+    expect(suggest(null)).toBe('fun')
+  })
 })

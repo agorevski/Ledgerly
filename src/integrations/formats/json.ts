@@ -1,5 +1,5 @@
 import type { Cents } from '@/core/types'
-import { parseDate } from '@/data/import/shared'
+import { parseDate } from './dates'
 import type { SourceAccountInfo } from '../core/types'
 import { emptyFileBatch } from './apply'
 import { checkCells, checkRows, ImportError } from './errors'

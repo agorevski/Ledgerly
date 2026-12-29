@@ -1,6 +1,6 @@
 import type { ISODate, ImportTemplate } from '@/core/types'
 import { fmtDate } from '@/core/dates'
-import { detectDateOrder, parseDate } from '@/data/import/shared'
+import { detectDateOrder, parseDate } from './dates'
 import { actionKey, readAction } from './actions'
 import { categoryFromTitles, FIELD_LABELS, matchTitles, normalTitle, REQUIRED } from './fields'
 import type { Field } from './fields'

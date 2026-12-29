@@ -1,5 +1,5 @@
-import { detectDelimiter, parseCsv } from '@/data/import/csv'
-import { parseDate, tidy } from '@/data/import/shared'
+import { detectDelimiter, parseCsv } from './csv'
+import { parseDate, tidy } from './dates'
 import { checkCells, checkRows, ImportError } from './errors'
 import type { Limits } from './errors'
 import { categoryFromTitles, isKnownTitle, normalTitle } from './fields'
