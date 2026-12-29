@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { put as write, readCold, useLedger } from '@/core/store'
-import type { Rule, SourceRecord } from '@/core/types'
+import type { Activity, Rule, SourceRecord } from '@/core/types'
 import { cashDuplicates, investmentBook, onlyAccount, positions, quantityChecks } from '@/engine'
 import { account, tx } from '@/engine/fixtures'
 import { act, actions, at, balance, base, batch, file, into, now, put, row, rows, save, start, TODAY, txs } from './fixtures'
@@ -344,7 +344,8 @@ describe('investments', () => {
   })
 
   test('a purchase entered by hand, a foreign amount and a missing amount are asked about', async () => {
-    await start({ holdings: [{ id: 'h', accountId: 'inv', symbol: 'FND', name: 'Fund', assetClass: 'other', color: '', prices: [] }], trades: [{ id: 't', holdingId: 'h', date: '2026-03-01', kind: 'buy', shares: 2, price: 1000, fee: 0 }] })
+    const typed: Activity = { id: 't', accountId: 'inv', holdingId: 'h', date: '2026-03-01', kind: 'buy', quantity: '2', price: '10', fee: 0, cash: -2000, createdAt: 0 }
+    await start({ holdings: [{ id: 'h', accountId: 'inv', symbol: 'FND', name: 'Fund', assetClass: 'other', color: '', prices: [] }], activities: [typed] })
     const b = batch({ activities: [
       act('2026-03-02', 'buy', { security: fund, quantity: '2', cash: -2000 }), act('2026-03-05', 'dividend', { cash: 100, currency: 'EUR' }), act('2026-03-06', 'fee', { description: 'Fee' }),
     ] })
@@ -353,7 +354,8 @@ describe('investments', () => {
     const decide = (cash?: number) => ({ items: { 'activity:0': { do: 'match' as const, targetId: 't' }, 'activity:1': { do: 'import' as const, edits: cash === undefined ? {} : { cash } } } })
     expect(await applyImport(plan, decide(), at)).toMatchObject({ status: 'undecided', missing: { items: ['activity:1'] } })
     await save(plan, decide(110))
-    expect(now().activities).toMatchObject([{ kind: 'dividend', cash: 110 }])
+    expect(now().activities.find((a) => a.id !== 't')).toMatchObject({ kind: 'dividend', cash: 110 })
+    expect(now().activities).toContainEqual(typed)
   })
 
   test('adding holdings to an account whose balance already counts them asks first', async () => {

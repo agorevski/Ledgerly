@@ -1,13 +1,17 @@
-import { todayISO } from '@/core/dates'
+import { fmtDate, todayISO } from '@/core/dates'
+import { migrateTrades, type LegacyTrade } from '@/core/legacy'
 import { COLD, TABLES, defaultSettings, type ColdData } from '@/core/store'
 import type { ISODate, LedgerData, Settings } from '@/core/types'
-import { planRepair, type Repair } from './repair'
-import { isObj, validateLedger } from './validate'
+import { planRepair, type Repair, type RepairStep } from './repair'
+import { checkLegacyTrades, describeTrade, isObj, validateLedger } from './validate'
 
 export { validateLedger }
 
-/** Version 2 added the data integration tables, including the two that are read on demand. */
-export const BACKUP_VERSION = 2
+/**
+ * Version 2 added the data integration tables, including the two that are read on demand. Version 3 keeps purchases
+ * and sales only as activities: the section "trades" of older backups becomes activities when they are restored.
+ */
+export const BACKUP_VERSION = 3
 const FORMAT = 'ledgerly-backup'
 const MAX_MESSAGES = 20
 const ADDED_IN_2: (keyof LedgerData)[] = [
@@ -34,6 +38,29 @@ export const createBackup = (data: LedgerData, cold: ColdData, now: number): str
   return JSON.stringify({ format: FORMAT, version: BACKUP_VERSION, createdAt: new Date(now).toISOString(), data: { ...tables, settings: data.settings } })
 }
 
+/**
+ * Moves the trades of an older backup into its activities, with the same ids and figures, as the database does when it
+ * is upgraded. Trades whose holding is missing counted towards nothing; they are only removed with consent.
+ */
+const fromTrades = (data: LedgerData, trades: unknown): { errors: string[]; orphans?: RepairStep } => {
+  if (trades === undefined) return { errors: [] }
+  const errors = checkLegacyTrades(trades)
+  if (errors.length || !Array.isArray(data.holdings) || !Array.isArray(data.activities)) return { errors }
+  const rows = trades as LegacyTrade[]
+  const holdings = data.holdings.filter((h) => isObj(h) && typeof h.id === 'string')
+  const { activities, orphans } = migrateTrades(rows, holdings, data.activities.flatMap((a) => (isObj(a) ? [a.id] : [])))
+  data.activities = [...data.activities, ...activities]
+  if (!orphans.length) return { errors: [] }
+  const name = (t: LegacyTrade) => describeTrade(t as unknown as Record<string, unknown>, rows.indexOf(t))
+  return {
+    errors: orphans.map((t) => `${name(t)} refers to a holding that is not in the backup ("${t.holdingId}").`),
+    orphans: {
+      text: 'Removed, because the holding is missing. These trades are not part of any balance now',
+      items: orphans.map((t) => `${name(t)}: ${t.kind === 'buy' ? 'bought' : 'sold'} ${t.shares} at ${(t.price / 100).toFixed(2)} on ${fmtDate(t.date)}`),
+    },
+  }
+}
+
 const limit = (messages: string[]) =>
   messages.length > MAX_MESSAGES ? [...messages.slice(0, MAX_MESSAGES), `…and ${messages.length - MAX_MESSAGES} more problems.`] : messages
 
@@ -57,7 +84,7 @@ export const parseBackup = (text: string, today: ISODate = todayISO()): BackupRe
   if ((file.version as number) > BACKUP_VERSION) return fail(`This backup was made by a newer version of Ledgerly (format ${file.version}). Update the app, then try again.`)
   if (!isObj(file.data)) return fail('The backup has no data section.')
   const version = file.version as number
-  const { settings, sourceRecords, auditLog, ...tables } = file.data
+  const { settings, sourceRecords, auditLog, trades, ...tables } = file.data
   const added = version < 2 ? Object.fromEntries(ADDED_IN_2.map((t) => [t, []])) : {}
   const all: Record<string, unknown> = {
     ...added, ...tables, settings: isObj(settings) ? { ...defaultSettings(), ...(settings as unknown as Settings) } : settings,
@@ -65,11 +92,14 @@ export const parseBackup = (text: string, today: ISODate = todayISO()): BackupRe
   const data = Object.fromEntries([...TABLES, 'settings' as const].map((t) => [t, all[t]])) as unknown as LedgerData
   const cold = version < 2 ? emptyCold() : ({ sourceRecords, auditLog } as ColdData)
   const createdAt = typeof file.createdAt === 'string' ? file.createdAt : ''
+  const legacy = fromTrades(data, version < 3 ? trades : undefined)
+  if (legacy.errors.length && !legacy.orphans) return fail(...legacy.errors)
   const { errors, warnings } = validateLedger(data, cold)
-  if (!errors.length) return { ok: true, data, cold, createdAt, warnings: limit(warnings) }
-  const repair = planRepair(data, today, cold)
+  if (!errors.length && !legacy.orphans) return { ok: true, data, cold, createdAt, warnings: limit(warnings) }
+  const repair = errors.length ? planRepair(data, today, cold) : { data, steps: [] }
+  const steps = repair && [...(legacy.orphans ? [legacy.orphans] : []), ...repair.steps]
   return {
-    ok: false, errors: limit(errors),
-    ...(repair ? { repaired: { data: repair.data, cold, createdAt, steps: repair.steps, warnings: limit(validateLedger(repair.data, cold).warnings) } } : {}),
+    ok: false, errors: limit([...legacy.errors, ...errors]),
+    ...(repair && steps ? { repaired: { data: repair.data, cold, createdAt, steps, warnings: limit(validateLedger(repair.data, cold).warnings) } } : {}),
   }
 }

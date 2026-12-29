@@ -243,7 +243,7 @@ export const setPrimarySource = (accountId: string, connectionId: string): Promi
 const merge = async (from: string, into: string, options: MergeOptions, today: ISODate): Promise<{ data: LedgerData; plan: MergePlan }> => {
   const { data, read: records } = await onCurrentData((d) => recordsForTargets(
     [...d.transactions, ...d.activities].filter((t) => t.accountId === from || t.accountId === into || ('toAccountId' in t && (t.toAccountId === from || t.toAccountId === into))).map((t) => t.id)
-      .concat(d.trades.map((t) => t.id), d.holdings.filter((h) => h.accountId === from || h.accountId === into).map((h) => h.id)), d))
+      .concat(d.holdings.filter((h) => h.accountId === from || h.accountId === into).map((h) => h.id)), d))
   return { data, plan: planMerge({ data, records, from, into, today, now: Date.now(), createId: newId, options }) }
 }
 /** Shows shared entries, transfers between the two and both balances. */

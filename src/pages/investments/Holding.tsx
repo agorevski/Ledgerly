@@ -145,7 +145,7 @@ export function HoldingDetail({ holding: h, data }: { holding: Holding; data: Le
       </div>
       {open?.kind === 'edit' && <HoldingDialog holding={h} onClose={() => setOpen(null)} />}
       {open?.kind === 'add' && <ActivityDialog holdingId={h.id} kind={open.type} onClose={() => setOpen(null)} />}
-      {open?.kind === 'entry' && <ActivityDialog original={open.entry.trade ?? open.entry.activity} onClose={() => setOpen(null)} />}
+      {open?.kind === 'entry' && <ActivityDialog original={open.entry.activity} onClose={() => setOpen(null)} />}
       {open?.kind === 'price' && <PriceDialog holding={h} original={open.price} onClose={() => setOpen(null)} />}
     </div>
   )

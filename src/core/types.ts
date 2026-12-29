@@ -178,20 +178,6 @@ export interface Holding {
   exposure?: ExposureProfile
 }
 
-/** Buys take cash out of the investment account, sells return it. Cost basis uses average cost. */
-export interface Trade {
-  id: string
-  holdingId: string
-  date: ISODate
-  kind: 'buy' | 'sell'
-  shares: number
-  /** Cents per share, may be fractional. */
-  price: number
-  fee: Cents
-  /** Buys only: shares held before tracking began. They have a cost but took no cash out of the account. */
-  alreadyOwned?: boolean
-}
-
 export interface Reminder {
   id: string
   title: string
@@ -360,7 +346,7 @@ export type ActivityKind = typeof ACTIVITY_KINDS[number]
 export const CONTRIBUTION_SOURCES = ['employee-traditional', 'employee-roth', 'after-tax', 'employer-match', 'employer-other', 'rollover'] as const
 export type ContributionSource = typeof CONTRIBUTION_SOURCES[number]
 
-/** Investment activity. Replaces Trade once investment accounting has migrated. */
+/** Investment activity: every purchase, sale and other event of an investment account. */
 export interface Activity {
   id: string
   accountId: string
@@ -384,6 +370,11 @@ export interface Activity {
   costBasis?: Cents
   /** Sells: lots chosen by the user. Undefined uses the account's method. */
   lots?: { activityId: string; quantity: Decimal }[]
+  /**
+   * Sells: 'average' gives every share with a known cost the same cost before the sale, as sales recorded before
+   * activities existed did. Undefined uses the chosen lots, or else first in, first out.
+   */
+  method?: 'average'
   contribution?: ContributionSource
   description?: string
   batchId?: string
@@ -473,7 +464,6 @@ export interface Tables {
   budgets: Budget
   goals: Goal
   holdings: Holding
-  trades: Trade
   reminders: Reminder
   rules: Rule
   scenarios: Scenario

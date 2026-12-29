@@ -140,7 +140,7 @@ export function ActivityPage({ data }: { data: LedgerData }) {
           )}
         </section>
       </div>
-      {open && <ActivityDialog original={open === 'new' ? undefined : open.trade ?? open.activity} accountId={accountId} onClose={() => setOpen(null)} />}
+      {open && <ActivityDialog original={open === 'new' ? undefined : open.activity} accountId={accountId} onClose={() => setOpen(null)} />}
     </div>
   )
 }

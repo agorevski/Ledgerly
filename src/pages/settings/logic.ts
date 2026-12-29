@@ -183,7 +183,7 @@ export const ruleMatches = (data: Pick<LedgerData, 'transactions' | 'rules' | 'c
 
 export const TABLE_LABELS: Record<(typeof TABLES)[number], string> = {
   accounts: 'Accounts', transactions: 'Transactions', categories: 'Categories', budgets: 'Budgets', recurring: 'Recurring payments', goals: 'Goals',
-  holdings: 'Holdings', trades: 'Trades', reminders: 'Reminders', rules: 'Payee rules', scenarios: 'Saved scenarios',
+  holdings: 'Holdings', reminders: 'Reminders', rules: 'Payee rules', scenarios: 'Saved scenarios',
   institutions: 'Institutions', connections: 'Connections', sourceAccounts: 'Linked source accounts', securities: 'Securities', activities: 'Investment activity',
   balanceSnapshots: 'Balance records', retirementDetails: 'Retirement details', importBatches: 'Imports', importTemplates: 'Import templates', syncRuns: 'Sync history',
 }

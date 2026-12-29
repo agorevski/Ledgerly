@@ -37,7 +37,7 @@ describe.each(DAYS)('sample ending %s', (today) => {
 
   test('is a valid ledger with nothing in the future', () => {
     expect(validateLedger(d)).toEqual({ errors: [], warnings: [] })
-    const posted = [...d.transactions, ...d.trades, ...d.activities, ...d.holdings.flatMap((h) => h.prices), ...d.goals.flatMap((g) => g.contributions), ...d.accounts.flatMap((a) => a.valuations ?? [])]
+    const posted = [...d.transactions, ...d.activities, ...d.holdings.flatMap((h) => h.prices), ...d.goals.flatMap((g) => g.contributions), ...d.accounts.flatMap((a) => a.valuations ?? [])]
     expect(posted.filter((x) => x.date > today)).toEqual([])
     expect(d.transactions.length).toBeGreaterThan(2500)
     expect(d.transactions.length).toBeLessThan(3000)
@@ -70,9 +70,9 @@ describe.each(DAYS)('sample ending %s', (today) => {
       }
     }
     for (const id of ['brokerage', 'roth']) {
-      const trades = d.trades.filter((t) => d.holdings.find((h) => h.id === t.holdingId)!.accountId === id)
+      const trades = d.activities.filter((t) => t.accountId === id)
       for (const { date } of trades) {
-        const net = trades.filter((t) => t.date <= date).reduce((s, t) => s + (t.kind === 'buy' ? -1 : 1) * Math.round(t.shares * t.price), 0)
+        const net = trades.filter((t) => t.date <= date).reduce((s, t) => s + t.cash, 0)
         expect(cash(d, id, date) + net, `${id} ${date}`).toBeGreaterThanOrEqual(0)
       }
     }

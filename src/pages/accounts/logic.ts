@@ -97,7 +97,7 @@ export const accountUse = (data: LedgerData, id: string): AccountUse => {
   const txs = data.transactions.filter(uses)
   return {
     transactions: txs.length, transfers: txs.filter(isTransfer).length, recurring: data.recurring.filter(uses).length,
-    holdings: held.size, activity: data.trades.filter((t) => held.has(t.holdingId)).length + data.activities.filter((a) => a.accountId === id).length,
+    holdings: held.size, activity: data.activities.filter((a) => a.accountId === id).length,
     records: data.balanceSnapshots.filter((s) => s.accountId === id && s.id !== knownBalanceId(id)).length + data.retirementDetails.filter((r) => r.accountId === id).length,
     goals: data.goals.filter((g) => g.accountId === id).length,
     scenarios: data.scenarios.filter((s) => s.items.some((i) => i.kind === 'extra-debt' && i.accountId === id)).length,
@@ -168,11 +168,7 @@ export const planDelete = (data: LedgerData, id: string, targetId?: string): Cha
 
   for (const h of data.holdings) {
     if (h.accountId !== id) continue
-    if (target) changes.push(put('holdings', { ...h, accountId: target.id }))
-    else {
-      changes.push(del('holdings', h.id))
-      for (const t of data.trades) if (t.holdingId === h.id) changes.push(del('trades', t.id))
-    }
+    changes.push(target ? put('holdings', { ...h, accountId: target.id }) : del('holdings', h.id))
   }
 
   for (const a of data.activities) if (a.accountId === id) changes.push(target ? put('activities', { ...a, accountId: target.id }) : del('activities', a.id))

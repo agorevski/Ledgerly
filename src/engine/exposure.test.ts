@@ -14,7 +14,7 @@ const holding = (id: string, value: number, extra: Partial<Holding> = {}, profil
 const world = (rows: [Holding, number][], cash = 0, extra: Partial<LedgerData> = {}): LedgerData => ledger({
   accounts: [account({ id: 'inv', kind: 'investment', openingBalance: cash + rows.reduce((s, [, v]) => s + v, 0), taxTreatment: 'taxable', institution: 'Broker' })],
   holdings: rows.map(([h]) => h),
-  trades: rows.filter(([, v]) => v).map(([h, v]) => ({ id: `t-${h.id}`, holdingId: h.id, date: '2026-01-02', kind: 'buy', shares: v, price: 1, fee: 0 })),
+  activities: rows.filter(([, v]) => v).map(([h, v]) => ({ id: `t-${h.id}`, accountId: 'inv', holdingId: h.id, date: '2026-01-02', kind: 'buy', quantity: String(v), price: '0.01', fee: 0, cash: -v, createdAt: 0 })),
   ...extra,
 })
 const run = (d: LedgerData, scope: 'investments' | 'net-worth' = 'investments', accountIds?: string[]) => exposure(d, DAY, { scope, accountIds })

@@ -181,7 +181,7 @@ export const liquidAt = (data: LedgerData, date: ISODate): Cents => {
 export interface RegisterRow {
   id: string
   date: ISODate
-  /** Exactly one of tx and entry is set. Entries are trades and activities of investment accounts. */
+  /** Exactly one of tx and entry is set. Entries are activities of investment accounts. */
   tx?: Transaction
   entry?: Entry
   effect: Cents

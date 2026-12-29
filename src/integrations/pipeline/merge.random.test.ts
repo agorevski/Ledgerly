@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import { expect, test } from 'vitest'
 import { put as write, useLedger } from '@/core/store'
-import type { Activity, Holding, Trade, Transaction } from '@/core/types'
+import { tradeToActivity } from '@/core/legacy'
+import type { Activity, Holding, Transaction } from '@/core/types'
 import { balanceAt, investmentBook } from '@/engine'
 import { account, tx } from '@/engine/fixtures'
 import { act, balance, base, batch, checked, file, into, now, put, row, start, TODAY } from './fixtures'
@@ -33,9 +34,10 @@ const bankRow = (next: Next, accountId: string): Transaction => {
 const investments = (next: Next, accountId: string) => {
   const holdings = SYMBOLS.map((symbol): Holding => ({ id: `${accountId}-${symbol}`, accountId, symbol, name: symbol, assetClass: 'other', color: '', prices: [{ date: '2026-03-01', price: 1000 }] }))
   const activities: Activity[] = []
-  const trades: Trade[] = []
+  // Some were typed as trades by an earlier version, and read as activities since.
+  const trade = (t: Parameters<typeof tradeToActivity>[0]) => activities.push(tradeToActivity(t, accountId))
   // Enough shares at the start that nothing is ever sold short.
-  for (const h of holdings) trades.push({ id: `t${++n}`, holdingId: h.id, date: accountId === 'inv' ? '2026-01-05' : '2026-01-20', kind: 'buy', shares: 1000, price: 1000, fee: 0 })
+  for (const h of holdings) trade({ id: `t${++n}`, holdingId: h.id, date: accountId === 'inv' ? '2026-01-05' : '2026-01-20', kind: 'buy', shares: 1000, price: 1000, fee: 0 })
   for (let i = Math.floor(next() * 6); i > 0; i--) {
     const h = pick(next, holdings)
     const q = pick(next, [3, 5])
@@ -43,11 +45,11 @@ const investments = (next: Next, accountId: string) => {
     const kind = pick(next, ['buy', 'buy', 'sell'] as const)
     const date = pick(next, DAYS)
     const roll = next()
-    if (roll < 0.4) trades.push({ id: `t${++n}`, holdingId: h.id, date, kind, shares: q, price: 1000, fee })
+    if (roll < 0.4) trade({ id: `t${++n}`, holdingId: h.id, date, kind, shares: q, price: 1000, fee })
     else if (roll < 0.8) activities.push({ id: `a${++n}`, accountId, holdingId: h.id, date, kind, quantity: String(q), price: '10', fee, cash: kind === 'buy' ? -q * 1000 - fee : q * 1000 - fee, createdAt: n, ...some(next, 0.5, { description: `said ${pick(next, [1, 2])}` }) })
     else activities.push({ id: `a${++n}`, accountId, holdingId: h.id, date, kind: 'merger', quantity: String(q), direction: pick(next, ['in', 'out'] as const), fee: 0, cash: 0, createdAt: n })
   }
-  return { holdings, activities, trades }
+  return { holdings, activities }
 }
 const imported = (next: Next) => batch({
   transactions: Array.from({ length: Math.floor(next() * 5) }, () => row(pick(next, DAYS), -pick(next, [100, 250, 1000]), pick(next, ['Shop', 'Payment', 'To savings']), next() < 0.3 ? { memo: `memo ${pick(next, [1, 2])}` } : {})),
@@ -65,7 +67,6 @@ const count = (rows: { symbol: string; shares: number }[]) => rows.reduce<Record
 const moves = () => {
   const symbols = new Map(now().holdings.map((h) => [h.id, h.symbol]))
   return new Map([
-    ...now().trades.map((t) => [t.id, { symbol: symbols.get(t.holdingId)!, shares: t.kind === 'buy' ? t.shares : -t.shares }] as const),
     ...now().activities.map((a) => [a.id, { symbol: symbols.get(a.holdingId!)!, shares: Number(a.quantity) * (a.kind === 'buy' || a.direction === 'in' ? 1 : -1) }] as const),
   ])
 }
@@ -75,8 +76,8 @@ const held = () => {
   return out
 }
 const third = () => ['2026-02-26', ...DAYS, TODAY].map((d) => OTHERS.map((id) => balanceAt(now(), id, d)))
-type Any = Transaction & Activity & Trade
-const entries = () => new Map([...now().transactions, ...now().activities, ...now().trades].map((r) => [r.id, r as Any]))
+type Any = Transaction & Activity
+const entries = () => new Map([...now().transactions, ...now().activities].map((r) => [r.id, r as Any]))
 
 /** What the user typed, by field, in a form that can be looked for elsewhere. */
 const FIELDS = ['payee', 'notes', 'tags', 'categoryId', 'splits', 'description', 'fee', 'date'] as const
@@ -111,7 +112,7 @@ test('merging and undoing keep other accounts, share counts and everything the u
     await start({
       accounts: base().accounts.concat(account({ id: 'dup', kind: 'checking', openingBalance: 90_000, openingDate: '2026-01-01' }), account({ id: 'inv2', kind: 'investment', openingBalance: 5_000_000, openingDate: '2026-01-01' })),
       transactions: bank ? [one, two].flatMap((id) => Array.from({ length: Math.floor(next() * 6) }, () => bankRow(next, id))) : [],
-      ...(sides ? { holdings: sides.flatMap((s) => s.holdings), activities: sides.flatMap((s) => s.activities), trades: sides.flatMap((s) => s.trades) } : {}),
+      ...(sides ? { holdings: sides.flatMap((s) => s.holdings), activities: sides.flatMap((s) => s.activities) } : {}),
     })
     /** Rows typed by hand, and values the user changed in imported ones. */
     const typed = new Map([...entries()].map(([id, r]) => [id, FIELDS.flatMap((f) => (r[f] === undefined || (Array.isArray(r[f]) && !r[f].length) ? [] : [[f, r[f]] as const]))]))

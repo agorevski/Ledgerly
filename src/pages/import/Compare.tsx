@@ -35,11 +35,6 @@ export const useTarget = () => {
       const h = data.holdings.find((r) => r.id === x.holdingId)
       return { date: x.date, title: [KINDS[x.kind].label, h?.symbol || h?.name].filter(Boolean).join(' '), amount: x.cash, lines: { Account: account(x.accountId), Shares: x.quantity, Price: x.price, Notes: x.description } }
     }
-    if (t.table === 'trades') {
-      const x = data.trades.find((r) => r.id === t.id)
-      const h = x && data.holdings.find((r) => r.id === x.holdingId)
-      return x ? { date: x.date, title: `${KINDS[x.kind].label} ${h?.symbol || h?.name || ''}`, lines: { Account: account(h?.accountId), Shares: String(x.shares), Price: String(x.price / 100) } } : null
-    }
     if (t.table === 'balanceSnapshots') {
       const x = data.balanceSnapshots.find((r) => r.id === t.id)
       return x ? { date: x.date, title: 'Balance already recorded', amount: x.balance, lines: { Account: account(x.accountId) } } : null

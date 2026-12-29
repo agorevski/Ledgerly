@@ -19,12 +19,10 @@ export const isKnownBalance = (s: Pick<BalanceSnapshot, 'id'>) => s.id.startsWit
 
 /** Only this account's rows, so that repeated balance calculations stay fast. */
 export const onlyAccount = (data: LedgerData, accountId: string): LedgerData => {
-  const holdings = data.holdings.filter((h) => h.accountId === accountId)
-  const ids = new Set(holdings.map((h) => h.id))
   return {
-    ...data, accounts: data.accounts.filter((a) => a.id === accountId), holdings,
+    ...data, accounts: data.accounts.filter((a) => a.id === accountId), holdings: data.holdings.filter((h) => h.accountId === accountId),
     transactions: data.transactions.filter((t) => t.accountId === accountId || t.toAccountId === accountId),
-    activities: data.activities.filter((a) => a.accountId === accountId), trades: data.trades.filter((t) => ids.has(t.holdingId)),
+    activities: data.activities.filter((a) => a.accountId === accountId),
   }
 }
 

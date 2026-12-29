@@ -25,10 +25,11 @@ export interface OpenLot {
 
 export interface Position {
   holding: Holding
-  shares: number
   /** Exact shares. */
   quantity: Decimal
-  /** Cents per share including buy fees; may be fractional. 0 when nothing is held or no cost is known. */
+  /** `quantity` as a number, for showing and for testing whether anything is held. Never count with it. */
+  shares: number
+  /** Cents per share including buy fees, worked out exactly and then shown; may be fractional. 0 when nothing is held or no cost is known. */
   averageCost: number
   /** Of the shares whose cost is known. Check `basis` before calling it the whole cost. */
   costBasis: Cents
@@ -61,18 +62,16 @@ const position = (s: HoldingState, date: ISODate): Position => {
   const known = s.lots.filter((l) => l.cost)
   const basis = basisOf(s)
   const price = at?.price?.toNumber() ?? 0
-  const a = s.averages
-  const shares = a ? a.shares : held.toNumber()
-  const cost = a ? a.cost : Dec.sum(0, ...known.map((l) => l.cost!)).toNumber()
-  const costBasis = Math.round(cost)
+  const cost = Dec.sum(0, ...known.map((l) => l.cost!))
+  const costBasis = toCents(cost)
   const value = at?.value ?? 0
-  const knownShares = a ? shares : Dec.sum(0, ...known.map((l) => l.quantity)).toNumber()
-  const knownValue = basis === 'known' ? value : at?.price ? toCents(Dec.sum(0, ...known.map((l) => l.quantity)).times(at.price)) : 0
+  const knownShares = Dec.sum(0, ...known.map((l) => l.quantity))
+  const knownValue = basis === 'known' ? value : at?.price ? toCents(knownShares.times(at.price)) : 0
   const estimated = !!at?.estimated
   const priced = !!at?.price && !estimated
   const unrealised = priced ? knownValue - costBasis : 0
   return {
-    holding: s.holding, shares, quantity: held.toString(), averageCost: knownShares ? cost / knownShares : 0, costBasis, basis, price, priceDate: at?.priceDate, value, estimated,
+    holding: s.holding, quantity: held.toString(), shares: held.toNumber(), averageCost: knownShares.isZero() ? 0 : cost.div(knownShares).toNumber(), costBasis, basis, price, priceDate: at?.priceDate, value, estimated,
     unrealised, unrealisedRatio: costBasis > 0 && priced ? unrealised / costBasis : null, realised: s.reported, realisedComplete: s.realisedComplete,
   }
 }
@@ -334,7 +333,7 @@ export const cashDuplicates = (data: LedgerData, accountId?: string): CashDuplic
   const used = new Set<string>()
   const ids = investmentIds(data, accountId)
   const candidates = data.transactions.filter((t) => ids.includes(t.accountId) || (t.toAccountId && ids.includes(t.toAccountId)))
-  return bookRows(investmentBook(data)).filter((e) => e.activity && ids.includes(e.accountId)).flatMap((entry) => {
+  return bookRows(investmentBook(data)).filter((e) => ids.includes(e.accountId)).flatMap((entry) => {
     const amount = entry.cash || (entry.kind === 'reinvest' ? entry.cost ?? 0 : 0)
     const match = amount && candidates.filter((t) => !used.has(t.id) && txEffect(t, entry.accountId) === amount && Math.abs(diffDays(t.date, entry.date)) <= 3)
       .sort((a, b) => Math.abs(diffDays(a.date, entry.date)) - Math.abs(diffDays(b.date, entry.date)))[0]

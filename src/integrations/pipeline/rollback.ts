@@ -322,7 +322,7 @@ export const planRollback = (input: RollbackInput): RollbackPlan => {
     let used = false
     let edited = false
     if (table === 'holdings') {
-      used = work.all('activities').some((a) => a.holdingId === u.id) || work.all('trades').some((t) => t.holdingId === u.id) || work.all('retirementDetails').some((r) => r.employerStockId === u.id)
+      used = work.all('activities').some((a) => a.holdingId === u.id) || work.all('retirementDetails').some((r) => r.employerStockId === u.id)
       edited = !same(row, after)
     } else if (table === 'sourceAccounts') {
       // The history still refers to it, but it no longer feeds an account.

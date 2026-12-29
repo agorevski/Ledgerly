@@ -1,15 +1,10 @@
 import DecimalJs from 'decimal.js'
 import { addMonths } from '@/core/dates'
-import type { Activity, ActivityKind, Cents, Decimal, Holding, ISODate, LedgerData, Trade } from '@/core/types'
+import type { Activity, ActivityKind, Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
 
 /*
- * Investment accounting: one pass over everything that ever happened to a holding.
- *
- * Trades (the older, simpler record) and activities are read together and never copied, so an older ledger keeps its
- * figures. A row with the same id in both tables is the same event, and the activity wins.
- *
- * Trades use average cost, as they always have, and also floating-point rounding, until something other than a trade
- * changes the shares or their cost. Activities use exact decimals, and first in, first out unless lots are chosen.
+ * Investment accounting: one pass over everything that ever happened to a holding. Shares and costs are exact decimals.
+ * Sales use first in, first out, unless they choose lots or ask for average cost.
  */
 
 /**
@@ -28,6 +23,11 @@ export const dec = (s: Decimal | undefined): Dec | undefined => {
   if (s === undefined || !/^-?\d+(\.\d+)?$/.test(s)) return undefined
   return new Dec(s)
 }
+/**
+ * An activity's price per share, which is stored in currency units, in the cents per share that the engine and
+ * `Holding.prices` use. Undefined when the activity states none.
+ */
+export const priceCents = (price: Decimal | undefined): Dec | undefined => dec(price)?.times(100)
 /** The first rounding removes what a division such as 1 ÷ 3 leaves behind, so that an exact half still rounds up. */
 export const toCents = (d: Dec): Cents => d.toDecimalPlaces(20).toDecimalPlaces(0).toNumber() || 0
 const sum = (list: Dec[]) => list.reduce((s, x) => s.plus(x), ZERO)
@@ -47,7 +47,7 @@ export const allocate = (parts: Dec[]): Cents[] => {
 export type Term = 'short' | 'long' | 'unknown'
 /** Shares that arrived together. */
 export interface Lot {
-  /** The activity or trade that brought them in. Several lots share one after a merger or spin-off. */
+  /** The activity that brought them in. Several lots share one after a merger or spin-off. */
   activityId: string
   /** Undefined when the original purchase date is not known, as after a transfer. */
   acquired?: ISODate
@@ -107,7 +107,7 @@ export type IssueCode =
   | 'spin-off-basis' | 'spin-off-parent' | 'cash-unexplained' | 'quantity-ignored'
 export interface Issue { code: IssueCode; entryId: string; holdingId?: string; accountId: string; date: ISODate; /** Shares, for 'oversold' and 'lots-short'. */ quantity?: Dec }
 
-/** One event, whichever table it came from. */
+/** One activity, read for counting. */
 export interface Entry {
   id: string
   accountId: string
@@ -122,8 +122,7 @@ export interface Entry {
   price?: Dec
   /** What arriving shares cost, fee included. Undefined means unknown. */
   cost?: Cents
-  activity?: Activity
-  trade?: Trade
+  activity: Activity
 }
 export interface EntryRow extends Entry {
   /** Signed change in shares, and what was held afterwards. */
@@ -131,8 +130,7 @@ export interface EntryRow extends Entry {
   held: Dec
 }
 
-interface Averages { shares: number; cost: number; realised: number }
-interface Change { date: ISODate; held: Dec; /** Set while every change so far was a trade. */ float?: number; price?: Dec; ratio?: Dec }
+interface Change { date: ISODate; held: Dec; price?: Dec; ratio?: Dec }
 export interface HoldingState {
   holding: Holding
   lots: Lot[]
@@ -143,7 +141,6 @@ export interface HoldingState {
   realised: Dec
   reported: Cents
   realisedComplete: boolean
-  averages?: Averages
   changes: Change[]
 }
 export interface Book {
@@ -156,16 +153,13 @@ export interface Book {
 }
 
 const INCOMING: ActivityKind[] = ['buy', 'reinvest', 'transfer-in', 'contribution', 'spin-off', 'merger']
-/** Leaves the shares and their cost as they were. */
-const cashOnly = (e: Entry) => e.kind === 'dividend' || e.kind === 'interest' || e.kind === 'other'
-  || (!e.quantity && (e.kind === 'fee' || e.kind === 'contribution' || e.kind === 'distribution' || e.kind === 'transfer-in' || e.kind === 'transfer-out'))
 const amountOf = (quantity?: Dec, price?: Dec): Dec | undefined => quantity && price && quantity.times(price)
 
 /** Price and cost are derived only from amounts the row itself states. */
 export const activityEntry = (a: Activity): Entry => {
   const raw = dec(a.quantity)?.abs()
   const quantity = raw && !raw.isZero() ? raw : undefined
-  const stated = dec(a.price)?.times(100)
+  const stated = priceCents(a.price)
   const paid = quantity && a.cash
     ? a.kind === 'sell' ? new Dec(a.cash).plus(a.fee) : a.kind === 'buy' || a.kind === 'reinvest' ? new Dec(-a.cash).minus(a.fee) : undefined
     : undefined
@@ -180,24 +174,11 @@ export const activityEntry = (a: Activity): Entry => {
 const RANK: Partial<Record<ActivityKind, number>> = { split: 0, merger: 0, 'spin-off': 0, sell: 2, 'transfer-out': 2, distribution: 2, fee: 2 }
 const rank = (kind: ActivityKind) => RANK[kind] ?? 1
 
-/** Every trade and activity in the order it is counted. */
-export const investmentEntries = (data: Pick<LedgerData, 'trades' | 'activities' | 'holdings'>, through?: ISODate): Entry[] => {
-  const replaced = new Set(data.activities.map((a) => a.id))
-  const holdings = new Map(data.holdings.map((h) => [h.id, h]))
-  const trades = data.trades.flatMap((t): Entry[] => {
-    const holding = holdings.get(t.holdingId)
-    // A trade reaches its account only through the holding.
-    if (!holding || replaced.has(t.id)) return []
-    const cost = t.kind === 'buy' ? Math.round(t.shares * t.price) + t.fee : undefined
-    return [{
-      id: t.id, accountId: holding.accountId, holdingId: t.holdingId, date: t.date, kind: t.kind, fee: t.fee,
-      cash: cost === undefined || t.alreadyOwned ? 0 : -cost, quantity: new Dec(t.shares), price: new Dec(t.price), cost, trade: t,
-    }]
-  })
-  const activities = [...data.activities].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(activityEntry)
-  return [...trades, ...activities].filter((e) => !through || e.date <= through)
+/** Every activity in the order it is counted. */
+export const investmentEntries = (data: Pick<LedgerData, 'activities'>, through?: ISODate): Entry[] =>
+  [...data.activities].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(activityEntry)
+    .filter((e) => !through || e.date <= through)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : rank(a.kind) - rank(b.kind)))
-}
 
 /**
  * Which rows of a merger give shares up and which receive them. The source's own direction counts first. Rows stored
@@ -208,7 +189,7 @@ const mergerDirections = (group: Entry[], held: (e: Entry) => Dec): Map<Entry, '
   const out = new Map<Entry, 'in' | 'out' | undefined>()
   const open: Entry[] = []
   for (const e of group) {
-    const a = e.activity!
+    const a = e.activity
     if (a.direction) out.set(e, a.direction)
     else if (a.ratio || a.costBasis !== undefined || held(e).lte(0)) out.set(e, 'in')
     // A row typed in without shares gives up the whole holding. In an imported row they are missing.
@@ -226,10 +207,10 @@ const mergerDirections = (group: Entry[], held: (e: Entry) => Dec): Map<Entry, '
 
 interface Taken { lot?: Lot; quantity: Dec; cost: Dec | null; /** Set when the proceeds do not follow the number of shares. */ share?: Dec }
 
-const build = (data: LedgerData, through?: ISODate): Book => {
+const build = (data: Pick<LedgerData, 'activities' | 'holdings'>, through?: ISODate): Book => {
   const book: Book = { holdings: new Map(), loose: [], disposals: [], income: [], issues: [] }
   for (const holding of data.holdings) {
-    book.holdings.set(holding.id, { holding, lots: [], held: ZERO, rows: [], realised: ZERO, reported: 0, realisedComplete: true, averages: { shares: 0, cost: 0, realised: 0 }, changes: [] })
+    book.holdings.set(holding.id, { holding, lots: [], held: ZERO, rows: [], realised: ZERO, reported: 0, realisedComplete: true, changes: [] })
   }
   const list = investmentEntries(data, through)
   const issue = (code: IssueCode, e: Entry, quantity?: Dec) =>
@@ -260,12 +241,12 @@ const build = (data: LedgerData, through?: ISODate): Book => {
       return n
     }
     let missing = ZERO
-    for (const pick of e.activity?.lots ?? []) {
+    for (const pick of e.activity.lots ?? []) {
       let wanted = dec(pick.quantity)?.abs() ?? ZERO
       for (const lot of s.lots) if (lot.activityId === pick.activityId) wanted = wanted.minus(from(lot, wanted))
       missing = missing.plus(wanted)
     }
-    if (e.activity?.lots?.length && (missing.gt(0) || left.gt(0))) issue('lots-short', e, Dec.max(missing, left))
+    if (e.activity.lots?.length && (missing.gt(0) || left.gt(0))) issue('lots-short', e, Dec.max(missing, left))
     for (const lot of s.lots) {
       if (left.lte(0)) break
       from(lot, left)
@@ -280,13 +261,13 @@ const build = (data: LedgerData, through?: ISODate): Book => {
   }
 
   /** Records what a disposal earned. Rounding is carried over, so that the gains always add up to the total. */
-  const dispose = (s: HoldingState, e: Entry, taken: Taken[], proceeds: Cents | null, method: CostMethod, averages?: Averages) => {
+  const dispose = (s: HoldingState, e: Entry, taken: Taken[], proceeds: Cents | null, method: CostMethod) => {
     const quantity = sum(taken.map((t) => t.quantity))
     const shares = allocate(taken.map((t) => t.share ?? (quantity.isZero() ? ZERO : new Dec(proceeds ?? 0).times(t.quantity).div(quantity))))
     const known = taken.map((t) => proceeds !== null && t.cost !== null)
     const exact = taken.map((t, i) => (known[i] ? new Dec(shares[i]).minus(t.cost!) : ZERO))
     s.realised = s.realised.plus(sum(exact))
-    const reported = averages ? Math.round(averages.realised) || 0 : toCents(s.realised)
+    const reported = toCents(s.realised)
     const gain = reported - s.reported
     s.reported = reported
     const gains = allocate(exact)
@@ -311,35 +292,11 @@ const build = (data: LedgerData, through?: ISODate): Book => {
     book.disposals.at(-1)!.parts[0].proceeds = e.cash
   }
 
-  const trade = (s: HoldingState, e: Entry): boolean => {
-    const t = e.trade!
-    const a = s.averages
-    if (t.kind === 'buy') {
-      if (t.shares <= 0) return false
-      arrive(s, e, true)
-      if (a) { a.cost += e.cost!; a.shares += t.shares }
-      return true
-    }
-    const have = a ? a.shares : s.held.toNumber()
-    const n = Math.min(t.shares, have)
-    if (n <= 0) return false
-    const all = n < t.shares || have - n < 1e-9
-    e.cash = Math.round(n * t.price) - t.fee
-    e.quantity = all ? s.held : new Dec(n)
+  /** Every share whose cost is known gets the same cost. */
+  const average = (s: HoldingState) => {
     const known = s.lots.filter((l) => l.cost)
-    const shares = sum(known.map((l) => l.quantity))
-    const cost = sum(known.map((l) => l.cost!))
-    const each = cost.div(shares)
+    const each = sum(known.map((l) => l.cost!)).div(sum(known.map((l) => l.quantity)))
     for (const l of known) l.cost = each.times(l.quantity)
-    if (a) {
-      const sold = (a.cost * n) / a.shares
-      a.realised += e.cash - sold
-      a.cost -= sold
-      a.shares -= n
-      if (Math.abs(a.shares) < 1e-9) a.shares = a.cost = 0
-    }
-    dispose(s, e, take(s, e, e.quantity), e.cash, 'average', a)
-    return true
   }
 
   const received = (kind: InvestmentIncome['kind'], e: Entry, amount: Cents, reinvested = false) =>
@@ -352,8 +309,8 @@ const build = (data: LedgerData, through?: ISODate): Book => {
   const split = (s: HoldingState, e: Entry) => {
     const held = s.held
     if (held.isZero()) return undefined
-    const stated = dec(e.activity?.ratio)
-    const added = e.activity?.direction === 'out' ? e.quantity?.neg() : e.quantity
+    const stated = dec(e.activity.ratio)
+    const added = e.activity.direction === 'out' ? e.quantity?.neg() : e.quantity
     const ratio = stated ?? (added ? held.plus(added).div(held) : undefined)
     if (!ratio || ratio.lte(0)) return void issue('missing-ratio', e)
     // Twelve places hide the rounding of a ratio such as 3 for 7.
@@ -412,7 +369,7 @@ const build = (data: LedgerData, through?: ISODate): Book => {
       const surrendered = quantityOut(out)
       const taken = take(from, out, surrendered)
       for (const e of ins) {
-        const ratio = dec(e.activity!.ratio)
+        const ratio = dec(e.activity.ratio)
         e.quantity ??= ratio && ins.length === 1 ? surrendered.times(ratio).toDecimalPlaces(12) : undefined
       }
       const sized = ins.filter((e) => e.quantity)
@@ -436,7 +393,7 @@ const build = (data: LedgerData, through?: ISODate): Book => {
     }
   }
   const spinOff = (all: Entry[]) => {
-    const group = all.filter((e) => !e.quantity || e.activity!.direction !== 'out')
+    const group = all.filter((e) => !e.quantity || e.activity.direction !== 'out')
     for (const e of all) if (!group.includes(e)) {
       // Shares given up for the new company, or a correction. What they were worth is not stated.
       issue('merger-incomplete', e)
@@ -485,7 +442,9 @@ const build = (data: LedgerData, through?: ISODate): Book => {
         const gross = amountOf(q, e.price)
         const proceeds = e.cash || (gross ? toCents(gross) - e.fee : null)
         if (proceeds === null) issue('missing-amount', e)
-        return dispose(s, e, take(s, e, q), proceeds, e.activity?.lots?.length ? 'specific' : 'fifo')
+        const method = e.activity.lots?.length ? 'specific' : e.activity.method ?? 'fifo'
+        if (method === 'average') average(s)
+        return dispose(s, e, take(s, e, q), proceeds, method)
       }
       case 'fee': {
         if (!q) return
@@ -512,22 +471,17 @@ const build = (data: LedgerData, through?: ISODate): Book => {
     }
     const before = states.map((s) => s!.held)
     let ratio: Dec | undefined
-    if (e.trade) {
-      if (!trade(states[0], e)) continue
-    } else {
-      if (e.kind === 'merger') merger(group)
-      else if (e.kind === 'spin-off') spinOff(group)
-      else if (e.kind === 'split') ratio = split(states[0], e) ?? undefined
-      else move(states[0], e)
-      if (!cashOnly(e)) for (const s of states) s!.averages = undefined
-    }
+    if (e.kind === 'merger') merger(group)
+    else if (e.kind === 'spin-off') spinOff(group)
+    else if (e.kind === 'split') ratio = split(states[0], e) ?? undefined
+    else move(states[0], e)
     group.forEach((x, i) => {
       done.add(x)
       const s = states[i]!
       const held = s.held
       s.rows.push({ ...x, shares: held.minus(before[i]), held })
       s.changes.push({
-        date: x.date, held, ...(s.averages ? { float: s.averages.shares } : {}), ...(ratio ? { ratio } : {}),
+        date: x.date, held, ...(ratio ? { ratio } : {}),
         ...(x.price && (INCOMING.includes(x.kind) || x.kind === 'sell') ? { price: x.price } : {}),
       })
     })
@@ -535,14 +489,14 @@ const build = (data: LedgerData, through?: ISODate): Book => {
   return book
 }
 
-interface Cached { trades: Trade[]; holdings: Holding[]; size: string; books: Map<string, Book> }
+interface Cached { holdings: Holding[]; size: string; books: Map<string, Book> }
 const cache = new WeakMap<Activity[], Cached>()
 /** Everything known about the investments at the end of a date, or including what is dated later. Rows are never changed in place, so results are kept. */
-export const investmentBook = (data: LedgerData, through?: ISODate): Book => {
-  const size = `${data.trades.length} ${data.activities.length} ${data.holdings.length}`
+export const investmentBook = (data: Pick<LedgerData, 'activities' | 'holdings'>, through?: ISODate): Book => {
+  const size = `${data.activities.length} ${data.holdings.length}`
   let c = cache.get(data.activities)
-  if (!c || c.trades !== data.trades || c.holdings !== data.holdings || c.size !== size) {
-    c = { trades: data.trades, holdings: data.holdings, size, books: new Map() }
+  if (!c || c.holdings !== data.holdings || c.size !== size) {
+    c = { holdings: data.holdings, size, books: new Map() }
     cache.set(data.activities, c)
   }
   const key = through ?? ''
@@ -580,7 +534,7 @@ export const valueSteps = (s: HoldingState): Valued[] => {
   let now: Change | undefined
   /** Steps still without a price, and how many of the shares of a later day one share has become since. */
   let waiting: { step: Valued; now: Change; ratio: Dec }[] = []
-  const worth = (c: Change, p: Dec) => (c.float !== undefined ? Math.round(c.float * p.toNumber()) : toCents(c.held.times(p)))
+  const worth = (c: Change, p: Dec) => toCents(c.held.times(p))
   const push = (date: ISODate) => {
     const step: Valued = { date, value: !now || !price ? 0 : worth(now, price), ...(price ? { price } : {}), ...(priceDate ? { priceDate } : {}) }
     if (out.at(-1)?.date === date) {

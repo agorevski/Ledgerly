@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import type { Holding, Trade } from '@/core/types'
+import { tradeToActivity, type LegacyTrade } from '@/core/legacy'
+import type { Holding } from '@/core/types'
 import { byCategory, byMerchant, monthToDate, previousRange, summary } from './aggregate'
 import { account, ledger, tx } from './fixtures'
 import { investmentReturn, investmentSeries, portfolio, positions } from './investments'
@@ -36,12 +37,14 @@ test('same point last month clamps to a shorter month', () => {
 })
 
 const holding = (prices: Holding['prices']): Holding => ({ id: 'h', accountId: 'inv', symbol: 'ABC', name: '', assetClass: 'us-stock', color: '', prices })
-const trade = (id: string, date: string, kind: Trade['kind'], shares: number, price: number, fee = 0): Trade => ({ id, holdingId: 'h', date, kind, shares, price, fee })
+/** Written as ledgers stored them before activities, and read as they are now. */
+const trade = (id: string, date: string, kind: LegacyTrade['kind'], shares: number, price: number, fee = 0, alreadyOwned?: true) =>
+  tradeToActivity({ id, holdingId: 'h', date, kind, shares, price, fee, ...(alreadyOwned ? { alreadyOwned } : {}) }, 'inv')
 const investing = () => ledger({
   accounts: [account({ id: 'chk', kind: 'checking', openingBalance: 100000 }), account({ id: 'inv', kind: 'investment' })],
   transactions: [tx({ date: '2026-01-01', amount: 40000, type: 'transfer', toAccountId: 'inv' })],
   holdings: [holding([{ date: '2026-01-01', price: 1000 }, { date: '2026-02-15', price: 3000 }])],
-  trades: [trade('1', '2026-01-02', 'buy', 10, 1000), trade('2', '2026-01-10', 'buy', 10, 2000), trade('3', '2026-02-01', 'sell', 5, 3000, 100)],
+  activities: [trade('1', '2026-01-02', 'buy', 10, 1000), trade('2', '2026-01-10', 'buy', 10, 2000), trade('3', '2026-02-01', 'sell', 5, 3000, 100)],
 })
 
 test('average cost: a sell realises a gain and leaves the average unchanged', () => {
@@ -61,7 +64,7 @@ test('investment value is cash plus shares at the latest price, and matches net 
 })
 
 test('shares already owned have a cost and count as put in, but never touch cash', () => {
-  const d = { ...investing(), trades: [{ ...trade('1', '2024-06-01', 'buy', 10, 1000, 50), alreadyOwned: true }, trade('2', '2026-02-20', 'sell', 4, 3000)] }
+  const d = { ...investing(), activities: [trade('1', '2024-06-01', 'buy', 10, 1000, 50, true), trade('2', '2026-02-20', 'sell', 4, 3000)] }
   expect(positions(d, '2026-02-01')[0]).toMatchObject({ costBasis: 10050, shares: 10 })
   expect(portfolio(d, '2026-02-01')).toMatchObject({ cash: 40000, total: 50000 })
   expect(portfolio(d, '2026-02-28')).toMatchObject({ cash: 52000, realised: 12000 - 4020 })
@@ -71,10 +74,10 @@ test('shares already owned have a cost and count as put in, but never touch cash
   expect(trackedFrom(d)).toBe('2024-06-01')
 })
 
-test('sells are capped at the shares held', () => {
-  const d = { ...investing(), trades: [trade('1', '2026-01-02', 'buy', 1, 1000), trade('2', '2026-01-03', 'sell', 5, 1000)] }
-  expect(positions(d, '2026-02-28')[0]).toMatchObject({ shares: 0, costBasis: 0, realised: 0 })
-  expect(portfolio(d, '2026-02-28').total).toBe(40000)
+test('a sale of more shares than were held keeps its cash, and the gain on the missing shares is unknown', () => {
+  const d = { ...investing(), activities: [trade('1', '2026-01-02', 'buy', 1, 1000), trade('2', '2026-01-03', 'sell', 5, 1000)] }
+  expect(positions(d, '2026-02-28')[0]).toMatchObject({ shares: 0, costBasis: 0, realised: 0, realisedComplete: false })
+  expect(portfolio(d, '2026-02-28').total).toBe(40000 - 1000 + 5000)
 })
 
 test('assets use the latest valuation, and the series matches single dates', () => {

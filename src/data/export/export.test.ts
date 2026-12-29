@@ -121,7 +121,6 @@ describe('version 2', () => {
     expect(broken((d) => { d.connections = [] })[0]).toContain('Source account 1 (Checking) refers to a connection')
     expect(broken((d) => { d.importBatches = [] })[0]).toContain('refers to an import')
     expect(broken((d) => { d.balanceSnapshots[0].accountId = 'gone' })[0]).toContain('Balance record 1')
-    expect(errorsAfter((f) => { (f.data.trades[0] as { alreadyOwned: unknown }).alreadyOwned = 'yes' })[0]).toContain('"alreadyOwned"')
   })
 
   test('restores version 1, which had none of these tables', () => {
@@ -153,7 +152,6 @@ describe('repair', () => {
     ],
     recurring: [rec({ id: 'twice', startDate: '2026-01-20', frequency: 'semimonthly' })],
     rules: [{ id: 'rule', match: 'x', categoryId: 'lost' }],
-    trades: [{ id: 'trade', holdingId: 'none', date: '2026-01-01', kind: 'buy', shares: 2, price: 1000, fee: 0 }],
   })
 
   test('a flawed backup is reported when it is made, and offers a repair when it is restored', () => {
@@ -178,9 +176,9 @@ describe('repair', () => {
     expect(data.transactions.find((t) => t.id === '7')).toBe(damaged.transactions[6])
     const listed = steps.flatMap((s) => [s.text, ...s.items]).join('\n')
     for (const c of changes) {
-      const row = c.row ?? (damaged[c.table as 'trades'] as { id: string }[]).find((r) => r.id === c.id)!
-      const i = (damaged[c.table as 'trades'] as { id: string }[]).findIndex((r) => r.id === c.id)
-      expect(listed).toContain(i < 0 ? (row as unknown as { name: string }).name : { transactions: 'Transaction', recurring: 'Recurring payment', trades: 'Trade', rules: 'Rule' }[c.table as 'trades'] + ` ${i + 1}`)
+      const row = c.row ?? (damaged[c.table as 'transactions'] as { id: string }[]).find((r) => r.id === c.id)!
+      const i = (damaged[c.table as 'transactions'] as { id: string }[]).findIndex((r) => r.id === c.id)
+      expect(listed).toContain(i < 0 ? (row as unknown as { name: string }).name : { transactions: 'Transaction', recurring: 'Recurring payment', rules: 'Rule' }[c.table as 'transactions'] + ` ${i + 1}`)
     }
   })
 
@@ -207,6 +205,44 @@ describe('repair', () => {
     const lost = { ...sample, accounts: sample.accounts.filter((a) => a.id !== 'brokerage') }
     const { data } = checkBackup(lost, emptyCold(), today)!.repair!
     expect(data.accounts.find((a) => a.id === 'brokerage')).toMatchObject({ kind: 'investment' })
+  })
+})
+
+describe('trades in backups before version 3', () => {
+  const holding = { id: 'h', accountId: 'inv', symbol: 'ABC', name: 'ABC', assetClass: 'us-stock' as const, color: '', prices: [] }
+  const base = ledger({ accounts: [...ledger().accounts, { ...ledger().accounts[0], id: 'inv', kind: 'investment' }], holdings: [holding] })
+  const buy = { id: 't1', holdingId: 'h', date: '2026-01-02', kind: 'buy', shares: 2.5, price: 1000, fee: 25 }
+  const restore = (trades: unknown[], version = 2) => {
+    const file = JSON.parse(createBackup(base, emptyCold(), 0))
+    Object.assign(file, { version })
+    file.data.trades = trades
+    return parseBackup(JSON.stringify(file))
+  }
+
+  test('become activities with the same ids and figures', () => {
+    const r = restore([buy, { ...buy, id: 't2', kind: 'sell', shares: 1, fee: 0 }])
+    if (!r.ok) throw new Error(r.errors.join('\n'))
+    expect(r.data.activities).toEqual([
+      { id: 't1', accountId: 'inv', holdingId: 'h', date: '2026-01-02', kind: 'buy', quantity: '2.5', price: '10', fee: 25, cash: -2525, createdAt: 0 },
+      { id: 't2', accountId: 'inv', holdingId: 'h', date: '2026-01-02', kind: 'sell', quantity: '1', price: '10', fee: 0, cash: 1000, method: 'average', createdAt: 0 },
+    ])
+    expect(r.data).not.toHaveProperty('trades')
+    // Cash, plus the 1.5 shares left at the price of the last trade.
+    expect(balances(r.data, '2026-01-02').inv).toBe(-2525 + 1000 + 1500)
+  })
+  test('a damaged trade stops the restore, and newer backups have none', () => {
+    const r = restore([{ ...buy, alreadyOwned: 'yes' }])
+    expect(!r.ok && r.errors[0]).toContain('"alreadyOwned"')
+    expect(!r.ok && r.repaired).toBeUndefined()
+    expect(restore([buy], 3)).toMatchObject({ ok: true, data: { activities: [] } })
+  })
+  test('one whose holding is missing is removed only by a repair the user agrees to', () => {
+    const r = restore([buy, { ...buy, id: 't2', holdingId: 'gone' }])
+    if (r.ok || !r.repaired) throw new Error('expected a repair')
+    expect(r.errors).toEqual(['Trade 2 (t2) refers to a holding that is not in the backup ("gone").'])
+    expect(r.repaired.steps).toHaveLength(1)
+    expect(r.repaired.steps[0].items[0]).toMatch(/^Trade 2 \(t2\): bought 2.5 at 10.00 on /)
+    expect(r.repaired.data.activities.map((a) => a.id)).toEqual(['t1'])
   })
 })
 
