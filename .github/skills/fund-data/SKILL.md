@@ -46,7 +46,7 @@ Two tables in `data/exposure/`, with one row for each symbol. A symbol is in one
 
 ## 1. Gather
 
-This needs [`uv`](https://docs.astral.sh/uv/), Node.js and `npm ci`. If `uv` is missing, ask before you install it.
+This needs [`uv`](https://docs.astral.sh/uv/) and Node.js 22.18 or newer. If `uv` is missing, ask before you install it.
 
 The SEC requires a contact email in `EDGAR_IDENTITY`. If it is not set, ask the user which address to use, and never send one without
 asking. Then put it in front of each `gather.py` command, because a new shell forgets it. Run every command from the root of the repository:
@@ -63,7 +63,8 @@ list run in the background. The summary on standard output has these lists of sy
 
 - `complete`: nothing is open. Go to step 3.
 - `open`: some questions are left. They are in the `worksheets`, each short enough to read at once, with the only keys you may use.
-- `needs-source`: nothing usable at the SEC, such as for a workplace plan's code, a money market fund or a gold trust. The worksheet says why.
+- `needs-source`: nothing usable at the SEC, such as for a workplace plan's code, a money market fund or a gold trust. The worksheet says why, but
+  lists no keys: take them from `src/data/exposure-keys.ts`.
 - `existing-is-newer`: the saved row is newer than the filing. Leave it, unless the issuer has something newer still.
 - `failed`: with the reason. Try once more, then report it.
 
@@ -71,11 +72,13 @@ What the script does, so that you can explain the figures:
 
 - **Funds:** adds up every holding in the newest N-PORT report by country, region, currency, maturity, US government backing and company
   (the largest 25). Idle cash and derivatives are not counted. The cost comes from the prospectus data for exactly this share class.
-- **iShares and State Street:** adds their own sectors for the same date, for iShares also the countries, and for State Street the ratings and cost.
-- **Funds of funds:** looks inside each held fund and proves the match with its legal identifier (LEI). If one is not matched and you know
+- **iShares and State Street:** adds their own sectors, for iShares also the countries, and for State Street the ratings, and the cost when the prospectus data
+  has none. iShares has them for the same date. A State Street fact sheet may be up to 45 days off.
+- **Funds of funds:** looks inside each held fund and proves the match with its legal identifier (LEI), or without one by its exact ticker or name. If one is not matched and you know
   its ticker, run again with `--inside "name=TICKER"`.
 - **Companies:** country of the head office and reporting currency, from the newest 10-K, 20-F or 40-F.
-- **Earlier answers:** keeps those of the existing row when the date is the same, and the industry of a company always.
+- **Earlier answers:** keeps those of the existing row when the date is the same. For a company it always keeps the industry, and
+  a country that was chosen instead of the head office.
 
 ### A fund that publishes nothing
 
@@ -85,8 +88,8 @@ When a workplace plan's fund has a public sibling, such as a mutual fund with th
 EDGAR_IDENTITY="..." uv run .github/skills/fund-data/scripts/gather.py PLAN.CODE --like VFIFX --why "It has the same manager and mix of funds."
 ```
 
-`--why` goes in the note, so write one plain sentence that is true and says nothing about the user or their employer. The cost is never copied.
-See [`references/workplace-plans.md`](references/workplace-plans.md) for how to confirm a match.
+`--why` goes in the note, so write one plain sentence that is true and says nothing about the user or their employer. The cost is never copied,
+and the worksheet does not ask for it. See [`references/workplace-plans.md`](references/workplace-plans.md) for how to confirm a match.
 
 ## 2. Answer the open questions
 
@@ -117,6 +120,7 @@ Write the answers to one JSON file outside the repository, with only what you ad
 ```
 
 For `needs-source`, the answer is the whole row: `name`, `asOf`, `data_source`, `weights`, and `companies` and `expenseRatio` when published.
+For a single company, give `sector` as well as `industry`, and `"companies": { "<name>": 1 }`, which is what puts it in `stocks.csv`.
 
 - A breakdown you give **replaces** the one in the draft. Give all its rows, never a few to add.
 - **`data_source`:** the exact https address of every document you took a figure from, and no others. If a source has no address, name the
@@ -153,12 +157,12 @@ uv run .github/skills/fund-data/scripts/publish.py VOO MSFT --answers <file> --d
 uv run .github/skills/fund-data/scripts/publish.py VOO MSFT --answers <file>
 ```
 
-Leave out `--answers` when nothing was open. It stamps the dates, writes the note, which names the source of your answers, runs the same check as `npm run check:funds` before saving, and inserts
+Leave out `--answers` when nothing was open. Save on the day you gathered: an older draft is refused. The script stamps the dates, writes the note, which names the source of your answers, runs the same check as `npm run check:funds` before saving, and inserts
 the row in the right table or replaces the one that is there. A code that is not a listed ticker is marked as local. It is also public once committed, so tell
 the user. If a code looks like a ticker but is really a plan's own code, add `--local`.
 
 `REFUSED` means that nothing was saved for that symbol, and says why. An update may not make a row older or less complete. Answer the
-breakdowns it names. Use `--allow-loss` only when you know that the old figures are wrong.
+breakdowns it names. Use `--allow-loss` only when you know that the old figures are wrong. It does not allow an older date.
 
 ### Change a few fields of a row
 
@@ -173,17 +177,17 @@ uv run .github/skills/fund-data/scripts/table.py upsert <file>
 
 The file is JSON in the form of the answers above, with only what changes. One file may have many symbols. `-` reads it from standard input.
 
-- A breakdown you name is replaced as a whole. The others stay. `null` clears a field, and needs `--allow-loss`.
-- Figures of a fund need `asOf` and `data_source`. Here `data_source` is the whole list, so repeat the sources that `show` prints and add yours.
+- A breakdown you name is replaced as a whole. The others stay. `null` clears a field or a breakdown. For figures that needs `--allow-loss`.
+- Figures of a fund need `asOf` and `data_source`. `asOf` is saved as you give it, so name the oldest date of all figures in the row, also those that stay. Here `data_source` is the whole list, so repeat the sources that `show` prints and add yours.
 - A new symbol also needs `name`, `asOf`, `data_source`, and `--table stocks` for a single company or `--table funds` for anything else.
 
 ## 4. Check
 
 1. Open each source of **your answers** again and compare every number, the date, the share class and the decimal places.
-2. Run `npm run check:funds -- VOO MSFT` in the repository. Report problems in other rows, but leave them alone. A warning about old figures is
+2. Run `npm run check:funds -- VOO MSFT` in the repository. It checks only the rows you name. Then run `npm run check:funds` for everything. Report problems in other rows, but leave them alone. A warning about old figures is
    fine when nothing newer is published.
 
-If it lists a YAML or JSON file, that is from before the tables. Nothing reads it. Take its sources, open each to check the figures, save them with `table.py`, and
+If the full check lists a YAML or JSON file, that is from before the tables. Nothing reads it. Take its sources, open each to check the figures, save them with `table.py`, and
 leave deleting the file to the user.
 
 ## 5. Keep the references useful

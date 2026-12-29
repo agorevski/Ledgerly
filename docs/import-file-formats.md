@@ -15,7 +15,7 @@ The content decides the format. The file name matters only when the content fits
 | CSV, TSV, text tables | Any one kind of record | Delimiter, encoding, titles, date order and decimal mark are detected and can be changed |
 | XLSX, XLS | The same as CSV | One sheet at a time. Formulas are never evaluated; the saved results are used. HTML and XML tables named `.xls` work too |
 | OFX, QFX | Bank, card, brokerage and 401(k) statements | OFX 1 and 2 |
-| QIF | Bank, card, cash and investment registers, securities, prices | Other sections are left out and named |
+| QIF | Bank, card, cash and investment registers, securities, prices | Other sections are left out |
 | PDF | Bank, card, brokerage and retirement statements | Read as text first, then by OCR if the page is a scan. Always reviewed by the user |
 | JSON | Everything | Ledgerly's own documented format: [JSON_IMPORT.md](../src/integrations/formats/JSON_IMPORT.md) |
 
@@ -45,10 +45,12 @@ are ignored, so `Price ($)` equals `price`. Unknown titles are mapped by the use
 - Numbers: `1,234.56`, `1.234,56`, `1 234,56`, `(12.34)`, `12.34-` and currency signs. One decimal mark is chosen for the whole file. If the
   evidence is unclear, the user is asked.
 - Dates: month first, day first or year first, chosen from the whole file. If every date fits two orders, the user is asked.
-- Direction: a minus sign, separate debit and credit columns, a debit or credit word, or the action.
-- Encodings: UTF-8, UTF-16 and, when the text is neither, Western European. Others can be chosen.
+- Direction: a minus sign, separate debit and credit columns, a debit or credit word, or the action. Some card files list purchases as positive.
+  That is recognised from the wording, the running balance and what most rows are. If they do not settle it, the user is asked.
+- Encodings: UTF-8, UTF-16 and, when the text is neither, the one the file states or else Western European. Others can be chosen.
 - Lines above the titles, repeated titles, totals and footers are skipped and reported.
-- If a file holds several tables, one is read at a time.
+- If a file holds several tables, or a workbook several sheets, one is read at a time.
+- A running balance gives the closing balance of the file, but only if every balance follows from the amounts. Otherwise the user is warned.
 
 **Remembered layouts.** After an import the layout can be saved. It is found again by its titles, also when the columns have moved, and for
 files without titles by the kind of value in each column.
@@ -73,12 +75,13 @@ All presets are unverified. `evidence` in [`presets.ts`](../src/integrations/for
 - An entry in another currency than the statement keeps that currency and is not converted.
 - Kept only in the original record: margin balances, year-to-date plan totals, and vesting dates that are not exact anniversaries.
 - Short positions, reversals and option events go to review.
+- An entry that the institution withdraws is removed, and a corrected one takes the place of the one imported before. Doubtful cases go to review.
 
 ## QIF
 
 - QIF does not say the order of day and month. If it is unclear, the user must choose.
 - Splits and transfers to named accounts are read. Categories are matched by name.
-- Memorised transactions, budgets and category lists are left out.
+- Memorised transactions, budgets, and lists of categories, classes and tags are left out without a message. Other unknown sections are named.
 - Stock splits are read as new shares per ten old ones, as Quicken writes them, and go to review.
 
 ## PDF statements
@@ -97,10 +100,11 @@ columns, a running balance, two accounts in one file and decimal commas.
 - Scans in languages other than English. The OCR data is English only.
 - Lines without a direction, a year or an amount. They are listed as not read, with the reason, and can be added by hand.
 - Tables where two columns have the same heading and nothing says which is current.
+- Two lists of transactions printed side by side. Their lines are listed as not read.
 - Tax forms and trade confirmations have no reader. Invoices are recognised as not being a statement.
 - Forms that exist only as interactive fields (XFA).
 
-**Not tested:** statements printed in two columns side by side, photographs and handwriting.
+**Not tested:** photographs and handwriting.
 
 Even a supported kind of statement can fail, because layouts differ between institutions and change. Institution names are recognised from the
 letterhead, but no institution's layout has been checked.
@@ -123,8 +127,8 @@ A file over a limit is refused as a whole, with the reason, and nothing from it 
 | What | Limit |
 | --- | --- |
 | Files at once | 25 |
-| CSV, text, OFX, QFX, QIF, JSON, HTML and XML | 50 MB |
-| XLSX and XLS | 25 MB. XLSX: 300 MB unpacked, 5,000 parts in the archive |
+| CSV, text, OFX, QFX, QIF and JSON | 50 MB |
+| XLSX, XLS, and HTML and XML tables | 25 MB. XLSX: 300 MB unpacked, 5,000 parts in the archive |
 | Records | 250,000 |
 | Columns | 300 |
 | Separate values | 4,000,000: cells in a table, elements in OFX, lines in QIF, objects and lists in JSON |
@@ -139,7 +143,8 @@ A file over a limit is refused as a whole, with the reason, and nothing from it 
 Only the first 40 scanned pages of a PDF are read. The others are reported as not read, and the rest of the file is kept.
 
 The numbers are in [`errors.ts`](../src/integrations/formats/errors.ts), [`sheet.ts`](../src/integrations/formats/sheet.ts),
-[`read.ts`](../src/integrations/formats/read.ts) and [`pdf/read.ts`](../src/integrations/pdf/read.ts).
+[`read.ts`](../src/integrations/formats/read.ts), [`pdf/read.ts`](../src/integrations/pdf/read.ts) and, for files at once,
+[`flow.ts`](../src/pages/import/flow.ts).
 
 ## Rows that cannot be read
 

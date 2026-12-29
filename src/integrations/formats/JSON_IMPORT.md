@@ -4,9 +4,11 @@ Use this format to bring data from another program into Ledgerly. `jsonSchema()`
 
 - The file is an object with `"format": "ledgerly-import"`, `"version": 1` and a list of `accounts`. The other lists are optional.
 - **money** is in currency units with a point as the decimal mark, such as `"-12.34"`. **decimal** is the same with any number of digits. Write both as text; numbers are accepted, but some programs round them.
-- **ratio** is from 0 to 1. **date** is `YYYY-MM-DD`. **currency** is a three-letter code.
+- **ratio** is from 0 to 1, written like a decimal. **date** is `YYYY-MM-DD`. **currency** is a three-letter code in capitals.
+- **years** is a number from 0 to 100, not text. **text** has at most 2,000 characters. `vestingSchedule` and `sources` have at most 100 entries.
 - Leave out what you do not know. Never write 0 for an unknown cost.
 - A record with a mistake is reported by its path, such as `transactions[3].amount`, and the others are still imported.
+- Fields and lists that are not described here are not used, and the user is told.
 
 ## Example
 
@@ -44,7 +46,13 @@ Use this format to bring data from another program into Ledgerly. `jsonSchema()`
 
 ## Fields
 
-Fields marked * are required.
+Fields marked * are required. Some records need more:
+
+- The `amount` of a transaction cannot be zero.
+- Holdings, securities and prices need a `symbol`, `cusip`, `isin` or `securityName`. Holdings also need a `quantity` or a `value`.
+- Retirement records need at least one plan detail besides `account`, `id` and `asOf`.
+- Activities of the kind `buy`, `sell` and `reinvest` without a security or quantity go to review. So does a `split` without a security, and a
+  `capitalGain` on anything but a `dividend` or `reinvest`.
 
 ### accounts
 

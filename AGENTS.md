@@ -159,9 +159,17 @@ Follow [.github/skills/fund-data/SKILL.md](.github/skills/fund-data/SKILL.md). I
 
 ## Change the code
 
-- Read section 2 of [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md#2-architecture) for the rules every module follows, and
-  [docs/financial-data-architecture.md](docs/financial-data-architecture.md) for imports and connections.
-- Money is integer cents. Dates are local `YYYY-MM-DD` strings. All writes go through `commit()` in `src/core/store.ts`.
+- Read [docs/financial-data-architecture.md](docs/financial-data-architecture.md) before you change imports or connections. The
+  [README](README.md#project-structure) lists what each folder contains.
+- Money is integer cents. Dates are local `YYYY-MM-DD` strings, never `Date` objects or UTC timestamps.
+- `amount` is a magnitude and `type` gives the sign. A negative expense is a refund.
+- Transfers, including card and loan payments, are never income or expenses. Loan interest is an expense on the loan account.
+- Splits add up exactly to the transaction amount, and category totals count splits.
+- An investment account is worth its cash plus shares × latest price. Net worth is the sum of all account values.
+- `src/engine` only calculates: no React, database access or clock. `today` is always a parameter.
+- Show money through the shared components in `src/ui`, so that privacy mode hides it everywhere.
+- Change the ledger only through the store in `src/core/store.ts`. Edits by the user go through `commit()`, which is atomic and can be undone.
+  Only the import pipeline uses `writeFrom()`, and only restore, sample data, reset and first-run setup use `replaceAll()`. Both clear the undo history.
 - Missing financial data stays unknown. Never invent it.
 - Before you finish, run `npm run typecheck`, `npm test` and `npm run build`. For `server/`, also run `npm test` there.
   For `data/exposure`, run `npm run check:funds`.

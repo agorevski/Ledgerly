@@ -31,7 +31,8 @@ Steps with nothing to decide are skipped.
 
 1. Open **Transactions** and choose **Import**. On a phone it is under **More actions**.
 2. Under **Where are the files from?** choose your bank, or leave **Detect it for me**.
-3. Choose **Choose files, or drop them here**. You can add up to 25 files. They are checked one after another.
+3. Choose **Choose files, or drop them here**. You can add up to 25 files. They are checked one after another:
+   choose **Check the first file**, and **Next file** after each report.
 4. **Check the columns** (CSV and Excel). Ledgerly suggests what each column means. Look at three things:
    - Are the dates in the right order, day or month first?
    - Is money out negative? Some card files show purchases as positive. Ledgerly recognises this from payments, refunds and
@@ -39,13 +40,18 @@ Steps with nothing to decide are skipped.
      you choose the account.
    - Is every column you need in use?
 
+   If a file holds several tables or sheets, choose one under **Table in the file** or **Sheet**. Import the file again for the others.
+   Under **What do these actions mean?** you can explain words that Ledgerly does not know. Rows you leave open wait for your decision.
+
    Leave **Remember this layout** on to skip this step next time. Then choose **Columns are right**.
 5. **Preview.** Compare a few rows and the totals with the original. Choose **Looks right**, or **Change columns** to go back.
+   A QIF file may first ask **Which comes first in the dates?**
 6. **Which account is this?** Choose **Existing account** or **New account**. **Not now** keeps the rows for later.
    For a new account, enter the balance before the first row if you know it. Leave it empty if you do not.
+   It is then worked out from balances in the file, or stays unknown if there are none.
 7. **Check.** See what is new, what is already there and what needs your decision. The next section explains this screen.
 8. Choose **Import** (the button also shows the number of rows), or **Finish** if there is nothing new. The report shows what was added, skipped and left out.
-9. Choose the categories that are missing. With **Remember my choices** on, the same merchants are sorted automatically next time.
+9. Choose **Choose categories for …** to fill in the ones that are missing. With **Remember my choices** on, the same merchants are sorted automatically next time.
 
 ## Decide about doubtful rows
 
@@ -73,8 +79,8 @@ PDFs have their own screen instead of the columns and preview steps.
 3. Use the pencil to correct a row. Use **Add** for a line that was not read.
 4. Choose **Continue**. Rows you did not confirm are not imported now.
 
-Scanned pages take longer, and digits can be misread, so check every amount. Scans must be upright and in English. The first scan needs the
-Ledgerly address to be reachable, because the reading tools are loaded then. Afterwards they work offline.
+Scanned pages take longer, and digits can be misread, so check every amount. Scans must be upright and in English. The first PDF
+and the first scan need the Ledgerly address to be reachable, because the reading tools are loaded then. Afterwards they work offline.
 
 ## Investments and retirement plans
 
@@ -87,14 +93,15 @@ Ledgerly address to be reachable, because the reading tools are loaded then. Aft
 - If the cost of shares or your vested share is not in the file, Ledgerly shows it as unknown. You can enter it yourself.
 - If an activity file has a cash balance column, a new account gets its starting cash from it.
 - **Share counts that do not agree** means that the file and the recorded activity differ. **Keep the activity** changes nothing.
+  **Use the file** sets the count to what the file states.
 
 ## Check your balance
 
 After an import, the report says whether your balance agrees with the one in the file. If it does not:
 
 1. Open **Accounts**, choose the account, then **Reconcile**.
-2. Enter the date and balance from your statement, or choose **Use** next to a balance that came with a file.
-3. Choose **Start**, then tick each entry that is on your statement. When everything matches, choose **Finish**.
+2. Enter the date and balance from your statement and choose **Start**. Or choose **Use** next to a balance that came with a file.
+3. Tick each entry that is on your statement. When everything matches, choose **Finish**.
 
 ## Undo an import
 
@@ -116,7 +123,7 @@ The ordinary Undo button does not undo an import.
 | "Binary workbooks (.xlsb) are not supported. …" | Open the file in Excel, save it as .xlsx and import that |
 | "The workbook has far more formatting or links than a bank export. …" | Save the data as CSV in Excel and import that |
 | "The file is larger than …", "The file has more than …" or "The file took too long to read. …" | Download a shorter period, for example one year at a time |
-| "The file names more than 1,000 accounts. …" | On the columns step, check which column is used as **Account number** |
+| "The file names more than 1,000 accounts. …" | If the columns step appears, check which column is used as **Account number** |
 | "This PDF holds far more text than a statement. …" or "Working out what the lines mean took too long. …" | Download a single statement instead of several in one file |
 | "The cash balances in the file do not follow from the amounts, so they were not used. …" | Your entries are imported. Enter the starting cash of the account yourself, or check whether rows are missing |
 | "That password does not open this PDF." | Check the hint in your bank's message. It is often part of an account number or a birth date |
@@ -124,7 +131,7 @@ The ordinary Undo button does not undo an import.
 | Income and spending are swapped | Undo the import, import again, and change **Money in and out** on the columns step |
 | Dates are in the wrong month | Undo the import, import again, and change **Order of dates** |
 | Accented letters look wrong | On the columns step, open **More ways to read this file** and change **Character set** |
-| Two accounts for one real account | Open the account, then **More actions > Merge with another account…**. It shows entries that are in both, what differs between them, and the resulting share counts. Balances of other accounts never change |
+| Two accounts for one real account | Open the account, then **More actions > Merge with another account…**. It shows entries that are in both, what differs between them, and the resulting share counts. Balances of other accounts never change. Only accounts of the same type can be merged. Merging cannot be undone, so choose **Download a backup first** |
 
 ## What about automatic updates?
 

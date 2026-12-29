@@ -106,9 +106,9 @@ const idOf = (sourceId: string, externalId: string) => sourceId + '|' + external
 const family = (legacy: string | undefined) => legacy?.slice(0, 3)
 
 /**
- * Compares incoming rows of one account with the ledger, in the order of IMPORT.md 4.2: the source's id, then an exact
- * fingerprint, then likeness. Every existing row answers for one incoming row at most, so two equal purchases stay two.
- * Likeness alone never decides: those rows go to review.
+ * Compares incoming rows of one account with the ledger: the source's id, then an exact fingerprint, then likeness.
+ * docs/financial-data-architecture.md explains it. Every existing row answers for one incoming row at most, so two equal
+ * purchases stay two. Likeness decides only for the single clear fit of an open transfer side. Other rows go to review.
  */
 export function* matchRows(given: Incoming[], c: MatchContext): Generator<void, Map<string, Match>> {
   const uses = new Map<string, number>()

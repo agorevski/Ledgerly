@@ -12,6 +12,7 @@ from repo import WORK
 from sec_tickers import SecId, Tickers, identity
 
 os.environ.setdefault('EDGAR_LOCAL_DATA_DIR', str(WORK / 'edgar'))
+os.environ.setdefault('EDGAR_RATE_LIMIT_PER_SEC', '2')
 (WORK / 'edgar').mkdir(parents=True, exist_ok=True)
 identity()
 

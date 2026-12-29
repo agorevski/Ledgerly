@@ -5,6 +5,8 @@ import json
 import os
 import re
 import subprocess
+import time
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 
@@ -12,6 +14,43 @@ ROOT = Path(__file__).resolve().parents[4]
 EXPOSURE = ROOT / 'data' / 'exposure'
 WORK = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'ledgerly-fund-data'
 SYMBOL = re.compile(r'[A-Z0-9][A-Z0-9.-]{0,39}')
+# The SEC allows 10 requests a second for each machine. Each slot runs at 2 a second (sec_filings.py), so 3 slots stay well under.
+SEC_SLOTS = int(os.environ.get('LEDGERLY_SEC_SLOTS', '3'))
+
+
+def _try_lock(handle) -> bool:
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _claim_slot(folder: Path):
+    while True:
+        for number in range(SEC_SLOTS):
+            handle = (folder / f'slot-{number}.lock').open('w')
+            if _try_lock(handle):
+                return handle
+            handle.close()
+        time.sleep(5)
+
+
+@contextmanager
+def sec_slot():
+    """Holds one of the machine-wide SEC slots, so agents queue instead of all calling the SEC at once. The lock ends with the process."""
+    folder = WORK / 'sec-slots'
+    folder.mkdir(parents=True, exist_ok=True)
+    handle = _claim_slot(folder)
+    try:
+        yield
+    finally:
+        handle.close()
 
 
 def node(script: str, *args: str, stdin: str = ''):

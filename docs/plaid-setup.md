@@ -7,7 +7,7 @@ update, and shows how to stop again without leftover costs.
 
 - **Ledgerly has not been tested with the real Plaid.** It was tested against an imitation of Plaid with made-up data. Do the practice run
   in step 5, and compare balances with your bank after the first real update.
-- Plaid's pages were checked on **27 December 2026**. Plaid changes its website and prices, so trust Plaid if it says something else.
+- Plaid's pages were checked on **28 December 2026**. Plaid changes its website and prices, so trust Plaid if it says something else.
 - Most of Plaid's website for account holders (the "Dashboard") is visible only after signing in, and was not seen while writing this. Names
   marked **(not confirmed)** may look different on your screen.
 
@@ -152,7 +152,7 @@ This is free and does not use up a connection.
 
    | User name | Password | If a code is asked for |
    | --- | --- | --- |
-   | `user_good` | `pass_good` | `1234` |
+   | `user_good` | `pass_good` | `1234`, or `123456` if you gave a phone number |
 
 6. Choose some accounts and finish. The window says "Connected to First Platypus Bank. You can close this window."
 7. Back in Ledgerly, **Accounts at First Platypus Bank** opens. Leave **Create a new account** for each one and choose **Save and synchronise**.
@@ -250,8 +250,9 @@ Then choose **Save and synchronise**.
 
 **First update and check**
 
-1. The first update brings recent entries. Older ones, up to about 24 months, follow in the next minutes or hours. Investment history can take
-   days. Keep Ledgerly and the service open for a while.
+1. The first update brings recent entries. Older ones, up to about 24 months, follow in the next minutes or hours. Investment history usually
+   arrives within minutes too, but it can be late, so Ledgerly reads all of it again during the first week. Keep Ledgerly and the service open
+   for a while.
    Shares you held before the oldest entry count from before it, and that day moves back as history arrives. Plaid sends no old prices, so
    earlier values are estimates and shown as a dotted line. Gain and return are **Not known** for periods that begin before the first price.
 2. If the bank's card shows **Entries to review**, open it and decide about those rows. They do not count until then.
@@ -266,7 +267,9 @@ Connect the next bank only when the first one is right.
 
 - **Each time:** start both windows from step 4 (`npm run preview` in Ledgerly's folder, `npm start` in `server`). You do not have to pair again.
 - **Automatic updates** run once a day, but only while Ledgerly is open and the service is running. Change this under **Update automatically**:
-  **Once a day**, **Twice a day** or **Only when I ask**.
+  **Once a day**, **Twice a day** or **Only when I ask**. While older entries are still expected, and in the first week of an investment
+  connection, Ledgerly also looks again by itself: a few times in the first hours, then every 6 hours. With **Only when I ask** it stops after
+  the first few.
 - **Update now:** choose **Synchronise now**. This fetches what Plaid already has. Plaid itself checks banks about one to four times a day.
 - **Ask the bank for newer data…** in the **...** menu makes Plaid check at once. It costs money each time on a paid plan, where it is also an
   extra product to request.
@@ -299,8 +302,8 @@ goes on at Plaid. **Finish disconnecting** under **Disconnected** ends it later.
 - If you can no longer disconnect in Ledgerly, for example because the computer is lost, sign in to the [Plaid Portal](https://my.plaid.com/)
   and remove the connection there. Plaid says this also ends the subscription. Removing access on your bank's website may not.
 - To leave Plaid completely, disconnect every bank first. Then open [Teams](https://dashboard.plaid.com/personal/teams), choose **...** next to
-  your team, then **Delete Team**. This is permanent. If you have real-data access, billing can run until the end of the month or contract, and
-  open invoices must be paid first.
+  your team, then **Delete Team**. This is permanent. An unpaid balance can block it, and on a Growth plan it takes effect only when the
+  contract ends.
 
 Source: [subscription fees](https://plaid.com/docs/account/billing/), [deleting a team](https://plaid.com/docs/account/teams/).
 
@@ -333,7 +336,7 @@ Start with two checks: is the service's window still open, and is your address e
 | "running scripts is disabled on this system" (Windows) | Use Command Prompt instead of PowerShell |
 | `npm` or `node` is not found | Install Node.js and open a new terminal |
 | "Port 4173 is already in use" | Ledgerly is probably running in another window already. Open the address and see |
-| "Port 47321 is in use. Is the service already running?" | Look for another service window and use that one, or close it |
+| "Port 47321 is in use. Is the service already running?" | Look for another service window and use that one, or close it. If another program needs the port, start the service with `npm start -- --port 47322`, choose **The service uses another port** when you pair, and enter `http://127.0.0.1:47322` |
 | "Ledgerly could not use …" and the name of a key store | Unlock or install that store, then start the service again |
 
 **Pairing**

@@ -8,7 +8,7 @@ For developers. How data from files and connected institutions becomes entries i
 
 ```
  file ──► manual provider ──► formats / pdf ──┐
-                                              ├──► SourceBatch ──► pipeline ──► commit() ──► IndexedDB
+                                              ├──► SourceBatch ──► pipeline ──► writeFrom() ──► IndexedDB
  bank ──► Plaid ──► local service ──► plaid ──┘        ▲
                                      provider          │
                                                   sync engine (schedule, retry, checkpoint)
@@ -43,8 +43,8 @@ the same steps for synchronised data.
 6. **Persistence.** Rows, originals, batch, audit entry, checkpoint and sync run are written in one database transaction.
 7. **Reconciliation.** Stated balances are compared with the ledger, with likely causes for a difference.
 
-Planning is pure and changes nothing. Before saving, the plan is made again. If the ledger changed in between, nothing is saved and the new
-plan is shown.
+Planning is pure and changes nothing. Before saving, the plan is made again. If the ledger changed in between so that the plan is
+different, nothing is saved and the new plan is shown. A synchronisation continues with the new plan.
 
 ### Duplicates
 
@@ -53,16 +53,18 @@ Rows are compared in this order, within one account:
 1. The source's own id. Synchronised sources are trusted with it. Files reuse and change ids, and some banks number every
    file from 1, so there the amount, payee and date must agree too. A date may only differ when the file covers the old day without the row.
 2. An exact fingerprint of date, amount and description, first within the same source, then across sources.
-3. Likeness: the same amount within a few days. This never decides alone. Those rows wait for review.
+3. Likeness: the same amount within a few days. Those rows wait for review. The one exception is the missing side of a transfer that is
+   already here: a row that is the only clear fit for it is matched.
 
 Each existing entry answers for one incoming row at most, so two equal purchases stay two. A pending entry becomes the posted one by its id
 when the source gives one, and is otherwise proposed. When it posts as several rows, one takes its place and the others are new. A removal
-only reaches rows of the account that the source names. A row the user deleted or declined does not come back.
+only reaches rows of the account that the source names, or of the same connection when it names none. A row the user deleted or declined does not come back.
 
 ### When nobody can be asked
 
 A synchronisation runs unattended. Rows that need a decision, and rows of accounts that are not linked, are kept in review and are not part of
-any balance.
+any balance. `planReview` turns them back into a batch, which goes through the same plan and decisions as an import. When the user links an account
+on the integrations screen, the rows that waited only for that are brought in.
 
 ### Later changes
 
@@ -73,7 +75,7 @@ an entry of its own account.
 ### Undo
 
 Undoing a batch removes or restores only what that batch did. Entries that were edited, reconciled or used elsewhere stay unless the user
-decides otherwise. Every row that is already here is recorded as well, so an entry that another import or connection also contains stays and
+decides otherwise. Rows that are already here are recorded as well, so an entry that another import or connection also contains stays and
 from then on belongs to that import. Undoing both removes it, in either order. Imports by earlier versions only counted such rows, so undoing
 an import from before asks about the entries a later one may contain, until that later file is imported again. The records and the audit entry remain, and the connection's checkpoint moves back if no later
 run has moved it. A synchronisation that began before such a change is refused, and starts again from the checkpoint as it is then. Imports clear the ordinary undo history, so they are undone from the import history instead.
@@ -89,11 +91,12 @@ later, so a change cannot be applied twice.
 
 - One run at a time per connection, across tabs, through Web Locks where the browser has them.
 - Up to 5 attempts for `network`, `rate-limited` and `not-ready`, with exponential backoff and jitter, never earlier than the source asked.
-  Other errors end the run at once.
+  A pause of more than 5 minutes is not waited for: the run ends, and the schedule tries again later. Other errors end the run at once.
 - The checkpoint is saved only together with its data. After a failure the same data is fetched again.
-- Schedules run only while Ledgerly is open, and only for providers that the user has turned on. They are checked every 5 minutes, when the tab becomes visible and when the network returns.
+- Schedules run only while Ledgerly is open, and only for providers that the user has turned on. They are checked at the start, every 5 minutes, when the tab becomes visible and when the network returns.
   After a failure the next scheduled run waits at least an hour.
-- `moreExpected` in a batch plans a follow-up after 1 minute, then 2, 5, 15, 60 and 360.
+- `moreExpected` in a batch plans a follow-up after 1 minute, then 2, 5, 15, 60 and 360. The last pause repeats, except for
+  a connection that is updated only by hand.
 
 Plaid cannot send webhooks to a local app, so Ledgerly polls.
 
@@ -111,7 +114,7 @@ today's total: where the read is complete, the starting cash is worked back from
 costs that the user changed are left alone.
 
 **Ledgers from before this was known** are corrected from the stored records when the app opens (`repairHistory`), and further by the next
-update. Each correction is an entry in the import history and can be undone there.
+update. The repair runs once for each connection, and only for providers that set `readsAllActivity`. Each correction is an entry in the import history and can be undone there.
 
 **A correction never moves a figure that was right.** Before a repair or an update is saved, its result is compared with the same change made
 without the correction (`safe.ts`). For each account, today's total and every share count must be the same, or become what the institution
@@ -137,6 +140,7 @@ shares already owned or only stated, and shares moved in from elsewhere. Dashboa
 The browser scripts need Playwright's Chromium (`npx playwright install chromium`), and the last one also needs `npm install` in `server/`.
 
 All test data is synthetic. No real statement, export or institution has been used, and there has been no run against the real Plaid.
+The service's tests can also use Plaid's Sandbox. That part is skipped unless `PLAID_SANDBOX_CLIENT_ID` and `PLAID_SANDBOX_SECRET` are set.
 
 ## Known limits
 

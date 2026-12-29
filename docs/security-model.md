@@ -14,16 +14,19 @@ Never put a real statement, export, backup, key, token or pairing code in the re
 | Ledger, in the browser profile | The browser's separation of websites, and your operating system account | Anyone who can use the profile or read the disk. **The app does not encrypt it** |
 | Backups and CSV exports | Nothing | Anyone who gets the file. A backup contains every entry and the original rows |
 | Plaid keys and access tokens | The credential store of the operating system | Programs that run as the same user |
+| Published fund data, in `data/exposure`, and a copy in the browser profile | Nothing. It has no amounts | Anyone who can read the disk. The symbols can hint at what you own or where you work |
 | Data at Plaid, for connected banks | Plaid | Outside Ledgerly's control. See [Plaid's policies](https://plaid.com/legal/) |
 
 Use disk encryption (BitLocker, FileVault or LUKS), lock the screen, and keep backups somewhere private.
 
 ## What leaves the computer
 
-- Ledgerly has no online account, no server on the internet and no tracking. Without a Plaid connection the app requests nothing except its own files from
-  the address it is served from.
+- Ledgerly has no online account, no server on the internet and no tracking. Without Plaid the app requests nothing except its own files and
+  published fund data, both from the address it is served from.
 - Imported files are read in the browser and never uploaded. The PDF and text recognition tools come from the app's own address.
 - With Plaid, the bank's data goes to Plaid and from there to the local service. Entries from files or by hand are not sent.
+- If you use **Get published data** on the Exposure page, the AI tool you choose and its provider see the symbols and names of those holdings, but
+  no amounts, shares or accounts. The tool looks them up at the SEC, which also gets the contact email you give, and on the issuers' websites.
 
 ## Imported files
 
@@ -50,7 +53,7 @@ Used only with Plaid. It holds the Plaid keys and access tokens, so the app neve
 | Other websites | Exact lists of allowed `Origin` and `Host`. No cookies. After pairing, the app's requests are signed |
 | A program that takes the service's port | The service proves its identity before each request. The pairing code and key are never sent. An answer without a valid signature is not used |
 | Replayed or changed requests | Each challenge works once, for 30 seconds, and the signature covers method, path and body |
-| Leaks | Plaid keys and access tokens are never in an answer. Logs hold method, area, status and time |
+| Leaks | Plaid keys and access tokens are never in an answer. Logs hold method, area, status, error code and time |
 | A reply that opens another site | The service returns a one-time ticket. The app builds the address from fixed paths |
 | Mixed-up bank sign-ins | A return works once, only in the window that started it |
 
@@ -59,6 +62,25 @@ anything. The window for connecting works the same way. It also loads Plaid's sc
 
 If no credential store works, nothing is saved elsewhere and Plaid stays off. Pairing and signatures are described in
 [server/README.md](../server/README.md#how-the-app-and-the-service-recognise-each-other).
+
+## Published fund data
+
+`npm run preview` and `npm run dev` also answer under `/api/exposure`, at Ledgerly's own address. The Exposure page reads the tables in
+`data/exposure` there, and **Get published data** opens a terminal with GitHub Copilot CLI, Claude Code or OpenCode. The code is in
+[`exposure-server.ts`](../tools/exposure-server.ts). A copy of Ledgerly on another host or behind another address does not have this. It uses the
+figures it was built with, or the last ones it read.
+
+| Threat | Protection |
+| --- | --- |
+| Other computers | Only connections from this computer are answered, whatever address the server listens on |
+| Other websites | `Host` must be `localhost` or `127.0.0.1` with the server's port, and `Origin` must match it. Opening a tool always needs an `Origin` |
+| A page that runs its own command | It can only choose one of the three tools. The command is fixed, and symbols and names go into a file, `data/exposure-request-*.json` |
+| Harmful symbols or names | Symbols must fit a strict pattern. Names lose control characters and are cut at 160 characters. One request has at most 200 funds and 256 KB |
+| Damaged or replaced tables | Links and files over 16 MB are refused. Every row is checked by the server and again by the app |
+| Funds that show where you work | Rows with `yes` in the column `local` are left out of the built app. **They are public once committed** |
+
+Git ignores the request files. The next request deletes those older than a day. **Erase everything** also removes the browser's copy of the fund data,
+but not the files in `data`.
 
 ## Content Security Policy
 
@@ -84,10 +106,16 @@ The service's own pages get their policy as a header and cannot be framed.
 - **Whoever holds Ledgerly's own port (4173 or 5173) while its server is stopped becomes Ledgerly to your browser.** That program could read the
   ledger and use the pairing. On a shared computer, open Ledgerly from an HTTPS address that you control, and start the service with `--origin`
   and that address.
+- **Any program on this computer, also another user's, can use the fund data server while it runs.** The checks above stop websites, not programs,
+  which can send any header. Such a program can read the tables, local rows included, and open the AI tool in a terminal as you, with symbols and
+  names of its choice. It cannot change the command.
+- **The AI tool runs with your rights** and reads web pages and documents that could try to mislead it. It is told to treat them as data, which is
+  not a guarantee. What it asks before acting depends on its own settings.
 - **In Sandbox, a program on `[::1]` can intercept the return from a bank's sign-in**, if you entered the `localhost` redirect address. It gets
   Plaid's state id, which is useless without the window that started the sign-in, but it could show a false page. Sandbox has only test data, and
   Production needs HTTPS.
-- **Installed packages are trusted.** `npm ci` installs the versions in the lock file, but a harmful one would run with your rights.
+- **Installed packages are trusted.** `npm ci` installs the versions in the lock file, but a harmful one would run with your rights. The fund
+  data scripts also download Python packages through `uv`, and not all of those have a fixed version.
 
 ## Not tested
 

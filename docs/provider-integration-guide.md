@@ -34,12 +34,12 @@ Only `id`, `name`, `capabilities` and `status()` are required. Add the rest when
 | --- | --- | --- |
 | `connect` | `connect` | Runs from a click, so open any window before the first `await`. Return a stable, unique `id`. With `reconnect`, return the same id |
 | `disconnect` | `connect` | End access at the source. Throw if that failed, so that the user is not told it ended |
-| `discoverAccounts` | `accounts` | For a connection whose accounts were not returned by `connect` |
+| `discoverAccounts` | `accounts` | For a connection whose accounts were not returned by `connect`, or that the user takes over from `SetupView.connections` |
 | `synchronize` | `incremental` | Everything since `connection.checkpoint`, or the full history without one |
 | `requestRefresh` | `refresh` | Asks the institution for newer data. Never called automatically, because it can cost money |
 | `capabilitiesOf` | One connection offers less than the provider can | |
-| `validateCredentials` | The provider has keys to check | |
-| `readFile` | `files` | For file sources |
+| `validateCredentials` | The provider has keys to check | The app does not call it at present |
+| `readFile` | `files` | For file sources. The import screen uses only the built-in `manual` provider |
 | `setup` | The user has to turn it on | See [Set-up and wording](#set-up-and-wording). Without it, `status()` alone decides whether the user can connect |
 | `wording` | The general sentences do not fit | Texts for signing in, disconnecting, leaving and refreshing |
 
@@ -56,18 +56,20 @@ Start from `emptyBatch()` and fill what the source has. Leave out what it does n
 - **Quantities and prices** are decimal text in currency units.
 - **Signs** are seen from the account: negative is money out. Debt is a negative balance. Many services do the opposite.
 - **`direction`** says whether the shares of a merger, spin-off or split came in or went out. A negative quantity means `out`. Leave it out when
-  the source does not say, and the row waits for the user.
+  the source does not say. A merger or split that is unclear without it then waits for the user, and a spin-off counts as coming in.
 - **`externalId`** must stay the same between runs. It is trusted as proof of identity for synchronised sources.
 - **`accounts`** lists every account that the rows refer to, in every batch. If one is missing, its id is used as its name.
 - **Pending entries** set `pending`. The posted version names the old id in `replaces`. Without `replaces` the user is asked.
-- **Deleted entries** go in `removed` as ids. Entries the user edited or reconciled are kept for a decision.
-- **Balances** go in `balances` with the date they are valid for. If only `accounts[].balance` is set, it is recorded as of today.
+- **Deleted entries** go in `removed` as ids. If ids are unique only inside one account, name the account of each in `removedAccounts`. Entries the user edited or reconciled are kept for a decision.
+- **Balances** go in `balances` with the date they are valid for. If only `accounts[].balance` is set, a synchronisation records it as of today.
 - **Holdings** need a quantity or a value. A value without a quantity is kept as a fact and creates no position. Leave out an unknown
   `costBasis`.
 - **`activityFrom`** says for an investment account from which day the batch has all activity, together with everything held. Set it only when
   both were really read in full, and never for a part, such as an incremental run. Shares that nothing explains are then dated before that day.
   Without it they are known only from the day they are stated. A provider whose every update reads all activity sets `readsAllActivity`.
 - **Activities** need `cash`, the signed effect on the account's cash. If the source does not say, leave it out and the row goes to review.
+  Splits and transfers of shares do not need it, because they move no cash.
+- **Options**: `quantity` counts contracts, `price` is per share, and `multiplier` is the number of shares per contract.
 - **Doubt**: set `confidence` below 1 and add a `warnings` text. The row then waits for review.
 - **Bad rows** go in `errors` with a message and the original. One bad row must not stop the rest.
 
@@ -85,7 +87,7 @@ which may contain private details.
 
 | Code | Effect |
 | --- | --- |
-| `network`, `rate-limited`, `not-ready` | Tried again with growing pauses. `retryAfterMs` is respected |
+| `network`, `rate-limited`, `not-ready` | Tried up to 5 times with growing pauses. `retryAfterMs` is respected, and one of more than about 5 minutes ends the run |
 | `needs-login` | The run ends, scheduled runs stop, and the user is asked to sign in again |
 | `cancelled` | The run ends without marking the connection as faulty |
 | `not-configured`, `service-unavailable`, `unsupported`, `unknown` | The run ends. A scheduled run tries again after an hour or more |
@@ -104,7 +106,8 @@ Every registered provider with the `connect` capability gets a card under **Sett
   `advice.warning`, which the user has to agree to. It must not contact anything unless `enabled()`.
 - `SetupView.connections` lists everything that exists at the provider. What this ledger does not use is offered for use or removal, because it
   may cost money.
-- `run` of an action is called directly from the click, so open a window before the first `await`.
+- `run` of an action is called directly from the click, so open a window before the first `await`. With `confirm`, it is called after the user
+  has agreed.
 
 All text is shown as plain text. [`plaid/setup.ts`](../src/integrations/providers/plaid/setup.ts) is a full example.
 
@@ -129,7 +132,8 @@ All text is shown as plain text. [`plaid/setup.ts`](../src/integrations/provider
 registerProvider('example', async () => (await import('./integrations/providers/example')).createExampleProvider())
 ```
 
-The loader keeps the code out of the first download until it is used. The id is stored in `connections.providerId`, so never change it later.
+The loader keeps the code out of the first download until it is used. Plaid is registered in the same way by `registerPlaid`, which
+[`src/app/sync.ts`](../src/app/sync.ts) calls. The id is stored in `connections.providerId`, so never change it later.
 
 Nothing else is needed. The card, connecting, choosing accounts, schedules, signing in again and disconnecting use your provider through the
 registry, by the `providerId` of each connection. Connection ids must be unique across providers: one that another provider uses is refused.

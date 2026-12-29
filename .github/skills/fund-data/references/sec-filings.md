@@ -30,6 +30,6 @@ python3 .github/skills/fund-data/scripts/sec_tickers.py refresh            # dow
   every share traded there. The script corrects those with the ISIN, and uses the countries of iShares for its funds.
 - **A head office can mislead too.** Alibaba's is in Hong Kong and PDD's in Ireland. The script asks when the reporting currency belongs elsewhere.
 - **Currency hedges:** when a fund hedges, the currency of its holdings is not its exposure, so the script leaves it out.
-- **Mortgage bonds** are left out of the maturities, because their final date says little about when they are repaid.
+- **Mortgage and other asset-backed bonds** are left out of the maturities, because their final date says little about when they are repaid.
 - **SPY** and other unit trusts, and closed-end funds, have no share class id, so their cost is an open question. For SPY it comes from its fact sheet.
 - The summary prospectus (497K) is not used: its tables could not be read for iShares, and Vanguard files one for each share class.

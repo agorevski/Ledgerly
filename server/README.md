@@ -19,7 +19,8 @@ npm start
 3. Connect an institution from Ledgerly.
 
 Options: `npm start -- --port 47321 --origin http://localhost:5173`. Repeat `--origin` for every address Ledgerly is opened
-from. The defaults cover ports 5173 and 4173 on this computer. If Ledgerly is served from a public address, Chrome may
+from. The defaults cover ports 5173 and 4173 on this computer, and any `--origin` replaces them all. For another port, choose
+**The service uses another port** in Ledgerly when you pair. If Ledgerly is served from a public address, Chrome may
 block or ask about access to the local network. In Ledgerly the service's address is always `http://127.0.0.1:` and the
 port, never `localhost`, which can also mean `[::1]`, where the service does not listen and another program may.
 
@@ -31,6 +32,8 @@ port, never `localhost`, which can also mean `[::1]`, where the service does not
 - Some institutions need approval in your Plaid Dashboard first.
 - Leave the redirect address empty on a desktop: bank sign-in opens a pop-up. Production redirects must be HTTPS, so they
   need a page you host that forwards to `http://127.0.0.1:47321/oauth/return` with its query unchanged.
+- Any redirect address must also be under [Allowed redirect URIs](https://dashboard.plaid.com/developers/api) in your Plaid
+  Dashboard.
 - In Sandbox the redirect address can be `http://localhost:47321/oauth/return`, the only plain HTTP name Plaid allows. The
   service answers it only by forwarding to `127.0.0.1`.
 
@@ -38,13 +41,13 @@ port, never `localhost`, which can also mean `[::1]`, where the service does not
 
 | Risk | Control |
 | --- | --- |
-| Stolen files | Plaid keys, access tokens and pairing keys are only in the credential store. Linux is pinned to Secret Service, not the in-memory kernel keyring. |
+| Stolen files | The service keeps Plaid keys, access tokens and its pairing keys only in the credential store. The browser's copy of its pairing key is in the browser profile. Linux is pinned to Secret Service, not the in-memory kernel keyring. |
 | Other websites | Loopback only, exact `Host` and `Origin` lists, and a pairing key tied to one origin and one address. |
 | A program that takes the port | The service proves its identity before the app or a page sends anything sensitive. See below. |
 | Request forgery | No cookies. Local pages carry a one-page secret and must be same-origin JSON requests. |
 | A window sent elsewhere | The service returns only a one-time ticket. The app builds the address from fixed paths. |
 | OAuth mix-ups | The return works once, only in the window that started it. |
-| Leaks | Responses never contain keys or access tokens. Logs hold only method, area, status and timing. |
+| Leaks | Responses never contain keys or access tokens. Logs hold only method, area, status, error code and timing. The pairing code is shown in the terminal. |
 
 ### How the app and the service recognise each other
 
@@ -53,7 +56,8 @@ Any program can hold a loopback port while the service is stopped, so neither si
 
 1. **Pairing.** Both sides exchange P-256 keys and prove with HMAC-SHA-256 that they know the code. The code itself is never
    sent. It has 120 random bits, so it cannot be guessed from what a false service sees. HKDF then gives both the same
-   key, which is never sent either. The browser keeps it in IndexedDB as a key that cannot be exported.
+   key, which is never sent either. The browser keeps it in IndexedDB as a key that cannot be exported. After 5 wrong
+   codes the service makes a new one and waits a minute. It keeps the 8 newest pairings.
 2. **Each request.** The app sends its pairing id and a random value. The service signs them together with a challenge of
    its own. Only then does the app send the request, signed over the challenge, time, method, path and body. A challenge
    works once, for 30 seconds. The answer is signed as well.
@@ -77,9 +81,11 @@ Any program can hold a loopback port while the service is stopped, so neither si
 
 ## Data limits
 
+- Up to 50 connections, and 250,000 records of each kind in one synchronisation.
 - Up to 24 months of history. Plaid checks institutions about one to four times a day and may be late.
 - Ledgerly polls, because a local app cannot receive webhooks. Investment history is requested in full for the first week,
-  since Plaid can deliver it late without saying so.
+  since Plaid can deliver it late without saying so. While more is expected, Ledgerly asks again after 1, 2, 5, 15 and 60
+  minutes, then every 6 hours, or not after that when updates are set to **Only when I ask**.
 - Cost basis and vesting are often missing and are then shown as unknown.
 
 ## Tests

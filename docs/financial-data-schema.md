@@ -10,8 +10,10 @@ what they do not say. For how data gets here, see [financial-data-architecture.m
 - Schema version 2. Version 1 had the tables under [Ledger](#ledger) except `activities`, `balanceSnapshots` and `retirementDetails`.
   Version 2 only adds empty tables, so version 1 data is not rewritten.
 - All tables except `sourceRecords` and `auditLog` are also held in memory. Those two can be large, are read on demand, and must be
-  written with `{ undoable: false }`.
-- Every write goes through `commit()`, which saves all its changes in one IndexedDB transaction.
+  written with `writeFrom()`, or with `commit()` and `{ undoable: false }`.
+- Every write goes through the store, which saves all its changes in one IndexedDB transaction. `commit()` is for edits and shows them before
+  they are saved. The import pipeline uses `writeFrom()`, which saves first. `updateSettings()` changes settings, and `replaceAll()` replaces
+  every table for a restore, sample data or a reset.
 - Nothing is encrypted by the app. See [security-model.md](security-model.md).
 
 ## Value rules
@@ -28,10 +30,9 @@ what they do not say. For how data gets here, see [financial-data-architecture.m
 Signs:
 
 - `Transaction.amount` is a magnitude and `type` gives the direction. A negative expense is a refund.
-- `Activity.quantity` is positive and `kind` gives the direction. For mergers, spin-offs and splits `direction` (`in` or `out`) does. Without it,
+- `Activity.quantity` is positive and `kind` gives the direction. `Activity.cash` is signed. For mergers, spin-offs and splits `direction` (`in` or `out`) does. Without it,
   a merger removes shares only when just one reading is possible, and otherwise changes nothing and says so.
 - Account balances are negative when money is owed.
-- `Activity.quantity` is positive and `kind` gives the direction. `Activity.cash` is signed.
 
 ## Tables
 
@@ -42,7 +43,7 @@ Signs:
 | `accounts` | The user's accounts. `primarySource` is `manual` or a connection id, and decides which stated balance is preferred |
 | `transactions` | Bank, card and loan entries, and transfers. A transfer is one row with `toAccountId` |
 | `categories`, `rules` | Categories, and the rules that choose them. `learned` marks rules made from corrections |
-| `holdings` | One security in one account, with its price history |
+| `holdings` | One security in one account, with its price history. `exposure` says what it is made of, and `exposure.source` whether that was published or entered by the user |
 | `activities` | Investment events with exact quantities |
 | `trades` | The older buy and sell record. Still read; a trade and an activity with one id are the same event, and the activity wins |
 | `balanceSnapshots` | Balances that somebody stated: a statement, a provider or the user |
@@ -72,8 +73,9 @@ All other tables have only their `id`.
 
 ## Source records
 
-Each row of a batch normally leaves one record. A row that exactly repeats what the same source already gave is counted in the batch but
-not stored again.
+Each row of a batch normally leaves one record, also when it is already here (`duplicate`), so that undoing one import keeps what another also
+has. Some repeats are only counted, such as rows the user deleted or declined, and activity that a connection sends again and again. A
+synchronisation that brings nothing new leaves no batch and no records, only its row in `syncRuns`.
 
 | Field | Meaning |
 | --- | --- |
@@ -85,11 +87,14 @@ not stored again.
 | `targetId` | The transaction, activity, holding, balance or plan detail it became |
 | `applied` | What the pipeline last wrote. If the target differs, the user has edited it |
 
-`applied` holds different things. For transactions and activities it is the written row plus the source's values. For holdings it is the
-stated share count, with `since` when the same import had all activity from that day on. For rows in review it is the row itself, so that it can be replayed. The types are in
+`applied` holds different things. For transactions and activities it is the written row plus the source's values, and `chosen` names the fields
+the user set while importing. For balances and plan details it is the written row. For holdings it is the
+stated share count, value and cost, with `since` when the same import had all activity from that day on. For rows in review it is the row itself, so that it can be replayed.
+A repeat of a row that is in review elsewhere has the id of that record in `waitsFor`. The types are in
 [`pipeline/types.ts`](../src/integrations/pipeline/types.ts).
 
-A record with outcome `removed` and **no** `targetId` was rolled back. With a `targetId`, the source withdrew the row.
+A record with outcome `removed` and **no** `targetId` was rolled back, or withdrawn by the source while it was still in review. With a
+`targetId`, the source withdrew an entry that was in the ledger.
 
 ## Ids with a meaning
 
@@ -101,8 +106,9 @@ A record with outcome `removed` and **no** `targetId` was rolled back. With a `t
 
 An import batch with the format `history` is a correction of older data by Ledgerly itself. Nothing was fetched for it.
 
-Audit actions: `import.applied`, `import.rolled-back`, `connection.added`, `source.linked`, `source.primary`, `accounts.merged` and
-`transfer.joined`.
+Audit actions: `import.applied`, `import.rolled-back`, `import.inherited`, `connection.added`, `source.linked`, `source.primary`,
+`accounts.merged` and `transfer.joined`. `import.inherited` is written when an import is undone but another one confirms a change it made. The
+other import then takes that change back when it is undone.
 
 ## What is calculated or left out
 
@@ -126,6 +132,8 @@ These are asked for by the requirements but are not columns:
 | `localStorage`, `ledgerly:appearance` | The look of the app |
 | `localStorage`, `ledgerly.sync-again` | Planned follow-up synchronisations |
 | `localStorage`, `ledgerly.plaid-service` | The address of the local service and whether this browser is paired. Not secret |
+| `localStorage`, `ledgerly:published-funds` | The last good copy of the published fund data that the Exposure page read from the local web server |
+| `localStorage`, `ledgerly:fund-tool` | The AI tool chosen on the Exposure page |
 | IndexedDB, `ledgerly-service` | The pairing key, as a `CryptoKey` that cannot be exported. Kept apart so that backups, restores and undo never touch it |
 
 Plaid keys and access tokens are never in the browser. They are in the credential store of the operating system, with the service's copy of the
@@ -134,13 +142,15 @@ pairing key.
 ## Backups
 
 A backup is one JSON file with `format: "ledgerly-backup"`, `version: 2` and every table, including original rows. It contains connection
-rows but no pairing key, Plaid keys or access tokens. Version 1 files are still accepted. A restore checks each field and every reference in
-[`validate.ts`](../src/data/export/validate.ts) before anything is replaced.
+rows but no pairing key, Plaid keys or access tokens. Version 1 files are still accepted. A restore checks each field and the references between rows in
+[`validate.ts`](../src/data/export/validate.ts) before anything is replaced. The `targetId` of a source record is not checked, because its entry
+may have been deleted. When every problem can be repaired, a repaired copy is offered ([`repair.ts`](../src/data/export/repair.ts)).
 
 ## Changing the schema
 
 1. Add or extend the type in `src/core/types.ts`. Make new fields optional.
-2. For a new table, add it to `TABLES`, or to `COLD` if it is large. Add a new `this.version(n)` line in `store.ts`; never edit an old one.
+2. For a new table, add it to `Tables`, and to `TABLES` in `store.ts`, or to `ColdTable` and `COLD` if it is large. Add a new `this.version(n)` line in
+   `store.ts`; never edit an old one. Version 2 is made from `ALL`, which the new table changes, so first give it a fixed list like `V1`.
 3. Describe its fields in `SCHEMA` and `LABEL` in `validate.ts`. Raise `BACKUP_VERSION` if older apps could not read the result, and fill in
    the missing table for older files in `backup.ts`.
 4. Run `npm test` and `npm run typecheck`.

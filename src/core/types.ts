@@ -277,7 +277,7 @@ export type TxClass =
   | 'income' | 'expense' | 'transfer' | 'investment' | 'dividend' | 'interest' | 'tax' | 'fee'
   | 'contribution' | 'distribution' | 'loan-payment'
 
-/* Data integration. See IMPLEMENTATION_PLAN.md section 6. */
+/* Data integration. See docs/financial-data-schema.md. */
 
 /** Exact base-10 number as text, e.g. "12.3456". Used for quantities and per-share prices, never for money totals. */
 export type Decimal = string

@@ -13,7 +13,7 @@ browser and installs on Windows, macOS and Linux. Your data stays on your device
 - **Overview:** customizable dashboard, transaction register with split transactions, accounts and reconciliation
 - **Planning:** budgets, financial calendar, recurring payments and subscriptions, savings goals
 - **Wealth:** investments, net worth, debt repayment planner
-- **Insights:** twelve reports, portfolio exposure, cash flow forecast, what-if simulator
+- **Insights:** thirteen reports, portfolio exposure, cash flow forecast, what-if simulator
 - **Import:** CSV, Excel, OFX, QFX, QIF, JSON and PDF statements, including scans, with duplicate checks, history and undo
 - **Investment accounting:** tax lots, dividends, splits, retirement contributions and vesting
 - **Bank connection (optional):** automatic updates through your own Plaid account
@@ -111,14 +111,14 @@ on macOS, choose File > Add to Dock. After the first visit, the app also opens w
 | --- | --- |
 | `src/core` | Data types, dates, money and the local store |
 | `src/engine` | Financial calculations, with no interface code |
-| `src/data` | Sample data, export and backup |
+| `src/data` | Sample data, categories, export, backup and reading the fund data |
 | `data/exposure` | Published data for stocks and funds, in two CSV tables with one row per symbol |
 | `src/integrations` | File readers, import pipeline, connections and sync |
 | `server` | Optional local service for Plaid |
-| `src/ui`, `src/charts` | Interface components and SVG charts |
+| `src/ui`, `src/charts`, `src/styles` | Interface components, SVG charts and design tokens |
 | `src/app` | Navigation, search, notifications and first-run setup |
 | `src/pages` | One folder per section |
-| `tools` | Checker for the fund data |
+| `tools` | Checker for the fund data, and the part of the local server that reads it and opens your AI tool |
 | `.github/skills` | Instructions for AI tools that look up fund data |
 
 Built with React, TypeScript, Vite, Dexie and Zustand. Money is stored as whole cents to avoid rounding errors.
@@ -128,11 +128,12 @@ Built with React, TypeScript, Vite, Dexie and Zustand. Money is stored as whole 
 Exposure looks through funds to what they hold: companies, fund overlap, region, country, sector, industry,
 currency, company size and style, bond quality and maturity, tax treatment, institution and fund costs.
 
-Enter a breakdown yourself, or use published figures. Ledgerly includes them for common index funds, taken from
+Enter a breakdown yourself, or use published figures. Ledgerly includes them for common index funds and about 100 large companies, taken from
 SEC filings and issuer documents and labelled with date and source. For other funds, or newer figures:
 
 1. Install and sign in to GitHub Copilot CLI, Claude Code or OpenCode, and install [uv](https://docs.astral.sh/uv/). Ledgerly must be
-   running from this folder. The SEC requires a contact email, so set one: `export EDGAR_IDENTITY="Ledgerly fund research <email>"`.
+   running from this folder. The SEC requires a contact email, so add `export EDGAR_IDENTITY="Ledgerly fund research <email>"` to your shell's startup file and
+   start Ledgerly from a new terminal. On Windows, set it as a user environment variable.
 2. On the Exposure page, choose **Get published data** for a fund, or **Update all**. Your AI tool opens in a terminal and
    runs scripts that calculate the figures from SEC filings and the files of some issuers. It then looks in the issuer's documents for what is missing.
 3. When it has finished, choose **Refresh** to see which holdings can use the new figures.
@@ -166,7 +167,6 @@ Never put real statements, backups or keys in this folder's Git history, an issu
 | Everyone | [Importing files](docs/manual-import-guide.md), [Plaid tutorial](docs/plaid-setup.md), [Security model](docs/security-model.md) |
 | Developers | [Architecture](docs/financial-data-architecture.md), [Data schema](docs/financial-data-schema.md), [File formats](docs/import-file-formats.md), [Adding a provider](docs/provider-integration-guide.md), [Local service](server/README.md) |
 | AI agents | [AGENTS.md](AGENTS.md) |
-| Background | [Implementation plan](IMPLEMENTATION_PLAN.md), [integration requirements](IMPORT.md) |
 
 ## Current limits
 
