@@ -1,17 +1,13 @@
 import Dexie, { type Table } from 'dexie'
 import { create } from 'zustand'
-import type { ColdTable, Holding, LedgerData, Settings, TableName, Tables, WidgetId } from './types'
+import type { ColdTable, Holding, LedgerData, Settings, TableName, Tables } from './types'
+import { ALL_TABLES as ALL, COLD, TABLES, defaultSettings, emptyData, ledgerOf, put, type Change, type ColdData } from './ledger'
 import { migrateTrades, type LegacyTrade } from './legacy'
 import { configureMoney } from './money'
+import { rowProblems } from './schema'
 
-export const COLD: ColdTable[] = ['sourceRecords', 'auditLog']
-export const TABLES: Exclude<TableName, 'settings' | ColdTable>[] = [
-  'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'goals',
-  'holdings', 'reminders', 'rules', 'scenarios',
-  'institutions', 'connections', 'sourceAccounts', 'securities', 'activities', 'balanceSnapshots',
-  'retirementDetails', 'importBatches', 'importTemplates', 'syncRuns',
-]
-const ALL: TableName[] = [...TABLES, 'settings', ...COLD]
+// Pages use these through the store; modules that must not load IndexedDB import them from ./ledger.
+export { COLD, TABLES, defaultSettings, del, emptyData, newId, put, type Change, type ColdData } from './ledger'
 /** Purchases and sales from before activities. Kept in the database only for trades whose holding is missing. */
 const LEGACY_TRADES = 'trades'
 const V1 = [
@@ -45,29 +41,6 @@ class LedgerDB extends Dexie {
 }
 const db = new LedgerDB()
 
-export const newId = (): string => crypto.randomUUID()
-
-const WIDGETS: WidgetId[] = [
-  'net-worth', 'month-summary', 'spending', 'budget', 'upcoming-bills',
-  'recent-transactions', 'insights', 'goals', 'accounts', 'cash-flow', 'investments',
-]
-export const defaultSettings = (): Settings => ({
-  id: 'settings', name: '', currency: 'USD', locale: 'en-US', theme: 'system', accent: 'green',
-  density: 'comfortable', privacy: false, sidebarCollapsed: false, weekStart: 0,
-  widgets: WIDGETS.map((id, i) => ({ id, visible: i < 8 })), dismissed: [], onboarded: false, isSample: false,
-})
-export const emptyData = (): LedgerData => ({
-  ...(Object.fromEntries(TABLES.map((t) => [t, []])) as unknown as Omit<LedgerData, 'settings'>),
-  settings: defaultSettings(),
-})
-
-/** One row change. `row: null` deletes. */
-export type Change = { [K in TableName]: { table: K; id: string; row: Tables[K] | null } }[TableName]
-export const put = <K extends TableName>(table: K, row: Tables[K]) => ({ table, id: row.id, row }) as unknown as Change
-export const del = (table: TableName, id: string) => ({ table, id, row: null }) as Change
-
-export type ColdData = { [K in ColdTable]: Tables[K][] }
-
 /** Settings are undone field by field, because other fields change without going through undo history. */
 interface Batch { label: string; undo: Change[]; redo: Change[]; settings?: { undo: Partial<Settings>; redo: Partial<Settings> } }
 
@@ -85,14 +58,14 @@ interface LedgerState extends LedgerData {
   future: Batch[]
   /**
    * Applies changes atomically in memory, records undo, then persists in one IndexedDB transaction.
-   * With undoable: false the undo history is cleared.
+   * With undoable: false the undo history is cleared. Rejects with InvalidRows, and changes nothing, when a row is not valid.
    */
   commit: (label: string, changes: Change[], opts?: { undoable?: boolean }) => Promise<void>
   /**
    * For changes worked out from many rows, such as an import. Writes to disk first, in one transaction, and to memory only
    * when that worked. Nothing is kept for later. Throws ChangedElsewhere, and writes nothing, when the disk or the ledger on
    * screen no longer has what `base` had: another tab, or the user in this one, changed something in between. Then load
-   * and work the changes out again. Clears the undo history.
+   * and work the changes out again. Throws InvalidRows like commit(). Clears the undo history.
    */
   writeFrom: (base: LedgerData, changes: Change[]) => Promise<void>
   /** Returns the label of what was undone. */
@@ -180,6 +153,17 @@ const flush = () =>
   })
 
 export class ChangedElsewhere extends Error { constructor() { super('The ledger changed in the meantime.') } }
+/** A row that a backup would not restore. Nothing of its batch is written. */
+export class InvalidRows extends Error {
+  constructor(readonly problems: string[]) {
+    super(problems.length > 1 ? `${problems[0]} ${problems.length - 1} more ${problems.length > 2 ? 'problems' : 'problem'} as well.` : problems[0])
+  }
+}
+/** Checks only the rows that change, each on its own, so it stays cheap. References are not checked: a batch may delete a row before others stop using it. */
+const checkChanges = (changes: Change[]) => {
+  const problems = changes.flatMap((c) => (c.row ? rowProblems(c.table, c.row) : []))
+  if (problems.length) throw new InvalidRows(problems)
+}
 const text = (row: unknown) => JSON.stringify(row, (_, v: unknown) =>
   v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)
 /** Every row that is about to change, and the list of imports, must be on disk as they were in `base`. */
@@ -250,6 +234,7 @@ export const useLedger = create<LedgerState>((set, get) => {
     future: [],
     commit: (label, changes, opts) => {
       if (!changes.length) return Promise.resolve()
+      try { checkChanges(changes) } catch (e) { return Promise.reject(e) }
       // Undoing across a change that is not in the history could restore rows it replaced.
       if (opts?.undoable === false) return run(changes, { past: [], future: [] })
       const { inverse, next } = applyChanges(get(), changes)
@@ -261,6 +246,7 @@ export const useLedger = create<LedgerState>((set, get) => {
     },
     writeFrom: (base, changes) => enqueue(async () => {
       if (!changes.length) return
+      checkChanges(changes)
       const edited = () => pending.some((c) => c.table !== 'settings') || TABLES.some((t) => get()[t] !== base[t])
         || (changes.some((c) => c.table === 'settings') && get().settings !== base.settings)
       let shown = false
@@ -319,5 +305,4 @@ export const readCold = async (): Promise<ColdData> => ({
 })
 
 /** Plain-data snapshot for engine calls and backups. */
-export const snapshot = (s: LedgerData = useLedger.getState()): LedgerData =>
-  ({ ...Object.fromEntries(TABLES.map((t) => [t, s[t]])), settings: s.settings }) as LedgerData
+export const snapshot = (s: LedgerData = useLedger.getState()): LedgerData => ledgerOf(s)

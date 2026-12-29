@@ -5,7 +5,10 @@ export type ISODate = string
 /** YYYY-MM */
 export type ISOMonth = string
 
-export type AccountKind = 'checking' | 'savings' | 'cash' | 'credit' | 'investment' | 'loan' | 'asset'
+export const ACCOUNT_KINDS = ['checking', 'savings', 'cash', 'credit', 'investment', 'loan', 'asset'] as const
+export type AccountKind = typeof ACCOUNT_KINDS[number]
+export const TAX_TREATMENTS = ['taxable', 'tax-deferred', 'tax-free'] as const
+export type TaxTreatment = typeof TAX_TREATMENTS[number]
 
 export interface Account {
   id: string
@@ -25,7 +28,7 @@ export interface Account {
   valuations?: { date: ISODate; value: Cents }[]
   reconciledThrough?: ISODate
   /** Investment accounts only. Undefined means not set. */
-  taxTreatment?: 'taxable' | 'tax-deferred' | 'tax-free'
+  taxTreatment?: TaxTreatment
   notes?: string
   archived: boolean
   order: number
@@ -46,8 +49,10 @@ export interface Category {
   archived?: boolean
 }
 
-export type TxType = 'expense' | 'income' | 'transfer'
-export type TxStatus = 'pending' | 'cleared' | 'reconciled'
+export const TX_TYPES = ['expense', 'income', 'transfer'] as const
+export type TxType = typeof TX_TYPES[number]
+export const TX_STATUSES = ['pending', 'cleared', 'reconciled'] as const
+export type TxStatus = typeof TX_STATUSES[number]
 
 export interface Split {
   id: string
@@ -87,7 +92,8 @@ export interface Transaction {
   createdAt: number
 }
 
-export type Frequency = 'weekly' | 'biweekly' | 'semimonthly' | 'monthly' | 'quarterly' | 'yearly'
+export const FREQUENCIES = ['weekly', 'biweekly', 'semimonthly', 'monthly', 'quarterly', 'yearly'] as const
+export type Frequency = typeof FREQUENCIES[number]
 
 export interface Recurring {
   id: string
@@ -122,7 +128,8 @@ export interface Budget {
   startMonth: ISOMonth
 }
 
-export type GoalScene = 'japan' | 'lighthouse' | 'car' | 'laptop' | 'home' | 'beach' | 'graduation' | 'mountain'
+export const GOAL_SCENES = ['japan', 'lighthouse', 'car', 'laptop', 'home', 'beach', 'graduation', 'mountain'] as const
+export type GoalScene = typeof GOAL_SCENES[number]
 
 export interface Goal {
   id: string
@@ -141,15 +148,19 @@ export interface Goal {
   order: number
 }
 
-export type AssetClass = 'us-stock' | 'intl-stock' | 'bond' | 'crypto' | 'cash' | 'real-estate' | 'other'
+export const ASSET_CLASSES = ['us-stock', 'intl-stock', 'bond', 'crypto', 'cash', 'real-estate', 'other'] as const
+export type AssetClass = typeof ASSET_CLASSES[number]
 
-export type ExposureDimension =
-  | 'region' | 'country' | 'sector' | 'industry' | 'currency' | 'marketCap' | 'style' | 'creditQuality' | 'maturity'
+export const EXPOSURE_DIMENSIONS = ['region', 'country', 'sector', 'industry', 'currency', 'marketCap', 'style', 'creditQuality', 'maturity'] as const
+export type ExposureDimension = typeof EXPOSURE_DIMENSIONS[number]
 
 /**
  * What a holding is made of. A company has one entry per dimension; a fund has several.
  * Weights are fractions of the whole holding. Anything short of 1 is unknown and must be shown as unknown, never spread over the rest.
  */
+/** Published weights are rounded, so a list of them may add up to this much over 1. */
+export const WEIGHT_SLACK = 0.005
+
 export interface ExposureProfile {
   weights: Partial<Record<ExposureDimension, { key: string; weight: number }[]>>
   /** Issuers inside the holding, for look-through: [{ key: 'Apple', weight: 1 }] for a share, top holdings for a fund. */
@@ -232,11 +243,15 @@ export interface Scenario {
   items: ScenarioItem[]
 }
 
-export type WidgetId =
-  | 'net-worth' | 'month-summary' | 'spending' | 'budget' | 'upcoming-bills'
-  | 'recent-transactions' | 'insights' | 'goals' | 'accounts' | 'cash-flow' | 'investments'
+/** In their default order. */
+export const WIDGET_IDS = [
+  'net-worth', 'month-summary', 'spending', 'budget', 'upcoming-bills',
+  'recent-transactions', 'insights', 'goals', 'accounts', 'cash-flow', 'investments',
+] as const
+export type WidgetId = typeof WIDGET_IDS[number]
 
-export type Accent = 'green' | 'blue' | 'purple' | 'orange' | 'pink' | 'graphite'
+export const ACCENTS = ['green', 'blue', 'purple', 'orange', 'pink', 'graphite'] as const
+export type Accent = typeof ACCENTS[number]
 
 export interface Settings {
   id: 'settings'
@@ -259,9 +274,10 @@ export interface Settings {
   isSample: boolean
 }
 
-export type TxClass =
-  | 'income' | 'expense' | 'transfer' | 'investment' | 'dividend' | 'interest' | 'tax' | 'fee'
-  | 'contribution' | 'distribution' | 'loan-payment'
+export const TX_CLASSES = [
+  'income', 'expense', 'transfer', 'investment', 'dividend', 'interest', 'tax', 'fee', 'contribution', 'distribution', 'loan-payment',
+] as const
+export type TxClass = typeof TX_CLASSES[number]
 
 /* Data integration. See docs/financial-data-schema.md. */
 
@@ -326,13 +342,16 @@ export interface SourceRecord {
   message?: string
 }
 
+export const SECURITY_KINDS = ['stock', 'etf', 'mutual-fund', 'bond', 'cash', 'crypto', 'option', 'other'] as const
+export type SecurityKind = typeof SECURITY_KINDS[number]
+
 export interface Security {
   id: string
   symbol?: string
   cusip?: string
   isin?: string
   name: string
-  kind: 'stock' | 'etf' | 'mutual-fund' | 'bond' | 'cash' | 'crypto' | 'option' | 'other'
+  kind: SecurityKind
   currency?: string
   assetClass?: AssetClass
 }
@@ -484,4 +503,6 @@ export interface Tables {
 /** Large append-mostly tables that are read on demand instead of being held in memory. */
 export type ColdTable = 'sourceRecords' | 'auditLog'
 export type TableName = keyof Tables
-export type LedgerData = { [K in Exclude<TableName, 'settings' | ColdTable>]: Tables[K][] } & { settings: Settings }
+/** Tables held in memory as lists. */
+export type HotTable = Exclude<TableName, 'settings' | ColdTable>
+export type LedgerData = { [K in HotTable]: Tables[K][] } & { settings: Settings }

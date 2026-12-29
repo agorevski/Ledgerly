@@ -1,5 +1,5 @@
 import { addDays } from '@/core/dates'
-import { newId, type Change, put } from '@/core/store'
+import { newId, type Change, put } from '@/core/ledger'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, SourceRecord, Transaction, TxClass } from '@/core/types'
 import { knownBalanceId, openingChanges, planOpenings, type EntryChange, type Moved, type OpeningChoice } from '@/data/opening'
 import {

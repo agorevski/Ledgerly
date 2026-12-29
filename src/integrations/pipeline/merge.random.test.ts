@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { expect, test } from 'vitest'
-import { put as write, useLedger } from '@/core/store'
+import { put as write } from '@/core/ledger'
+import { useLedger } from '@/core/store'
 import { tradeToActivity } from '@/core/legacy'
 import type { Activity, Holding, Transaction } from '@/core/types'
 import { balanceAt, investmentBook } from '@/engine'

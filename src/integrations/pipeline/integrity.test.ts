@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
-import { put as write, readCold, useLedger } from '@/core/store'
+import { put as write } from '@/core/ledger'
+import { readCold, useLedger } from '@/core/store'
 import type { Connection, SourceAccount } from '@/core/types'
 import { balances, investmentBook, positions } from '@/engine'
 import { tx } from '@/engine/fixtures'

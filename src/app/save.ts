@@ -1,4 +1,4 @@
-import { useLedger, type Change } from '@/core/store'
+import { InvalidRows, useLedger, type Change } from '@/core/store'
 import { toast, toastUndo } from '@/ui'
 
 /**
@@ -19,6 +19,8 @@ export const save = (label: string, changes: Change[], opts: { undo?: string } =
       // A newer edit shows its own message.
       else if (useLedger.getState().past.at(-1) === batch) toastUndo(undo)
     },
-    () => { toast({ id: 'history', tone: 'error', message: 'That change could not be saved on this device.' }) },
+    (e) => {
+      toast({ id: 'history', tone: 'error', message: e instanceof InvalidRows ? `That change was not saved. ${e.message}` : 'That change could not be saved on this device.' })
+    },
   )
 }

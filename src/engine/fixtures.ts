@@ -1,4 +1,4 @@
-import { emptyData } from '@/core/store'
+import { emptyData } from '@/core/ledger'
 import type { Account, Budget, Category, Goal, LedgerData, Recurring, Transaction } from '@/core/types'
 
 /** Test data builders. Not exported from the engine index. */

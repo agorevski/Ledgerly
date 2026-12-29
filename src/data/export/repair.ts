@@ -1,5 +1,5 @@
 import { fmtDate, parts } from '@/core/dates'
-import { del, put, TABLES, type Change, type ColdData } from '@/core/store'
+import { del, put, TABLES, type Change, type ColdData } from '@/core/ledger'
 import type { Account, Category, ISODate, LedgerData, Tables, TableName, Transaction } from '@/core/types'
 import { checkRows, describe, validateLedger, type Obj } from './validate'
 

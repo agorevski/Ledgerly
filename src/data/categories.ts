@@ -1,4 +1,4 @@
-import { del, put, type Change } from '@/core/store'
+import { del, put, type Change } from '@/core/ledger'
 import type { Category, LedgerData } from '@/core/types'
 import { ruleKey } from '@/integrations/pipeline/classify'
 

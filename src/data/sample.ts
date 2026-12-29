@@ -1,5 +1,5 @@
 import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
-import { defaultSettings, emptyData } from '@/core/store'
+import { defaultSettings, emptyData } from '@/core/ledger'
 import type { Account, Activity, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Transaction } from '@/core/types'
 import Decimal from 'decimal.js'
 import type { EmployerStock } from '@/engine'

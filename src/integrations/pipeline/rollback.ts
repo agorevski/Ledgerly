@@ -1,4 +1,4 @@
-import { put, type Change } from '@/core/store'
+import { put, type Change } from '@/core/ledger'
 import type { Activity, ImportBatch, ISODate, LedgerData, SourceRecord, TableName, Transaction } from '@/core/types'
 import { knownBalanceId, openingChanges, planOpenings, type EntryChange } from '@/data/opening'
 import { same } from './equal'

@@ -1,5 +1,5 @@
 import { addDays, fmtDate } from '@/core/dates'
-import { del, put, type Change } from '@/core/store'
+import { del, put, type Change } from '@/core/ledger'
 import type { Account, Activity, BalanceSnapshot, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
 import { balanceAt, knownBalanceId, txEffect } from '@/engine'
 

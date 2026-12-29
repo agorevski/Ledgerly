@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Change } from '@/core/store'
+import type { Change } from '@/core/ledger'
 import { tradeToActivity } from '@/core/legacy'
 import type { Holding, LedgerData } from '@/core/types'
 import { validateLedger } from '@/data/export/backup'

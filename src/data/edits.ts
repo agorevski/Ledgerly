@@ -1,4 +1,5 @@
-import { newId, put, useLedger, type Change } from '@/core/store'
+import { newId, put, type Change } from '@/core/ledger'
+import { useLedger } from '@/core/store'
 import { recategorise } from '@/engine'
 import { learnedRule } from '@/integrations/pipeline/classify'
 

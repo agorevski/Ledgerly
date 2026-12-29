@@ -1,5 +1,5 @@
 import { addDays, diffDays } from '@/core/dates'
-import { newId } from '@/core/store'
+import { newId } from '@/core/ledger'
 import type { Account, Activity, BalanceSnapshot, Holding, ISODate, LedgerData, SourceRecord, Transaction } from '@/core/types'
 import { dec, isKnownBalance, txEffect } from '@/engine'
 import type { SourceActivity, SourceBalance, SourceBatch, SourceSecurity, SourceTransaction } from '@/integrations/core'

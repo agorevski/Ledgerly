@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import Dexie from 'dexie'
 import { expect, test, vi } from 'vitest'
-import { coldTable, del, hasUnsavedChanges, put, useLedger } from '@/core/store'
+import { coldTable, del, hasUnsavedChanges, InvalidRows, put, snapshot, useLedger } from '@/core/store'
+import type { Transaction } from '@/core/types'
 import { parseMoney } from '@/core/money'
 import { addMonths } from '@/core/dates'
 const rule = { id: 'r', match: 'shell', categoryId: 'c' }
@@ -98,4 +99,26 @@ test('undo cannot cross a change outside the history', async () => {
   await s().commit('Automatic', [put('rules', other), put('auditLog', { id: 'a', at: 1, action: 'x' })], { undoable: false })
   expect(s().undo()).toBeNull()
   expect(await coldTable('auditLog').get('a')).toMatchObject({ action: 'x' })
+})
+test('rows that a backup would not restore are never saved', async () => {
+  const s = useLedger.getState
+  const tx: Transaction = { id: 'tx', date: '2026-01-02', type: 'expense', amount: 1000, accountId: 'a', payee: 'Shop', tags: [], status: 'cleared', createdAt: 0 }
+  const bad = [
+    [{ ...tx, type: 'transfer' } as unknown as Transaction, 'is a transfer without a destination account'],
+    [{ ...tx, type: 'transfer', toAccountId: 'a' }, 'is a transfer from an account to itself'],
+    [{ ...tx, splits: [{ id: 's1', categoryId: 'c', amount: 600 }, { id: 's2', categoryId: 'd', amount: 300 }] }, 'the splits add up to 9 but the amount is 10'],
+    [{ ...tx, amount: 10.5 }, '"amount" is 10.5 but should be a whole number of cents'],
+  ] as const
+  const rules = s().rules
+  for (const [row, message] of bad) {
+    await expect(s().commit('Add', [put('rules', { ...rule, match: 'changed' }), put('transactions', row)])).rejects.toThrow(message)
+    await expect(s().writeFrom(snapshot(), [put('transactions', row)])).rejects.toBeInstanceOf(InvalidRows)
+  }
+  expect(s().transactions).toEqual([])
+  expect(s().rules).toBe(rules)
+  expect(hasUnsavedChanges()).toBe(false)
+  await s().load()
+  expect(s().transactions).toEqual([])
+  await s().commit('Add', [put('transactions', { ...tx, splits: [{ id: 's1', categoryId: 'c', amount: 600 }, { id: 's2', categoryId: 'd', amount: 400 }] })])
+  expect(s().transactions).toHaveLength(1)
 })

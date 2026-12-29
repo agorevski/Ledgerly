@@ -1,5 +1,5 @@
 import { addDays } from '@/core/dates'
-import type { Change } from '@/core/store'
+import type { Change } from '@/core/ledger'
 import type { Activity, Cents, ISODate, LedgerData, SourceRecord } from '@/core/types'
 import { Dec, dec, investmentBook, investmentEntries, isPosition, knownBalanceId, POSITION, ROUNDING, toCents, type HoldingFact } from '@/engine'
 import { countOf } from './applied'
