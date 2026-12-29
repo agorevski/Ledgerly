@@ -2,8 +2,8 @@ import { Check, Ellipsis } from 'lucide-react'
 import { ProgressRing } from '@/charts'
 import type { GoalStatus } from '@/engine'
 import { Menu } from '@/ui'
+import { useLedgerData } from '@/app'
 import { goalMenu, type OpenDialog } from './actions'
-import { useLedgerData } from './use-ledger-data'
 
 export function GoalMenu({ status: { goal }, open }: { status: GoalStatus; open: OpenDialog }) {
   const { goals } = useLedgerData()

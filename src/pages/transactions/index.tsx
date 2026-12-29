@@ -1,10 +1,11 @@
 import { ArrowDown, ArrowUp, ReceiptText, SearchX, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
-  HeaderControls, openImport, openTransaction, RangePicker, resolveRange, setQuery, useMedia, useRange, useRoute, useToday, type RangeChoice,
+  HeaderControls, openImport, openTransaction, RangePicker, resolveRange, save, setQuery, useMedia, useRange, useRoute, useToday, type RangeChoice,
 } from '@/app'
 import { emptyData, put, useLedger } from '@/core/store'
 import type { Transaction } from '@/core/types'
+import { download } from '@/core/text'
 import { transactionsToCsv } from '@/data/export'
 import { summary } from '@/engine'
 import { Button, Checkbox, EmptyState, Money } from '@/ui'
@@ -21,7 +22,7 @@ const open = (id: string) => openTransaction({ id })
 const toggleStatus = async (id: string) => {
   const t = useLedger.getState().transactions.find((x) => x.id === id)
   if (!t || (t.status === 'reconciled' && !(await confirmReconciled(1, 1, 'change')))) return
-  useLedger.getState().commit('Change status', [put('transactions', { ...t, status: t.status === 'cleared' ? 'pending' : 'cleared' })]).catch(() => undefined)
+  save('Change status', [put('transactions', { ...t, status: t.status === 'cleared' ? 'pending' : 'cleared' })])
 }
 
 export default function TransactionsPage() {
@@ -73,14 +74,7 @@ export default function TransactionsPage() {
   const clear = () => { setMarked(new Set()); setSelecting(false); anchor.current = null }
   const selectAll = (on: boolean) => setMarked(on ? new Set(shown.map((t) => t.id)) : new Set())
 
-  const exportCsv = () => {
-    const url = URL.createObjectURL(new Blob([transactionsToCsv(useLedger.getState(), shown)], { type: 'text/csv' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `ledgerly-transactions-${today}.csv`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  }
+  const exportCsv = () => download(`ledgerly-transactions-${today}.csv`, transactionsToCsv(useLedger.getState(), shown), 'text/csv')
 
   const header = <HeaderControls><RangePicker key={`${range.start}${range.end}`} value={range} onChange={setRange} /></HeaderControls>
   if (!transactions.length) {

@@ -2,6 +2,7 @@
 export * from './hooks'
 export * from './page-controls'
 export * from './router'
+export { save } from './save'
 export { openImport, openTransaction } from './ui-store'
 export type { TransactionDialogProps } from './ui-store'
 export { resolveRange, type DateRange, type RangeChoice } from '@/core/range'

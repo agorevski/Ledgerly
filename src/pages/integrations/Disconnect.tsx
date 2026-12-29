@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { loadSync } from '@/app/sync'
-import { useLedger } from '@/core/store'
 import type { Connection } from '@/core/types'
+import { plural } from '@/core/text'
 import type { IntegrationProvider } from '@/integrations/core'
 import { Button, Dialog, toast } from '@/ui'
+import { useLedgerData } from '@/app'
 import { saveBackup } from '../settings/Backup'
-import { count, endAtProvider, endConnection, failed, messageOf, removeImported } from './actions'
+import { endAtProvider, endConnection, failed, messageOf, removeImported } from './actions'
 import { plainError } from './sources'
 
 /** Also finishes a disconnection that the provider does not know about yet, and later takes out the entries of an ended connection. */
 export function DisconnectDialog({ connection: c, provider, onClose }: { connection: Connection; provider?: IntegrationProvider; onClose: () => void }) {
-  const { importBatches, transactions, activities } = useLedger()
+  const { importBatches, transactions, activities } = useLedgerData()
   const rows = useMemo(() => {
     const mine = new Set(importBatches.filter((b) => b.connectionId === c.id).map((b) => b.id))
     return [...transactions, ...activities].filter((t) => t.batchId && mine.has(t.batchId)).length
@@ -28,7 +29,7 @@ export function DisconnectDialog({ connection: c, provider, onClose }: { connect
     let text = gone ? `${c.name}:` : atProvider ? `${c.name} is disconnected.` : `Ledgerly no longer uses ${c.name}.`
     if (!keep) {
       const { removed, kept } = await removeImported(c.id, (i, n) => setBusy(`Removing entries, step ${i + 1} of ${n}`))
-      text += ` ${count(removed, 'record')} removed.${kept ? ` ${count(kept, 'entry', 'entries')} you changed or that another source confirms ${kept === 1 ? 'was' : 'were'} kept.` : ''}`
+      text += ` ${plural(removed, 'record')} removed.${kept ? ` ${plural(kept, 'entry', 'entries')} you changed or that another source confirms ${kept === 1 ? 'was' : 'were'} kept.` : ''}`
     }
     toast({ message: text, duration: 12000 })
     onClose()
@@ -60,7 +61,7 @@ export function DisconnectDialog({ connection: c, provider, onClose }: { connect
         {gone ? <p className="text-2">Everything it added is taken out. Entries you changed or reconciled, or that another source confirms, stay. Accounts are kept. This cannot be undone.</p> : <><p className="text-2">{provider?.wording?.disconnect ?? `The connection is ended at ${at}.`}</p>
         <fieldset className="acc-choice">
           <legend className="sr-only">What should happen to its entries?</legend>
-          <label><input type="radio" name="keep" checked={keep} onChange={() => setKeep(true)} /><span><b>Keep everything it brought in</b><span className="hint">{count(rows, 'entry', 'entries')} stay. You carry on by hand or with files.</span></span></label>
+          <label><input type="radio" name="keep" checked={keep} onChange={() => setKeep(true)} /><span><b>Keep everything it brought in</b><span className="hint">{plural(rows, 'entry', 'entries')} stay. You carry on by hand or with files.</span></span></label>
           <label><input type="radio" name="keep" checked={!keep} onChange={() => setKeep(false)} /><span><b>Take its entries out</b><span className="hint">Entries you changed or reconciled, or that another source confirms, stay. Accounts are kept. This cannot be undone.</span></span></label>
         </fieldset></>}
         {busy && <p className="hint" role="status">{busy}…</p>}

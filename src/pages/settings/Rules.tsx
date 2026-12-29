@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowUp, GraduationCap, Pencil, Plus, Trash2, WandSparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { money } from '@/core/money'
 import { del, newId, put, useLedger } from '@/core/store'
 import type { Rule, TextTest, TxClass } from '@/core/types'
 import { orderRules } from '@/integrations/pipeline'
-import { Button, Card, CategoryIcon, Checkbox, Dialog, EmptyState, IconButton, Masked, MoneyInput, Select, TextField, toastUndo, useMoneyText } from '@/ui'
+import { Button, Card, CategoryIcon, Checkbox, Dialog, EmptyState, IconButton, Masked, MoneyInput, Select, TextField, useMoneyText } from '@/ui'
+import { save } from '@/app'
 import '../integrations/integrations.css'
 import { buildRule, moveRule, ruleErrors, ruleForm, ruleMatches, type RuleForm } from './logic'
 
@@ -16,7 +18,7 @@ const OPS: Record<TextTest['op'], string> = { contains: 'contains', equals: 'is 
 const LEARNED = 8
 
 export function Rules() {
-  const { rules, categories, transactions, accounts, commit } = useLedger()
+  const { rules, categories, transactions, accounts } = useLedger(useShallow((s) => ({ rules: s.rules, categories: s.categories, transactions: s.transactions, accounts: s.accounts })))
   const text = useMoneyText()
   const [editing, setEditing] = useState<{ rule?: Rule } | null>(null)
   const [all, setAll] = useState(false)
@@ -43,13 +45,11 @@ export function Rules() {
     ].filter(Boolean).join(', ')
   }
   const remove = (r: Rule) => {
-    void commit('Delete payee rule', [del('rules', r.id)]).catch(() => undefined)
-    toastUndo('Rule deleted')
+    save('Delete payee rule', [del('rules', r.id)], { undo: 'Rule deleted' })
   }
-  const move = (r: Rule, step: -1 | 1) => void commit('Reorder rules', moveRule(rules, r.id, step).map((x) => put('rules', x))).catch(() => undefined)
+  const move = (r: Rule, step: -1 | 1) => save('Reorder rules', moveRule(rules, r.id, step).map((x) => put('rules', x)))
   const apply = () => {
-    void commit('Apply payee rules', matches.map(({ tx, rule }) => put('transactions', { ...tx, categoryId: rule.categoryId, ...(rule.classification ? { classification: rule.classification } : {}) }))).catch(() => undefined)
-    toastUndo(`${matches.length} ${matches.length === 1 ? 'transaction' : 'transactions'} categorised`)
+    save('Apply payee rules', matches.map(({ tx, rule }) => put('transactions', { ...tx, categoryId: rule.categoryId, ...(rule.classification ? { classification: rule.classification } : {}) })), { undo: `${matches.length} ${matches.length === 1 ? 'transaction' : 'transactions'} categorised` })
   }
   const row = (r: Rule, at: number, list: Rule[]) => {
     const when = conditions(r)
@@ -101,7 +101,7 @@ export function Rules() {
 }
 
 function RuleDialog({ rule, onClose }: { rule?: Rule; onClose: () => void }) {
-  const { rules, categories, accounts, commit } = useLedger()
+  const { rules, categories, accounts } = useLedger(useShallow((s) => ({ rules: s.rules, categories: s.categories, accounts: s.accounts })))
   const [form, setForm] = useState(() => ruleForm(rule))
   const [more, setMore] = useState(() => !!rule && !!(rule.when?.description || rule.when?.amount || rule.when?.accountIds || rule.when?.direction || rule.classification))
   const [tried, setTried] = useState(false)
@@ -111,19 +111,18 @@ function RuleDialog({ rule, onClose }: { rule?: Rule; onClose: () => void }) {
   const options = categories.filter((c) => !c.archived || c.id === rule?.categoryId)
     .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'expense' ? -1 : 1))
     .map((c) => ({ value: c.id, label: c.name, icon: <CategoryIcon category={c} size="sm" />, group: c.kind === 'expense' ? 'Spending' : 'Income' }))
-  const save = () => {
+  const submit = () => {
     setTried(true)
     if (errors.text || errors.category) return
     if (errors.amount) return setMore(true)
     const orders = rules.flatMap((r) => (r.learned || r.order === undefined ? [] : [r.order]))
     const order = rule && !rule.learned ? rule.order : orders.length ? Math.max(...orders) + 1 : undefined
-    void commit(rule ? 'Edit payee rule' : 'Add payee rule', [put('rules', buildRule(form, rule?.id ?? newId(), order))]).catch(() => undefined)
-    toastUndo(rule ? 'Rule saved' : 'Rule added')
+    save(rule ? 'Edit payee rule' : 'Add payee rule', [put('rules', buildRule(form, rule?.id ?? newId(), order))], { undo: rule ? 'Rule saved' : 'Rule added' })
     onClose()
   }
   return (
     <Dialog
-      open onClose={onClose} title={rule ? 'Edit rule' : 'New rule'} onSubmit={save} closeOnBackdrop={false}
+      open onClose={onClose} title={rule ? 'Edit rule' : 'New rule'} onSubmit={submit} closeOnBackdrop={false}
       description={rule?.learned ? 'Saving makes this one of your own rules, which come before learned ones.' : undefined}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">{rule ? 'Save' : 'Add rule'}</Button></>}
     >

@@ -3,8 +3,8 @@ import { fmtDate } from '@/core/dates'
 import { coldTable, newId, put } from '@/core/store'
 import type { Holding, LedgerData, SourceRecord } from '@/core/types'
 import { Dec, dec, quantityChecks, type HoldingFact } from '@/engine'
-import { Badge, Button, Card, toastUndo } from '@/ui'
-import { save } from '../accounts/actions'
+import { Badge, Button, Card } from '@/ui'
+import { save } from '@/app'
 import { shareText } from './parts'
 
 /** Reads the shares an import stated. Anything incomplete is left out rather than guessed. */
@@ -27,8 +27,7 @@ export function StatedShares({ holding: h, data }: { holding: Holding; data: Led
   if (!checks.length) return null
   const latest = checks[0]
   const addMissing = () => {
-    save('Add missing shares', [put('activities', { id: newId(), accountId: h.accountId, holdingId: h.id, date: latest.fact.date, kind: 'transfer-in', quantity: latest.difference, fee: 0, cash: 0, description: 'Shares on the statement without a recorded purchase', createdAt: Date.now() })])
-    toastUndo('Shares added with an unknown cost')
+    save('Add missing shares', [put('activities', { id: newId(), accountId: h.accountId, holdingId: h.id, date: latest.fact.date, kind: 'transfer-in', quantity: latest.difference, fee: 0, cash: 0, description: 'Shares on the statement without a recorded purchase', createdAt: Date.now() })], { undo: 'Shares added with an unknown cost' })
   }
   return (
     <Card padded={false} title="Shares on your statements" aside={new Dec(latest.difference).gt(0) && <Button size="sm" onClick={addMissing}>Add missing shares</Button>}>

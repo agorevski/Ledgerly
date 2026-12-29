@@ -4,6 +4,7 @@ import { COLD, coldTable, TABLES, useLedger } from '@/core/store'
 import type { ColdTable } from '@/core/types'
 import type { BackupContents, RepairStep } from '@/data/export'
 import { Button, Dialog, toast } from '@/ui'
+import { useLedgerData } from '@/app'
 import { failed, RepairSteps } from './Backup'
 import { COLD_LABELS, TABLE_LABELS } from './logic'
 
@@ -25,7 +26,7 @@ export const readBackup = async (file: File): Promise<Restore> => {
 
 /** `onBackUp` is left out where there is nothing yet to back up. */
 export function RestoreDialog({ restore, onBackUp, onClose }: { restore: Restore; onBackUp?: () => void; onClose: () => void }) {
-  const current = useLedger()
+  const current = useLedgerData()
   const [busy, setBusy] = useState(false)
   const [coldNow, setColdNow] = useState<Record<ColdTable, number> | null>(null)
   useEffect(() => {

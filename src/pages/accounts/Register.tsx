@@ -1,14 +1,13 @@
 import { ArrowDown, ArrowUp, CircleCheck, CircleDashed, Lock, Plus, ReceiptText, Repeat, Search } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
-import { href, navigate, openTransaction, useMedia, useToday, type DateRange } from '@/app'
+import { type DateRange, href, navigate, openTransaction, save, useMedia, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { put } from '@/core/store'
 import type { Account, LedgerData, Transaction } from '@/core/types'
+import { plural } from '@/core/text'
 import { register, type RegisterRow } from '@/engine'
 import { Button, CategoryIcon, EmptyState, IconButton, MerchantAvatar, Money, TextField } from '@/ui'
 import { detailOf, kindLabel, shareText } from '../investments/parts'
-import { save } from './actions'
-import { plural } from './shared'
 
 const PAGE = 100
 const HEADINGS = {

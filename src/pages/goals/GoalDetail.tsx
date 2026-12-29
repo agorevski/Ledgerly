@@ -1,6 +1,6 @@
 import { ArrowLeft, Minus, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { href, openTransaction, usePageTitle, useToday } from '@/app'
+import { href, openTransaction, save, useLedgerData, usePageTitle, useToday } from '@/app'
 import { GoalScene, Legend, LineChart, type LineSeries } from '@/charts'
 import { fmtDate, fmtMonthYear, monthOf } from '@/core/dates'
 import { money0 } from '@/core/money'
@@ -12,8 +12,6 @@ import { Callout } from '../cash-flow/Callout'
 import { setArchived, type OpenDialog } from './actions'
 import { lowestSaved, statusText, type Contribution, type Overcommitted } from './logic'
 import { GoalMenu, GoalRing } from './parts'
-import { save } from './save'
-import { useLedgerData } from './use-ledger-data'
 
 const PAGE = 12
 
@@ -40,7 +38,7 @@ export function GoalDetail({ status, over, open }: { status: GoalStatus; over?: 
   }, [data, goal.isEmergencyFund, status.saved, today])
   const needed = status.requiredMonthly
   const late = (status.state === 'behind' || status.state === 'no-plan') && needed && goal.targetDate! > today
-  const update = (patch: Partial<Goal>, message: string) => save('Edit goal', [put('goals', { ...goal, ...patch })], message)
+  const update = (patch: Partial<Goal>, message: string) => save('Edit goal', [put('goals', { ...goal, ...patch })], { undo: message })
 
   return (
     <div className="stack">
@@ -119,7 +117,7 @@ function History({ goal, open }: { goal: Goal; open: OpenDialog }) {
     return [...goal.contributions].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((c) => ({ c, total: (total += c.amount) })).reverse()
   }, [goal])
   const remove = (c: Contribution) =>
-    save('Delete goal entry', [put('goals', { ...goal, contributions: goal.contributions.filter((x) => x.id !== c.id) })], 'Entry deleted')
+    save('Delete goal entry', [put('goals', { ...goal, contributions: goal.contributions.filter((x) => x.id !== c.id) })], { undo: 'Entry deleted' })
   return (
     <Card title="History" padded={false}>
       {!rows.length && !goal.startingAmount ? (

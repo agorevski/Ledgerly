@@ -1,25 +1,24 @@
 import { Pencil, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { href, useToday } from '@/app'
+import { href, save, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
 import { del, newId, put } from '@/core/store'
 import type { Account, BalanceSnapshot, Cents, ContributionSource, ISODate, LedgerData, RetirementDetail } from '@/core/types'
+import { plural } from '@/core/text'
 import {
   contributionYears, Dec, dec, employerStockId, isDebt, planFees, positions, unmarkedTransfers, vesting,
   type EmployerStock, type VestingFact,
 } from '@/engine'
-import { Badge, Button, Card, DatePicker, Dialog, EmptyState, IconButton, Money, MoneyInput, ProgressBar, Select, TextField, toastUndo } from '@/ui'
+import { Badge, Button, Card, DatePicker, Dialog, EmptyState, IconButton, Money, MoneyInput, ProgressBar, Select, TextField } from '@/ui'
 import { decimalText, toDecimal } from '../investments/activity'
 import { ActivityDialog } from '../investments/ActivityDialog'
 import '../investments/investments.css'
 import { SOURCES } from '../investments/parts'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { onlyAccount } from '@/integrations/pipeline/reconcile'
-import { save } from './actions'
 import { DifferenceDialog, SOURCE_LABEL, useEvidence } from './Causes'
 import { parseNumber, signed } from './logic'
-import { plural } from './shared'
 
 type Open = 'vesting' | 'contribution' | { limit: number } | null
 const ORDER = Object.keys(SOURCES) as (ContributionSource | 'unspecified')[]
@@ -37,8 +36,7 @@ export function RetirementSection({ account, data }: { account: Account; data: L
   const now = years.find((y) => y.year === thisYear)!
   const sources = ORDER.filter((s) => years.some((y) => y.bySource[s]))
   const mark = () => {
-    save('Mark contributions', unmarked.map((t) => put('transactions', { ...t, classification: 'contribution' })))
-    toastUndo(`${plural(unmarked.length, 'transfer')} counted as contributions`)
+    save('Mark contributions', unmarked.map((t) => put('transactions', { ...t, classification: 'contribution' })), { undo: `${plural(unmarked.length, 'transfer')} counted as contributions` })
   }
   return (
     <>
@@ -129,8 +127,7 @@ function EmployerStockCard({ account, data, today }: { account: Account; data: L
     const row = existing[0] ?? { id: newId(), accountId: account.id, asOf: today, origin: 'user-estimate' as const }
     const { employerStockId: _, ...rest } = row as EmployerStock
     const bare = Object.keys(rest).every((k) => ['id', 'accountId', 'asOf', 'origin'].includes(k))
-    save('Choose employer stock', [holdingId ? put('retirementDetails', { ...rest, employerStockId: holdingId } as EmployerStock) : bare ? del('retirementDetails', rest.id) : put('retirementDetails', rest)])
-    toastUndo(holdingId ? 'Employer stock chosen' : 'Employer stock cleared')
+    save('Choose employer stock', [holdingId ? put('retirementDetails', { ...rest, employerStockId: holdingId } as EmployerStock) : bare ? del('retirementDetails', rest.id) : put('retirementDetails', rest)], { undo: holdingId ? 'Employer stock chosen' : 'Employer stock cleared' })
   }
   if (!held.length) return null
   return (
@@ -177,9 +174,8 @@ function VestingDialog({ account, data, onClose }: { account: Account; data: Led
       ...(start ? { serviceStart: start } : {}), ...(filled.length ? { vestingSchedule: filled.map((s) => ({ years: parseNumber(s.years)!, ratio: fraction(s.ratio)! })) } : {}), ...(formula.trim() ? { matchFormula: formula.trim() } : {}),
     }
     const empty = !ratio.trim() && balance === null && !start && !filled.length && !formula.trim()
-    if (!empty || row) save('Edit vesting estimate', [empty ? del('retirementDetails', row!.id) : put('retirementDetails', next)])
+    save('Edit vesting estimate', !empty ? [put('retirementDetails', next)] : row ? [del('retirementDetails', row.id)] : [], { undo: empty ? 'Estimate removed' : 'Estimate saved' })
     onClose()
-    toastUndo(empty ? 'Estimate removed' : 'Estimate saved')
   }
   return (
     <Dialog
@@ -214,10 +210,9 @@ function LimitDialog({ account, data, year, onClose }: { account: Account; data:
   const [amount, setAmount] = useState<Cents | null>(rows.at(-1)?.contributionLimit?.amount ?? null)
   const submit = () => {
     const mine = rows.find((r) => r.origin === 'user-estimate')
-    if (amount !== null) save('Set contribution limit', [put('retirementDetails', { ...(mine ?? { id: newId(), accountId: account.id, origin: 'user-estimate' }), asOf: today, contributionLimit: { year, amount } })])
-    else if (mine) save('Remove contribution limit', [del('retirementDetails', mine.id)])
+    if (amount !== null) save('Set contribution limit', [put('retirementDetails', { ...(mine ?? { id: newId(), accountId: account.id, origin: 'user-estimate' }), asOf: today, contributionLimit: { year, amount } })], { undo: `Limit for ${year} saved` })
+    else save('Remove contribution limit', mine ? [del('retirementDetails', mine.id)] : [], { undo: 'Limit removed' })
     onClose()
-    toastUndo(amount === null ? 'Limit removed' : `Limit for ${year} saved`)
   }
   return (
     <Dialog open onClose={onClose} onSubmit={submit} size="sm" title={`Contribution limit for ${year}`} footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">Save</Button></>}>
@@ -275,14 +270,12 @@ function BalanceDialog({ account, original, onClose }: { account: Account; origi
   const submit = () => {
     setTried(true)
     if (balance === null) return
-    save('Save stated balance', [put('balanceSnapshots', { ...(original ?? { id: newId(), accountId: account.id, source: 'user' }), date, balance: signed(account.kind, balance) })])
+    save('Save stated balance', [put('balanceSnapshots', { ...(original ?? { id: newId(), accountId: account.id, source: 'user' }), date, balance: signed(account.kind, balance) })], { undo: 'Balance saved' })
     onClose()
-    toastUndo('Balance saved')
   }
   const remove = () => {
-    save('Delete stated balance', [del('balanceSnapshots', original!.id)])
+    save('Delete stated balance', [del('balanceSnapshots', original!.id)], { undo: 'Balance deleted' })
     onClose()
-    toastUndo('Balance deleted')
   }
   return (
     <Dialog

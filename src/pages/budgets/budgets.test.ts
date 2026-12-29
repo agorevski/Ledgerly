@@ -13,6 +13,7 @@ test('wording depends on whether the month has finished', () => {
   expect(say(gaugeText({ ...t, left: -500 }, '2026-12-05', money))).toBe('You finished November $5.00 over budget.')
   expect(say(gaugeText({ ...t, daysLeft: 8, safeDaily: 312 }, '2026-11-23', money))).toBe('You can spend $3.12 a day for the next 8 days.')
   expect(say(gaugeText({ ...t, daysLeft: 1, safeDaily: 2500 }, '2026-11-30', money))).toBe('You can spend $25.00 today.')
+  expect(say(gaugeText(t, '2027-01-05', money))).toBe('You finished November 2026 with $25.00 to spare.')
 })
 
 test('cards: finished months, running yearly budgets and weekly budgets', () => {

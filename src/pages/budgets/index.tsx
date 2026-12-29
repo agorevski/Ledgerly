@@ -2,26 +2,24 @@ import { useMemo, useState } from 'react'
 import { LayoutTemplate, PiggyBank, Plus, TriangleAlert } from 'lucide-react'
 import { fmtDay, fmtMonth, monthEnd, monthOf, monthStart, addMonthsToMonth } from '@/core/dates'
 import { pct } from '@/core/money'
-import { snapshot, useLedger } from '@/core/store'
 import type { Budget, Category, Cents, ISODate, ISOMonth } from '@/core/types'
-import { HeaderControls, href, MonthSwitcher, setQuery, useMedia, useMonth, useRoute, useToday } from '@/app'
+import { monthName } from '@/core/text'
+import { HeaderControls, href, MonthSwitcher, setQuery, useLedgerData, useMedia, useMonth, useRoute, useToday } from '@/app'
 import { DayHeatmap, Gauge, Legend, LineChart } from '@/charts'
 import { budgetOverview, budgetPace, byCategory, byDay, type BudgetStatus, type BudgetTotal, type CategoryGroup } from '@/engine'
 import { Badge, Button, Card, CategoryIcon, EmptyState, LinkButton, Masked, Money, ProgressBar, Segmented, useMoneyText, usePrivacy } from '@/ui'
 import { BudgetDialog } from './BudgetDialog'
 import { DayDialog } from './DayDialog'
 import { TemplatesDialog } from './TemplatesDialog'
-import { cardWords, gaugeText, lastMonthSpending, monthName } from './logic'
+import { cardWords, gaugeText, lastMonthSpending } from './logic'
 import './budgets.css'
 
 const PERIOD = { weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
 const STATE_ORDER = { over: 0, close: 1, 'on-track': 2 }
 
 export default function BudgetsPage() {
-  const transactions = useLedger((s) => s.transactions)
-  const budgets = useLedger((s) => s.budgets)
-  const categories = useLedger((s) => s.categories)
-  const weekStart = useLedger((s) => s.settings.weekStart)
+  const data = useLedgerData()
+  const { budgets, categories, settings: { weekStart } } = data
   const [month] = useMonth()
   const today = useToday()
   const hidden = usePrivacy()
@@ -30,8 +28,6 @@ export default function BudgetsPage() {
   const [form, setForm] = useState<{ item?: Budget; categoryId?: string } | null>(null)
   const [templates, setTemplates] = useState(false)
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const data = useMemo(() => snapshot(), [transactions, budgets, categories, weekStart])
   const last = today < monthEnd(month) ? today : monthEnd(month)
   const { budgets: list, total } = useMemo(() => budgetOverview(data, month, today), [data, month, today])
   const pace = useMemo(() => budgetPace(data, month, today), [data, month, today])
@@ -46,8 +42,8 @@ export default function BudgetsPage() {
 
   const past = month < monthOf(today)
   const over = list.filter((b) => b.state === 'over').length
-  const name = monthName(month)
-  const previous = monthName(addMonthsToMonth(month, -1))
+  const name = monthName(month, today)
+  const previous = monthName(addMonthsToMonth(month, -1), today)
   const byId = new Map(categories.map((c) => [c.id, c]))
   const buttons = (
     <>
@@ -119,7 +115,7 @@ export default function BudgetsPage() {
 function GaugePanel({ total, count, today }: { total: BudgetTotal; count: number; today: ISODate }) {
   const hidden = usePrivacy()
   const { money } = useMoneyText()
-  const name = monthName(total.month)
+  const name = monthName(total.month, today)
   const text = gaugeText(total, today, money)
   return (
     <section className="bud-gauge">
@@ -146,7 +142,7 @@ function BudgetCard({ b, category, month, today, before, compareTo, onEdit }: {
   const previous = addMonthsToMonth(month, -1)
   const diff = b.monthSpent - before
   const color = b.state === 'over' ? 'var(--negative)' : b.state === 'close' ? 'var(--expense)' : category?.color
-  const span = running ? 'last month' : monthName(previous)
+  const span = running ? 'last month' : monthName(previous, today)
   const sub = [
     b.budget.period === 'yearly' ? `Yearly, ${fmtDay(b.start)} to ${fmtDay(b.end)}` : PERIOD[b.budget.period],
     b.carried ? `${money0(Math.abs(b.carried))} ${b.carried > 0 ? 'carried over' : 'overspent before'}` : '',
@@ -167,7 +163,7 @@ function BudgetCard({ b, category, month, today, before, compareTo, onEdit }: {
       <footer className="between text-sm">
         <span className="text-2"><Masked>{words.note}</Masked></span>
         <span className="text-3 truncate" title={`Compared with ${fmtDay(monthStart(previous))} to ${fmtDay(compareTo)}`}>
-          <Masked>{!before ? `Nothing in ${monthName(previous)}` : Math.abs(diff) < 50 ? `Same as ${span}` : `${money0(Math.abs(diff))} ${diff < 0 ? 'below' : 'above'} ${span}`}</Masked>
+          <Masked>{!before ? `Nothing in ${monthName(previous, today)}` : Math.abs(diff) < 50 ? `Same as ${span}` : `${money0(Math.abs(diff))} ${diff < 0 ? 'below' : 'above'} ${span}`}</Masked>
         </span>
       </footer>
     </article>

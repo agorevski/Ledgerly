@@ -1,10 +1,11 @@
 import { ArrowRight, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { fmtDate } from '@/core/dates'
+import { plural } from '@/core/text'
 import { Badge, Button, EmptyState, Money, Segmented } from '@/ui'
 import { patchJob, planJob, readJob, removeJob, type Job } from './flow'
 import { FORMAT_LABEL, ROW_KINDS, rowsOf, type RowKind } from './logic'
-import { described, FileGlyph, Line, Notes, Notice, plural, WindowList } from './parts'
+import { described, FileGlyph, Line, Notes, Notice, WindowList } from './parts'
 import { Found, foundText } from './Start'
 
 export const KIND_TABS: Record<RowKind, string> = { transaction: 'Transactions', activity: 'Investment activity', holding: 'Holdings', balance: 'Balances', retirement: 'Plan details' }

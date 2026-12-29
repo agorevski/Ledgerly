@@ -1,13 +1,13 @@
 import { ArrowLeft, ListOrdered, Pencil, Plus, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { HeaderControls, href, navigate, RangePicker, setQuery, usePageTitle, useRange, useRoute, useToday } from '@/app'
+import { HeaderControls, href, navigate, RangePicker, save, setQuery, usePageTitle, useRange, useRoute, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { del } from '@/core/store'
 import type { ActivityKind, LedgerData } from '@/core/types'
+import { plural } from '@/core/text'
 import { bookRows, cashDuplicates, investmentBook, type Entry, type EntryRow, type Issue } from '@/engine'
-import { Badge, Button, Card, EmptyState, IconButton, Masked, Money, Select, toastUndo } from '@/ui'
-import { save } from '../accounts/actions'
-import { inOrder, plural } from '../accounts/shared'
+import { Badge, Button, Card, EmptyState, IconButton, Masked, Money, Select } from '@/ui'
+import { inOrder } from '../accounts/shared'
 import { ActivityDialog } from './ActivityDialog'
 import { nameOf } from './dialogs'
 import { detailOf, issueText, KINDS, kindLabel, shareText, usePriceText } from './parts'
@@ -81,8 +81,7 @@ export function Duplicates({ data, accountId }: { data: LedgerData; accountId?: 
   const list = useMemo(() => cashDuplicates(data, accountId), [data, accountId])
   if (!list.length) return null
   const remove = (ids: string[]) => {
-    save('Delete duplicate transactions', ids.map((id) => del('transactions', id)))
-    toastUndo(`${plural(ids.length, 'transaction')} deleted`)
+    save('Delete duplicate transactions', ids.map((id) => del('transactions', id)), { undo: `${plural(ids.length, 'transaction')} deleted` })
   }
   return (
     <Card title="Possibly counted twice">

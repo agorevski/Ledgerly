@@ -1,13 +1,13 @@
 import { ArrowDown, Copy, NotebookPen, Repeat, Split, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { href, navigate, openTransaction, useMedia, useToday, type TransactionDialogProps } from '@/app'
+import { href, navigate, openTransaction, save, type TransactionDialogProps, useLedgerData, useMedia, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { newId, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { Frequency, Transaction, TxType } from '@/core/types'
 import { openingChanges, planOpenings } from '@/data/opening'
 import { createCategorizer } from '@/data/import'
 import {
-  Button, confirm, DatePicker, Dialog, EmptyState, IconButton, MoneyInput, Segmented, Select, Switch, TextArea, toastUndo, usePrivacy,
+  Button, confirm, DatePicker, Dialog, EmptyState, IconButton, MoneyInput, Segmented, Select, Switch, TextArea, usePrivacy,
 } from '@/ui'
 import { allTags } from './filters'
 import { remainder, toForm, toRecurring, toTransaction, validateForm, type FormState } from './form'
@@ -27,10 +27,6 @@ const FREQUENCY_LABEL: Record<Frequency, string> = {
   weekly: 'Every week', biweekly: 'Every two weeks', semimonthly: 'Twice a month', monthly: 'Every month', quarterly: 'Every three months', yearly: 'Every year',
 }
 const REPEATS = [{ value: '' as const, label: 'Does not repeat' }, ...(Object.keys(FREQUENCY_LABEL) as Frequency[]).map((value) => ({ value, label: FREQUENCY_LABEL[value] }))]
-const save = (label: string, changes: Change[]) => {
-  // The shell reports a failed write.
-  useLedger.getState().commit(label, changes).catch(() => undefined)
-}
 
 export default function TransactionDialog(props: TransactionDialogProps) {
   const [original] = useState(() => useLedger.getState().transactions.find((t) => t.id === props.id))
@@ -66,9 +62,9 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
   const narrow = useMedia('(max-width: 480px)')
   const privacy = usePrivacy()
   const lookup = useLookup()
-  const ledger = useLedger()
+  const ledger = useLedgerData()
   const { accounts, categories, transactions, rules, recurring } = ledger
-  const base = original ?? defaults ?? {}
+  const base = useMemo(() => original ?? defaults ?? {}, [original, defaults])
   const [initial] = useState<FormState>(() => {
     const open = accounts.filter((a) => !a.archived).sort(byOrder)
     let latest: Transaction | undefined
@@ -156,14 +152,13 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
       row = { ...row, recurringId: item.id }
       changes.push(put('recurring', item))
     }
-    save(original ? 'Edit transaction' : 'Add transaction', [put('transactions', row), ...changes])
-    toastUndo(sentences(original ? 'Changes saved' : repeat ? 'Transaction added, and it will repeat' : 'Transaction added', openingResult(latest, openings)))
+    save(original ? 'Edit transaction' : 'Add transaction', [put('transactions', row), ...changes],
+      { undo: sentences(original ? 'Changes saved' : repeat ? 'Transaction added, and it will repeat' : 'Transaction added', openingResult(latest, openings)) })
     onClose()
   })
   const remove = () => void guarded(async () => {
     if (!original || !(await confirmReconciled(original.status === 'reconciled' ? 1 : 0, 1, 'delete'))) return
-    const plans = deleteTransactions('Delete transaction', [original], today)
-    toastUndo(sentences('Transaction deleted', openingResult(plans)))
+    deleteTransactions('Delete transaction', [original], today, (plans) => sentences('Transaction deleted', openingResult(plans)))
     onClose()
   })
   const duplicate = () => void guarded(async () => {

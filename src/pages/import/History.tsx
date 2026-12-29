@@ -1,17 +1,17 @@
 import { ArrowLeft, FileUp, History as Clock, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { href, navigate } from '@/app'
-import { fmtDate, fromDate } from '@/core/dates'
+import { href, navigate, useLedgerData } from '@/app'
+import { fmtDate } from '@/core/dates'
 import { useLedger } from '@/core/store'
 import type { ImportBatch, SourceRecord } from '@/core/types'
+import { fmtStamp, plural, signedAmount } from '@/core/text'
 import type { FileFormat } from '@/integrations/formats'
 import { applyRollback, auditTrail, batchRecords, MANUAL, previewRollback, type ImportAudit, type KeepReason, type RollbackDecision, type RollbackPlan } from '@/integrations/pipeline'
 import { Badge, Button, Checkbox, Dialog, EmptyState, LinkButton, Segmented, Select, toast, usePrivacy, type Tone } from '@/ui'
 import { FORMAT_LABEL, type SourceRow } from './logic'
-import { described, Facts, FileGlyph, Line, Notes, Notice, Original, plural, WindowList } from './parts'
+import { described, Facts, FileGlyph, Line, Notes, Notice, Original, WindowList } from './parts'
 import { Differences, Outcome } from './Report'
 
-const when = (at: number) => `${fmtDate(fromDate(new Date(at)))}, ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(at)}`
 const STATUS: Record<ImportBatch['status'], [string, Tone] | null> = { applied: null, 'rolled-back': ['Undone', 'neutral'], 'partly-rolled-back': ['Partly undone', 'warning'] }
 const useSourceName = () => {
   const connections = useLedger((s) => s.connections)
@@ -20,7 +20,7 @@ const useSourceName = () => {
 const formatName = (b: ImportBatch) => (b.kind === 'sync' ? 'Sync' : b.format ? FORMAT_LABEL[b.format as FileFormat] ?? b.format : 'File')
 
 export function HistoryList() {
-  const { importBatches, accounts } = useLedger()
+  const { importBatches, accounts } = useLedgerData()
   const nameOf = useSourceName()
   const rows = useMemo(() => [...importBatches].sort((a, b) => b.createdAt - a.createdAt), [importBatches])
   if (!rows.length) return <section className="card"><EmptyState icon={<Clock size={22} />} title="No imports yet" action={<Button variant="primary" icon={<FileUp size={16} />} onClick={() => navigate(href('import'))}>Import files</Button>}>Every import is listed here with its original rows, and can be undone.</EmptyState></section>
@@ -36,7 +36,7 @@ export function HistoryList() {
               <FileGlyph name={b.fileName ?? ''} />
               <span className="grow im-line-main">
                 <span className="truncate strong">{nameOf(b)}</span>
-                <span className="hint truncate">{[when(b.createdAt), b.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</span>
+                <span className="hint truncate">{[fmtStamp(b.createdAt), b.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</span>
                 <span className="hint truncate">{[`${c.created.toLocaleString('en-US')} added`, c.updated && `${c.updated.toLocaleString('en-US')} updated`, c.duplicates && `${c.duplicates.toLocaleString('en-US')} already here`, c.review && `${c.review.toLocaleString('en-US')} kept for review`, c.rejected && `${c.rejected.toLocaleString('en-US')} left out`].filter(Boolean).join(', ')}</span>
               </span>
               {status ? <Badge tone={status[1]}>{status[0]}</Badge> : <Badge>{formatName(b)}</Badge>}
@@ -95,7 +95,7 @@ export function BatchDetail({ id }: { id: string }) {
       <section className="card im-card">
         <header className="im-head">
           <FileGlyph name={batch.fileName ?? ''} />
-          <div className="grow"><h2 className="section-title truncate" title={nameOf(batch)}>{nameOf(batch)}</h2><p className="text-2">{when(batch.createdAt)}</p></div>
+          <div className="grow"><h2 className="section-title truncate" title={nameOf(batch)}>{nameOf(batch)}</h2><p className="text-2">{fmtStamp(batch.createdAt)}</p></div>
           {status && <Badge tone={status[1]}>{status[0]}</Badge>}
           {batch.status !== 'rolled-back' && <Button icon={<Undo2 size={16} aria-hidden />} onClick={() => setUndoing(true)}>Undo import</Button>}
         </header>
@@ -107,7 +107,7 @@ export function BatchDetail({ id }: { id: string }) {
           ]} />
           {report && <Differences report={{ conflicts: report.conflicts, quantities: [] }} />}
           <Notes tone="info" list={batch.warnings} />
-          {audit.filter((a) => a.action === 'import.rolled-back').map((a) => { const d = a.detail as { removed: number; restored: number; kept: unknown[] }; return <Notice key={a.at}><p>Undone on {when(a.at)}: {d.removed} removed, {d.restored} put back, {d.kept.length} kept.</p></Notice> })}
+          {audit.filter((a) => a.action === 'import.rolled-back').map((a) => { const d = a.detail as { removed: number; restored: number; kept: unknown[] }; return <Notice key={a.at}><p>Undone on {fmtStamp(a.at)}: {d.removed} removed, {d.restored} put back, {d.kept.length} kept.</p></Notice> })}
           {failed ? <Notice tone="error"><p>The rows of this import could not be read. Reload the page and try again.</p></Notice> : !records ? <p className="text-2" role="status">Loading the rows</p> : (
             <>
               <div className="im-toolbar">
@@ -143,7 +143,7 @@ export function BatchDetail({ id }: { id: string }) {
 }
 
 function RecordDialog({ record: r, onClose }: { record: SourceRecord; onClose: () => void }) {
-  const data = useLedger()
+  const data = useLedgerData()
   const hidden = usePrivacy()
   const [text] = OUTCOMES[r.outcome]
   const t = data.transactions.find((x) => x.id === r.targetId)
@@ -158,7 +158,7 @@ function RecordDialog({ record: r, onClose }: { record: SourceRecord; onClose: (
     >
       <div className="stack-sm">
         <Facts items={[['Result', text], !!from && ['Source account', from.name], ['Place', r.location?.page ? `Page ${r.location.page}` : r.location?.row ? `Line ${r.location.row}` : 'Not known'], !!r.externalId && ['Reference', r.externalId]]} />
-        {t && <Line d={{ date: t.date, title: t.payee || 'Transaction', detail: [t.type === 'transfer' ? 'Transfer' : data.categories.find((c) => c.id === t.categoryId)?.name ?? 'No category'], amount: t.type === 'expense' ? -t.amount : t.amount }} />}
+        {t && <Line d={{ date: t.date, title: t.payee || 'Transaction', detail: [t.type === 'transfer' ? 'Transfer' : data.categories.find((c) => c.id === t.categoryId)?.name ?? 'No category'], amount: signedAmount(t) }} />}
         {gone && <p className="hint">The entry this became was deleted or joined with another since.</p>}
         <h3>Original values</h3>
         <Original value={r.original} hidden={hidden} />

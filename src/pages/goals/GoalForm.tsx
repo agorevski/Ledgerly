@@ -1,15 +1,14 @@
 import { Check } from 'lucide-react'
 import { useState } from 'react'
-import { useToday } from '@/app'
+import { save, useLedgerData, useToday } from '@/app'
 import { GoalScene } from '@/charts'
 import { addDays } from '@/core/dates'
 import { newId } from '@/core/store'
 import type { Cents, Goal, GoalScene as Scene } from '@/core/types'
+import { plural } from '@/core/text'
 import { goalStatus, isDebt } from '@/engine'
 import { AccountIcon, Button, DatePicker, Dialog, MoneyInput, Select, Switch, TextField, useMoneyText, useRovingRadio } from '@/ui'
-import { lowestSaved, plural, saveGoalChanges, statusText } from './logic'
-import { save } from './save'
-import { useLedgerData } from './use-ledger-data'
+import { lowestSaved, saveGoalChanges, statusText } from './logic'
 
 const SCENES: { value: Scene; label: string }[] = [
   { value: 'mountain', label: 'Mountains' }, { value: 'japan', label: 'Japan' }, { value: 'beach', label: 'Beach' }, { value: 'home', label: 'Home' },
@@ -72,7 +71,7 @@ export function GoalForm({ goal, onClose, onCreated }: { goal?: Goal; onClose: (
   const submit = () => {
     setTried(true)
     if (Object.values(errors).some(Boolean)) return
-    save(goal ? 'Edit goal' : 'Create goal', saveGoalChanges(next, data.goals), goal ? `${next.name} updated` : `${next.name} created`)
+    save(goal ? 'Edit goal' : 'Create goal', saveGoalChanges(next, data.goals), { undo: goal ? `${next.name} updated` : `${next.name} created` })
     onClose()
     if (!goal) onCreated?.(id)
   }

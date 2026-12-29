@@ -9,6 +9,7 @@ import {
   applyImport, MANUAL, planImport, planReview, type AccountChoice, type Decision, type Decisions, type ImportPlan, type ImportReport, type ImportSource,
 } from '@/integrations/pipeline'
 import type { ManualImportProvider } from '@/integrations/providers/manual'
+import { save } from '@/app'
 import { dateOrderOf, isUnnamed, nameAccounts, needsMapping, settleStatement, type Fixes, type Mark } from './logic'
 import { signDoubt, type SignQuestion } from './signs'
 
@@ -314,7 +315,7 @@ const rememberLayout = async (job: Job) => {
 export const forgetLayout = async (id: string) => {
   const template = jobById(id)?.inspection?.template
   if (!template) return
-  await useLedger.getState().commit('Forget file layout', [del('importTemplates', template.id)]).catch(() => undefined)
+  await save('Forget file layout', [del('importTemplates', template.id)])
   patchJob(id, { mapped: false, signsKnown: false, read: {}, institution: undefined })
   const open = useFlow.getState().currentId === id
   await inspect(id)

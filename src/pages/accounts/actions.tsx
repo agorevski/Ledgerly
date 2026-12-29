@@ -1,14 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { useToday } from '@/app'
+import { save, useLedgerData, useToday } from '@/app'
 import { isActive } from '@/app/sync'
-import { put, snapshot, useLedger, type Change } from '@/core/store'
+import { put, snapshot } from '@/core/store'
 import type { Account } from '@/core/types'
+import { plural } from '@/core/text'
 import { balances, isFinished } from '@/engine'
-import { AccountIcon, Button, confirm, Dialog, Select, toastUndo } from '@/ui'
+import { AccountIcon, Button, confirm, Dialog, Select } from '@/ui'
 import { accountUse, moveTargets, planDelete } from './logic'
-import { inOrder, KIND_LABEL, plural, useData } from './shared'
+import { inOrder, KIND_LABEL } from './shared'
 
-export const save = (label: string, changes: Change[]) => void useLedger.getState().commit(label, changes).catch(() => undefined)
+/** Still imported from here by the exposure page. */
+export { save }
 
 export async function archiveAccount(account: Account, today: string) {
   const data = snapshot()
@@ -22,17 +24,15 @@ export async function archiveAccount(account: Account, today: string) {
     </>,
   })
   if (!ok) return
-  save('Archive account', [put('accounts', { ...account, archived: true }), ...active.map((r) => put('recurring', { ...r, paused: true }))])
-  toastUndo(`${account.name} archived`)
+  save('Archive account', [put('accounts', { ...account, archived: true }), ...active.map((r) => put('recurring', { ...r, paused: true }))], { undo: `${account.name} archived` })
 }
 
 export function restoreAccount(account: Account) {
-  save('Restore account', [put('accounts', { ...account, archived: false })])
-  toastUndo(`${account.name} is active again. Recurring payments stay paused until you resume them.`)
+  save('Restore account', [put('accounts', { ...account, archived: false })], { undo: `${account.name} is active again. Recurring payments stay paused until you resume them.` })
 }
 
 export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account; onClose: () => void; onDeleted?: () => void }) {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const use = useMemo(() => accountUse(data, account.id), [data, account.id])
   const targets = useMemo(() => inOrder(moveTargets(data, account.id)), [data, account.id])
@@ -46,10 +46,9 @@ export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: 
   const submit = () => {
     setTried(true)
     if (moving && !target) return
-    save('Delete account', planDelete(data, account.id, moving ? target! : undefined))
+    save('Delete account', planDelete(data, account.id, moving ? target! : undefined), { undo: moving ? `${account.name} was merged into ${to!.name}` : `${account.name} deleted` })
     onClose()
     onDeleted?.()
-    toastUndo(moving ? `${account.name} was merged into ${to!.name}` : `${account.name} deleted`)
   }
 
   const own = use.transactions - use.transfers

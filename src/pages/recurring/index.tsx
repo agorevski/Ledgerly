@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Check, Ellipsis, Pause, Pencil, Play, Plus, Repeat, SkipForward, Sparkles, SquareX, Trash2, TrendingDown, TrendingUp } from 'lucide-react'
 import { fmtDate, fmtDay, fmtRelative } from '@/core/dates'
-import { snapshot, useLedger } from '@/core/store'
 import type { LedgerData, Recurring } from '@/core/types'
-import { href, setQuery, useRoute, useToday } from '@/app'
+import { href, setQuery, useLedgerData, useRoute, useToday } from '@/app'
 import { isFinished, monthlyEquivalent, recurringTotals } from '@/engine'
 import { Badge, Button, Card, EmptyState, IconButton, LinkButton, Menu, MerchantAvatar, Money, Segmented, Stat, useMoneyText } from '@/ui'
 import { completeOccurrence, endRecurring, ignoreSuggestion, pauseRecurring, restoreSuggestions, resumeRecurring, skipOccurrence } from './actions'
@@ -18,18 +17,8 @@ const GROUPS: { value: Group; title: string }[] = [
   { value: 'subscription', title: 'Subscriptions' }, { value: 'bill', title: 'Bills' }, { value: 'income', title: 'Income' }, { value: 'transfer', title: 'Transfers' },
 ]
 
-const useData = (): LedgerData => {
-  const recurring = useLedger((s) => s.recurring)
-  const transactions = useLedger((s) => s.transactions)
-  const accounts = useLedger((s) => s.accounts)
-  const categories = useLedger((s) => s.categories)
-  const settings = useLedger((s) => s.settings)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => snapshot(), [recurring, transactions, accounts, categories, settings])
-}
-
 export default function RecurringPage() {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const { query } = useRoute()
   const { money0 } = useMoneyText()

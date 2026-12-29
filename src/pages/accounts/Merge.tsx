@@ -1,15 +1,16 @@
 import { TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { href, navigate } from '@/app'
+import { href, navigate, useLedgerData } from '@/app'
 import { isActive } from '@/app/sync'
 import { fmtDate } from '@/core/dates'
 import type { Account } from '@/core/types'
+import { plural } from '@/core/text'
 import { txEffect } from '@/engine'
 import { applyMerge, previewMerge, type MergeChoice, type MergeDifference, type MergeField, type MergeOptions, type MergePair, type MergePlan, type MergeValues } from '@/integrations/pipeline'
 import { AccountIcon, Button, Checkbox, Dialog, Money, Select, toast } from '@/ui'
 import { failed, saveBackup } from '../settings/Backup'
 import { KINDS } from '../investments/parts'
-import { inOrder, KIND_LABEL, plural, useData } from './shared'
+import { inOrder, KIND_LABEL } from './shared'
 
 const SHOWN = 100
 const FIELD: Record<MergeField, string> = {
@@ -19,7 +20,7 @@ const FIELD: Record<MergeField, string> = {
 
 /** Merges this account into another one that is the same real account. */
 export function MergeDialog({ account, onClose }: { account: Account; onClose: () => void }) {
-  const data = useData()
+  const data = useLedgerData()
   const [target, setTarget] = useState<string | null>(null)
   const [options, setOptions] = useState<MergeOptions>({})
   const [plan, setPlan] = useState<MergePlan | null>(null)

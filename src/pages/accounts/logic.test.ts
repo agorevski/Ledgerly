@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Change } from '@/core/store'
-import type { Holding, LedgerData, Trade } from '@/core/types'
+import type { Account, Holding, LedgerData, Trade } from '@/core/types'
 import { validateLedger } from '@/data/export/backup'
 import { balances, clearedBalance } from '@/engine'
 import { account, goal, ledger, rec, tx } from '@/engine/fixtures'
-import { baseDate, finishReconcile, numberText, parseNumber, planDelete, reconcile } from './logic'
+import { baseDate, finishReconcile, numberText, parseNumber, planDelete, reconcile, toAccount, type AccountForm } from './logic'
 
 const apply = (data: LedgerData, changes: Change[]): LedgerData => {
   const next = structuredClone(data) as unknown as Record<string, { id: string }[]>
@@ -115,4 +115,29 @@ it('reads one separator before three digits the way the ledger locale writes it'
   expect(['1,234', '1.234', '-12,345'].map((s) => parseNumber(s, 'en-US'))).toEqual([1234, 1.234, -12345])
   expect(['1,234', '1.234', '-12,345'].map((s) => parseNumber(s, 'de-DE'))).toEqual([1.234, 1234, -12.345])
   for (const locale of ['en-US', 'de-DE']) for (const n of [5.125, 1234.567, 0.001, 1e-7, 1000]) expect(parseNumber(numberText(n, locale), locale)).toBe(n)
+})
+
+describe('toAccount', () => {
+  const card: Account = {
+    id: 'c', name: 'Card', kind: 'credit', institution: 'Bank', color: '#d67b2a', openingBalance: -5000, openingDate: '2026-01-01',
+    apr: 19.9, minPayment: 2500, creditLimit: 500000, dueDay: 15, reconciledThrough: '2026-05-31', notes: 'Travel', archived: true, order: 3,
+    institutionId: 'inst', currency: 'EUR', primarySource: 'conn', valuations: [{ date: '2026-01-01', value: 1 }],
+  }
+  const form: AccountForm = {
+    kind: 'credit', name: 'Card', institution: 'Bank', color: '#d67b2a', opening: 5000, date: '2026-01-01',
+    apr: 19.9, minimum: 2500, limit: 500000, dueDay: 15, tax: '', notes: 'Travel',
+  }
+  const fresh = { id: 'new', order: 9 }
+
+  it('keeps every field, including ones the dialog does not know about', () => {
+    const future = { ...card, futureField: 'kept' } as Account
+    expect(toAccount(form, future, fresh)).toEqual(future)
+  })
+
+  it('drops fields that do not apply to the new kind', () => {
+    const row = toAccount({ ...form, kind: 'loan', notes: ' ' }, card, fresh)
+    expect(row).not.toHaveProperty('creditLimit')
+    expect(row).not.toHaveProperty('notes')
+    expect(row).toMatchObject({ kind: 'loan', apr: 19.9, minPayment: 2500, dueDay: 15, institutionId: 'inst' })
+  })
 })

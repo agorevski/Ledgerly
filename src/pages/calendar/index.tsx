@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Bell, Check, ChevronLeft, ChevronRight, Plus, Receipt, Repeat } from 'lucide-react'
 import { addDays, addMonths, fmtDate, fmtDay, fmtMonth, fmtRelative, monthEnd, monthOf, monthStart, parts, toDate, weekday } from '@/core/dates'
-import { snapshot, useLedger } from '@/core/store'
 import type { ISODate, LedgerData, Recurring, Reminder } from '@/core/types'
-import { openTransaction, setQuery, useMedia, useRoute, useToday } from '@/app'
+import { signedAmount } from '@/core/text'
+import { openTransaction, setQuery, useLedgerData, useMedia, useRoute, useToday } from '@/app'
 import { summary } from '@/engine'
 import { Button, CategoryIcon, EmptyState, IconButton, Masked, Menu, MerchantAvatar, Money, Segmented, useMoneyText } from '@/ui'
 import { completeOccurrence, setReminderDone } from '../recurring/actions'
@@ -26,13 +26,8 @@ type Editing =
   | { kind: 'reminder'; item?: Reminder; date: ISODate }
 
 export default function CalendarPage() {
-  const recurring = useLedger((s) => s.recurring)
-  const transactions = useLedger((s) => s.transactions)
-  const reminders = useLedger((s) => s.reminders)
-  const accounts = useLedger((s) => s.accounts)
-  const weekStart = useLedger((s) => s.settings.weekStart)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const data = useMemo(() => snapshot(), [recurring, transactions, reminders, accounts])
+  const data = useLedgerData()
+  const weekStart = data.settings.weekStart
   const today = useToday()
   const { query } = useRoute()
   const { money0 } = useMoneyText()
@@ -257,7 +252,7 @@ function DayPanel({ ref, data, day, today, add, onOpen }: { ref: React.Ref<HTMLE
               {others.map((t) => (
                 <li key={t.id}><button type="button" className="cal-row-open" onClick={() => onOpen({ key: t.id, date: t.date, title: t.payee, tone: 'bill', state: 'done', tx: t })}>
                   <CategoryIcon size="sm" category={t.type === 'transfer' ? { icon: 'arrow-left-right', color: '#7d858c' } : categories.get(t.categoryId ?? t.splits?.[0]?.categoryId ?? '')} />
-                  <span className="grow truncate">{t.payee || 'No merchant'}</span><Money value={t.type === 'expense' ? -t.amount : t.amount} tone={t.type === 'income' ? 'positive' : undefined} />
+                  <span className="grow truncate">{t.payee || 'No merchant'}</span><Money value={signedAmount(t)} tone={t.type === 'income' ? 'positive' : undefined} />
                 </button></li>
               ))}
             </ul>

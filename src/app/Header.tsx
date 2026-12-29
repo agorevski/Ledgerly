@@ -1,11 +1,11 @@
 import { Bell, BellOff, Eye, EyeOff, Menu as MenuIcon, Moon, PanelLeft, Plus, Search, Sun, X } from 'lucide-react'
 import { useMemo } from 'react'
-import { snapshot, useLedger } from '@/core/store'
+import { useLedger } from '@/core/store'
 import { notifications, type NotificationKind } from '@/engine'
 import { Button, EmptyState, Icon, IconButton, Masked, PopoverTrigger } from '@/ui'
 import { saveSettings, useResolvedTheme } from './appearance'
 import { AppearancePanel } from './AppearancePanel'
-import { useIsMobile, useToday } from './hooks'
+import { useIsMobile, useLedgerData, useToday } from './hooks'
 import { PAGES } from './nav'
 import { useRoute } from './router'
 import { keys } from './shortcuts'
@@ -61,14 +61,10 @@ export function Header() {
 }
 
 function Notifications() {
-  const state = useLedger()
+  const data = useLedgerData()
   const today = useToday()
-  const { accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities, reminders, settings } = state
-  const items = useMemo(
-    () => notifications(snapshot(), today),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [accounts, categories, transactions, recurring, budgets, goals, holdings, trades, activities, reminders, settings, today],
-  )
+  const { settings } = data
+  const items = useMemo(() => notifications(data, today), [data, today])
   const dismiss = (ids: string[]) => saveSettings({ dismissed: [...settings.dismissed, ...ids].slice(-500) })
   return (
     <PopoverTrigger

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { href, navigate, useToday } from '@/app'
+import { href, navigate, save, useToday } from '@/app'
 import { newId, put, useLedger } from '@/core/store'
 import type { Account, AccountKind, Cents } from '@/core/types'
 import { isDebt } from '@/engine'
-import { ACCOUNT_KIND_ICON, Button, DatePicker, Dialog, Icon, MoneyInput, Select, TextArea, TextField, toast, toastUndo } from '@/ui'
-import { numberText, parseNumber, signed } from './logic'
+import { ACCOUNT_KIND_ICON, Button, DatePicker, Dialog, Icon, MoneyInput, Select, TextArea, TextField, toast } from '@/ui'
+import { numberText, parseNumber, signed, toAccount } from './logic'
 import { ColorField, KIND_LABEL } from './shared'
 
 const KINDS = Object.keys(KIND_LABEL) as AccountKind[]
@@ -51,29 +51,15 @@ export function AccountDialog({ account, kind: initialKind = 'checking', onClose
   }
   const show = tried ? errors : { name: null, opening: null, apr: errors.apr, dueDay: errors.dueDay }
 
-  const save = () => {
+  const submit = () => {
     setTried(true)
     if (Object.values(errors).some(Boolean)) return
-    const row: Account = {
-      id: account?.id ?? newId(), name: name.trim(), kind, institution: kind === 'cash' || kind === 'asset' ? '' : institution.trim(),
-      color: color ?? COLOR[kind], openingBalance: signed(kind, opening ?? 0), openingDate: date, archived: account?.archived ?? false,
-      order: account?.order ?? Math.max(-1, ...accounts.map((a) => a.order)) + 1,
-      ...(hasRate && rate !== null ? { apr: rate } : {}),
-      ...(debt && minimum ? { minPayment: minimum } : {}),
-      ...(debt && day !== null ? { dueDay: day } : {}),
-      ...(kind === 'credit' && limit ? { creditLimit: limit } : {}),
-      ...(account?.valuations ? { valuations: account.valuations } : {}),
-      ...(account?.reconciledThrough ? { reconciledThrough: account.reconciledThrough } : {}),
-      ...(kind === 'investment' && tax ? { taxTreatment: tax } : {}),
-      ...(account?.institutionId ? { institutionId: account.institutionId } : {}),
-      ...(account?.currency ? { currency: account.currency } : {}),
-      ...(account?.primarySource ? { primarySource: account.primarySource } : {}),
-      ...(notes.trim() ? { notes: notes.trim() } : {}),
-    }
-    void useLedger.getState().commit(account ? 'Edit account' : 'Add account', [put('accounts', row)]).catch(() => undefined)
+    const form = { kind, name, institution, color: color ?? COLOR[kind], opening, date, apr: rate, minimum, limit, dueDay: day, tax, notes }
+    const row = toAccount(form, account, { id: newId(), order: Math.max(-1, ...accounts.map((a) => a.order)) + 1 })
+    const investing = !account && kind === 'investment'
+    save(account ? 'Edit account' : 'Add account', [put('accounts', row)], { undo: investing ? undefined : account ? `${row.name} saved` : `${row.name} added` })
     onClose()
-    if (!account && kind === 'investment') toast({ message: `${row.name} added`, action: { label: 'Add holdings', onClick: () => navigate(href('investments', [], { add: row.id })) } })
-    else toastUndo(account ? `${row.name} saved` : `${row.name} added`)
+    if (investing) toast({ message: `${row.name} added`, action: { label: 'Add holdings', onClick: () => navigate(href('investments', [], { add: row.id })) } })
   }
 
   const openingLabel = account
@@ -82,7 +68,7 @@ export function AccountDialog({ account, kind: initialKind = 'checking', onClose
   const kinds = account ? family(account.kind) : KINDS
   return (
     <Dialog
-      open onClose={onClose} onSubmit={save} closeOnBackdrop={false} title={account ? 'Edit account' : 'Add account'}
+      open onClose={onClose} onSubmit={submit} closeOnBackdrop={false} title={account ? 'Edit account' : 'Add account'}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary">{account ? 'Save' : 'Add account'}</Button></>}
     >
       <div className="form-grid">

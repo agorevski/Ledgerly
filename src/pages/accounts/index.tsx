@@ -1,10 +1,11 @@
 import { Archive, ArchiveRestore, ChevronDown, CircleCheck, Ellipsis, Landmark, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { href, navigate, setQuery, useRoute, useToday } from '@/app'
+import { href, navigate, setQuery, useLedgerData, useRoute, useToday } from '@/app'
 import { Sparkline } from '@/charts'
 import { addDays } from '@/core/dates'
 import { money, pct } from '@/core/money'
 import type { Account, AccountKind, Cents } from '@/core/types'
+import { plural } from '@/core/text'
 import { isDebt, netWorth, sampleDates, worthAt, worthChange } from '@/engine'
 import { AccountIcon, Button, Card, EmptyState, IconButton, Menu, Money, ProgressBar, Stat, usePrivacy } from '@/ui'
 import { AccountDialog } from './AccountDialog'
@@ -13,12 +14,12 @@ import { AccountDetail, usedTone, utilization } from './Detail'
 import { ReconcilePage } from './Reconcile'
 import { SourceBadge } from '../integrations/SourceBadge'
 import { accountOrigins, type AccountOrigin } from '../integrations/sources'
-import { Change, TrackedNote, GROUPS, inOrder, KIND_LABEL, plural, useData } from './shared'
+import { Change, TrackedNote, GROUPS, inOrder, KIND_LABEL } from './shared'
 import './accounts.css'
 
 export default function AccountsPage() {
   const { path } = useRoute()
-  const data = useData()
+  const data = useLedgerData()
   if (!path[0]) return <AccountList />
   const account = data.accounts.find((a) => a.id === path[0])
   if (!account) return (
@@ -32,7 +33,7 @@ export default function AccountsPage() {
 interface Item { account: Account; balance: Cents; change: Cents; tracked: Cents; history: Cents[]; estimated: boolean[] }
 
 function AccountList() {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const { query } = useRoute()
   const [editing, setEditing] = useState<Account | null>(null)

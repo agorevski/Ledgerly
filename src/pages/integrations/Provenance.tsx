@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { HIDDEN_AMOUNT } from '@/core/money'
-import { fmtDate, fromDate } from '@/core/dates'
+import { fmtDate } from '@/core/dates'
 import { coldTable, useLedger } from '@/core/store'
 import type { SourceAccount, SourceRecord } from '@/core/types'
+import { fmtStampDate } from '@/core/text'
 import { recordsOf } from '@/integrations/pipeline'
 import { Button, Dialog, Masked, usePrivacy } from '@/ui'
+import { useLedgerData } from '@/app'
 import { MANUAL } from './sources'
 import './integrations.css'
 
@@ -39,7 +41,7 @@ function Original({ record }: { record: SourceRecord }) {
 }
 
 function useOrigins() {
-  const { connections, importBatches, sourceAccounts } = useLedger()
+  const { connections, importBatches, sourceAccounts } = useLedgerData()
   return useMemo(() => {
     const names = new Map(connections.map((c) => [c.id, c.name]))
     const batches = new Map(importBatches.map((b) => [b.id, b]))
@@ -47,7 +49,7 @@ function useOrigins() {
     return (r: SourceRecord) => {
       const b = batches.get(r.batchId)
       const from = b?.fileName ?? (b && b.connectionId !== MANUAL ? names.get(b.connectionId) : undefined) ?? 'A file'
-      return { from, account: r.sourceAccountId ? accounts.get(r.sourceAccountId)?.name : undefined, on: b ? fmtDate(fromDate(new Date(b.createdAt))) : undefined }
+      return { from, account: r.sourceAccountId ? accounts.get(r.sourceAccountId)?.name : undefined, on: b ? fmtStampDate(b.createdAt) : undefined }
     }
   }, [connections, importBatches, sourceAccounts])
 }

@@ -1,12 +1,12 @@
 import { ArrowUpDown, BookOpen, CalendarRange, ChartColumn, ChartPie, Coins, Flame, Lightbulb, PiggyBank, Repeat, Scale, Store, TrendingUp } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
-import { HeaderControls, href, RangePicker, setQuery, useRange, useRoute, useToday } from '@/app'
+import { HeaderControls, href, RangePicker, setQuery, useLedgerData, useRange, useRoute, useToday } from '@/app'
 import type { Account } from '@/core/types'
 import { isLiquid, trackedFrom } from '@/engine'
 import { AccountIcon, Select } from '@/ui'
 import { AnnualReview, Insights } from './highlights'
 import { comparison, firstActivity, reviewYears } from './logic'
-import { drillTo, useData, usePrintLayout, type ReportContext } from './parts'
+import { drillTo, usePrintLayout, type ReportContext } from './parts'
 import { Gains } from './gains'
 import { CashFlow, Investments, NetWorthGrowth, SavingsTrend, YearOverYear } from './progress'
 import { ByCategory, ByMerchant, IncomeExpenses, SpendingHeatmap, Subscriptions } from './spending'
@@ -45,7 +45,7 @@ const SCOPE: Record<string, { test: (a: Account) => boolean; all: string }> = {
 
 export default function ReportsPage() {
   const { path, query } = useRoute()
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const [range, setRange] = useRange('reports', 'last-12-months')
   usePrintLayout()

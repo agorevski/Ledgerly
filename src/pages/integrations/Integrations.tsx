@@ -1,16 +1,17 @@
 import { Copy, Ellipsis, ExternalLink, FileUp, Link2, Plus, Plug, RefreshCw, TriangleAlert, Unplug } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { href, navigate } from '@/app'
+import { href, navigate, useLedgerData } from '@/app'
 import { clearInterrupted, isActive, loadSync, patchConnection, useSyncProgress } from '@/app/sync'
 import { useLedger } from '@/core/store'
 import type { Connection, SyncRun } from '@/core/types'
+import { fmtStamp, plural } from '@/core/text'
 import { supports, type Capability, type ConnectAdvice, type IntegrationProvider, type ProviderSetup, type SetupAction, type SetupForm, type SetupView } from '@/integrations/core'
 import { Badge, Button, Card, confirm, IconButton, Menu, MerchantAvatar, Select, TextField, toast } from '@/ui'
-import { count, endAtProvider, failed, messageOf, synchronise, unlinked } from './actions'
+import { endAtProvider, failed, messageOf, synchronise, unlinked } from './actions'
 import { accountsAt, ConnectDialog, LinkAccountsDialog, MoveSourceDialog, saveConnection, type Linking } from './Connect'
 import { DisconnectDialog } from './Disconnect'
 import { isEnabled, useProviders, type Source } from './providers'
-import { capabilityLabels, infoOf, plainError, runningElsewhere, when } from './sources'
+import { capabilityLabels, infoOf, plainError, runningElsewhere } from './sources'
 import './integrations.css'
 
 const importHref = (path: string[] = [], query = {}) => href('import', path, query)
@@ -57,7 +58,7 @@ export default function Integrations() {
           <ul className="list-lined">
             {ended.map((c) => (
               <li key={c.id} className="ig-line">
-                <span className="grow"><span className="strong">{c.name}</span><span className="hint">{c.lastError?.message ?? (c.lastSyncAt ? `Last updated ${when(c.lastSyncAt)}` : 'Never updated')}</span></span>
+                <span className="grow"><span className="strong">{c.name}</span><span className="hint">{c.lastError?.message ?? (c.lastSyncAt ? `Last updated ${fmtStamp(c.lastSyncAt)}` : 'Never updated')}</span></span>
                 {(c.lastError || filled.has(c.id)) && <Button size="sm" onClick={() => setOpen({ disconnect: c })}>{c.lastError ? 'Finish disconnecting' : 'Remove its entries…'}</Button>}
               </li>
             ))}
@@ -169,7 +170,7 @@ const TRIGGER: Record<SyncRun['trigger'], string> = { initial: 'First update', m
 function ConnectionCard({ connection: c, source, onReconnect, onDisconnect, onMove, onLink }: {
   connection: Connection; source?: Source; onReconnect: (provider: IntegrationProvider) => void; onDisconnect: () => void; onMove: (sourceId: string) => void; onLink: (linking: Linking) => void
 }) {
-  const { sourceAccounts, accounts, syncRuns, importBatches, institutions } = useLedger()
+  const { sourceAccounts, accounts, syncRuns, importBatches, institutions } = useLedgerData()
   const progress = useSyncProgress((s) => s[c.id])
   const provider = source?.provider
   const name = provider?.name ?? c.providerId
@@ -187,7 +188,7 @@ function ConnectionCard({ connection: c, source, onReconnect, onDisconnect, onMo
   const [tone, label] = c.status === 'needs-login' ? ['warning', 'Sign in again'] as const : undecided && !c.lastSyncAt ? ['warning', 'Choose accounts'] as const : c.status === 'error' ? ['warning', 'Last update failed'] as const : ['positive', 'Connected'] as const
   const seconds = progress?.retryAt ? Math.max(0, Math.round((progress.retryAt - now) / 1000)) : 0
   const activity = progress
-    ? progress.phase === 'waiting' ? `Attempt ${progress.attempt} did not work. Trying again in ${seconds < 90 ? count(seconds, 'second') : count(Math.round(seconds / 60), 'minute')}.` : progress.phase === 'saving' ? 'Saving the new data.' : 'Fetching new data.'
+    ? progress.phase === 'waiting' ? `Attempt ${progress.attempt} did not work. Trying again in ${seconds < 90 ? plural(seconds, 'second') : plural(Math.round(seconds / 60), 'minute')}.` : progress.phase === 'saving' ? 'Saving the new data.' : 'Fetching new data.'
     : elsewhere ? 'Being updated in another tab.' : null
   const refresh = async () => {
     if (await confirm({ title: `Ask ${c.name} for newer data?`, confirmLabel: 'Ask now', message: provider?.wording?.refresh ?? `This asks ${name} to check now, which it may charge for.` })) void synchronise(c, true)
@@ -210,12 +211,12 @@ function ConnectionCard({ connection: c, source, onReconnect, onDisconnect, onMo
       {undecided && <div className="ig-error"><TriangleAlert size={17} aria-hidden /><span>{c.lastSyncAt ? 'None of its accounts is linked, so its entries wait for review.' : 'Nothing is fetched until you choose where its accounts go.'}</span><Button size="sm" onClick={link}>Choose accounts</Button></div>}
       {c.lastError && !progress && (
         <div className="ig-error" role="status">
-          <TriangleAlert size={17} aria-hidden /><span>{plainError(c.lastError)}<span className="hint">{when(c.lastError.at)}</span></span>
+          <TriangleAlert size={17} aria-hidden /><span>{plainError(c.lastError)}<span className="hint">{fmtStamp(c.lastError.at)}</span></span>
           {c.status === 'needs-login' && provider && <Button size="sm" variant="primary" onClick={() => onReconnect(provider)}>Sign in again</Button>}
         </div>
       )}
       <dl className="st-facts">
-        <div><dt>Last successful update</dt><dd>{c.lastSyncAt ? when(c.lastSyncAt) : 'Not yet'}</dd></div>
+        <div><dt>Last successful update</dt><dd>{c.lastSyncAt ? fmtStamp(c.lastSyncAt) : 'Not yet'}</dd></div>
         <div><dt>Accounts</dt><dd>{mine.length ? `${mine.length - open.length} of ${mine.length} linked` : 'Not known yet'}</dd></div>
       </dl>
       {activity && <p className="ig-waiting st-space" role="status"><span className="ig-spinner" aria-hidden />{activity}</p>}
@@ -286,7 +287,7 @@ function History({ runs }: { runs: SyncRun[] }) {
             const parts = b ? ([[b.counts.created, 'new'], [b.counts.updated, 'changed'], [b.counts.removed, 'removed'], [b.counts.review, 'to review'], [b.counts.rejected, 'not usable']] as const).filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ') : ''
             return (
               <li key={r.id} className="ig-line">
-                <span className="grow"><span>{when(r.startedAt)}</span><span className="hint">{TRIGGER[r.trigger]}{r.attempts > 1 && `, ${r.attempts} attempts`}{b?.status === 'rolled-back' && ', undone'}</span></span>
+                <span className="grow"><span>{fmtStamp(r.startedAt)}</span><span className="hint">{TRIGGER[r.trigger]}{r.attempts > 1 && `, ${r.attempts} attempts`}{b?.status === 'rolled-back' && ', undone'}</span></span>
                 {r.status === 'failed' ? <span className="text-warning ig-reason">{r.error?.code === 'cancelled' ? 'Stopped' : r.error ? plainError(r.error) : 'Failed'}</span>
                   : r.status === 'running' ? <span className="text-3">Running</span>
                   : b ? <a className="link" href={importHref(['history', b.id])}>{parts || 'Details'}</a> : <span className="text-3">Nothing new</span>}

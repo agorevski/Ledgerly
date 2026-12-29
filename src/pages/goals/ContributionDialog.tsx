@@ -1,13 +1,11 @@
 import { useState } from 'react'
-import { useToday } from '@/app'
+import { save, useLedgerData, useToday } from '@/app'
 import { newId, put } from '@/core/store'
 import type { Cents, Goal } from '@/core/types'
 import { balances, goalSaved, goalStatus } from '@/engine'
 import { Button, DatePicker, Dialog, MoneyInput, Segmented, TextField, useMoneyText } from '@/ui'
 import { Callout } from '../cash-flow/Callout'
 import { lowestSaved, overcommitted, withContribution, type Contribution } from './logic'
-import { save } from './save'
-import { useLedgerData } from './use-ledger-data'
 
 export type Mode = 'add' | 'withdraw'
 
@@ -43,7 +41,7 @@ export function ContributionDialog({ goal, mode: initial, entry, onClose }: { go
     const finished = goalSaved(goal, today) < goal.target && goalSaved(next, today) >= goal.target
     save(
       entry ? 'Edit goal contribution' : mode === 'add' ? 'Add to goal' : 'Take out of goal', [put('goals', next)],
-      finished ? `${goal.name} is fully funded` : entry ? 'Entry updated' : mode === 'add' ? `Added to ${goal.name}` : `Taken out of ${goal.name}`,
+      { undo: finished ? `${goal.name} is fully funded` : entry ? 'Entry updated' : mode === 'add' ? `Added to ${goal.name}` : `Taken out of ${goal.name}` },
     )
     onClose()
   }

@@ -1,4 +1,5 @@
 import type { Account, Category, Cents, Transaction, TxStatus, TxType } from '@/core/types'
+import { signedAmount } from '@/core/text'
 import { compareTx, payeeKey, txEffect } from '@/engine'
 
 /** Category filter value for transactions without a category. */
@@ -85,7 +86,7 @@ export interface Sort { key: SortKey; desc: boolean }
 
 /** Amount as the register shows it. A transfer has a direction only when seen from one account. */
 export const shownAmount = (t: Transaction, accountId = ''): Cents =>
-  t.type === 'transfer' ? (accountId ? txEffect(t, accountId) : t.amount) : t.type === 'income' ? t.amount : -t.amount
+  t.type === 'transfer' && accountId ? txEffect(t, accountId) : signedAmount(t)
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 const STATUS_ORDER: Record<TxStatus, number> = { pending: 0, cleared: 1, reconciled: 2 }
