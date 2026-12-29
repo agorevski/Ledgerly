@@ -258,6 +258,7 @@ def main() -> int:
             summary['failed'][symbol[:40]] = 'not a usable symbol'
             continue
         old = table.existing_fund(symbol)
+        repo.stock_pace()
         try:
             result = gather(symbol, (old or {}).get('name') or name, tickers, names, args)
         except Exception as error:  # noqa: BLE001  One bad filing must not stop the others.

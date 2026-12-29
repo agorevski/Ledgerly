@@ -16,6 +16,7 @@ WORK = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'ledge
 SYMBOL = re.compile(r'[A-Z0-9][A-Z0-9.-]{0,39}')
 # The SEC allows 10 requests a second for each machine. Each slot runs at 2 a second (sec_filings.py), so 3 slots stay well under.
 SEC_SLOTS = int(os.environ.get('LEDGERLY_SEC_SLOTS', '3'))
+STOCKS_PER_SECOND = 5
 
 
 def _try_lock(handle) -> bool:
@@ -39,6 +40,24 @@ def _claim_slot(folder: Path):
                 return handle
             handle.close()
         time.sleep(5)
+
+
+def stock_pace():
+    """Waits until the next stock may start, so all processes together start at most STOCKS_PER_SECOND a second."""
+    folder = WORK / 'sec-slots'
+    folder.mkdir(parents=True, exist_ok=True)
+    clock = folder / 'pace.txt'
+    with (folder / 'pace.lock').open('a+') as lock:
+        while not _try_lock(lock):
+            time.sleep(0.01)
+        try:
+            last = float(clock.read_text())
+        except (OSError, ValueError):
+            last = 0.0
+        wait = last + 1 / STOCKS_PER_SECOND - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        clock.write_text(str(time.time()))
 
 
 @contextmanager
