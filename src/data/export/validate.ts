@@ -116,7 +116,6 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
     id, accountId: id, symbol: str, name: str, assetClass,
     color: str, prices: list(shape({ date, price: positive })), exposure: optional(exposure),
   },
-  trades: { id, holdingId: id, date, kind: oneOf('buy', 'sell'), shares: positive, price: positive, fee: cents, alreadyOwned: optional(bool) },
   reminders: { id, title: str, date, notes: optional(str), done: bool },
   rules: { id, match: str, categoryId: id, when: optional(conditions), classification: optional(txClass), order: optional(num), learned: optional(bool) },
   scenarios: { id, name: str, createdAt: num, items: list(scenarioItem) },
@@ -147,7 +146,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
     id, accountId: id, holdingId: optional(id), date, settlementDate: optional(date),
     kind: oneOf(...ACTIVITY_KINDS),
     quantity: optional(decimal), direction: optional(oneOf('in', 'out')), price: optional(decimal), fee: cents, cash: cents, ratio: optional(decimal), costBasis: optional(cents),
-    lots: optional(list(shape({ activityId: id, quantity: decimal }))),
+    lots: optional(list(shape({ activityId: id, quantity: decimal }))), method: optional(oneOf('average')),
     contribution: optional(oneOf(...CONTRIBUTION_SOURCES)),
     description: optional(str), batchId: optional(id), createdAt: num,
   },
@@ -178,7 +177,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
 }
 const LABEL: Record<TableName, string> = {
   accounts: 'Account', categories: 'Category', transactions: 'Transaction', recurring: 'Recurring payment', budgets: 'Budget', goals: 'Goal',
-  holdings: 'Holding', trades: 'Trade', reminders: 'Reminder', rules: 'Rule', scenarios: 'Scenario', settings: 'Settings',
+  holdings: 'Holding', reminders: 'Reminder', rules: 'Rule', scenarios: 'Scenario', settings: 'Settings',
   institutions: 'Institution', connections: 'Connection', sourceAccounts: 'Source account', securities: 'Security', activities: 'Investment activity',
   balanceSnapshots: 'Balance record', retirementDetails: 'Retirement detail', importBatches: 'Import', importTemplates: 'Import template', syncRuns: 'Sync',
   sourceRecords: 'Imported row', auditLog: 'Log entry',
@@ -196,6 +195,22 @@ const show = (v: unknown) => {
 }
 
 export interface Validation { errors: string[]; warnings: string[] }
+
+const LEGACY_TRADE = shape({ id, holdingId: id, date, kind: oneOf('buy', 'sell'), shares: positive, price: positive, fee: cents, alreadyOwned: optional(bool) })
+/** Backups before version 3 kept purchases and sales in a section of their own. */
+export const describeTrade = (row: Obj, index: number) => `Trade ${index + 1}${typeof row.id === 'string' && row.id ? ` (${row.id.slice(0, 40)})` : ''}`
+export const checkLegacyTrades = (rows: unknown): string[] => {
+  if (!Array.isArray(rows)) return ['The "trades" section is damaged.']
+  const seen = new Set<unknown>()
+  return rows.flatMap((row, i) => {
+    const problem = LEGACY_TRADE(row)
+    if (problem) return [`${describeTrade(isObj(row) ? row : {}, i)} is not a valid record: it should be ${problem}.`]
+    const t = row as Obj
+    const twice = seen.has(t.id)
+    seen.add(t.id)
+    return twice ? [`${describeTrade(t, i)}: the id "${String(t.id)}" is used more than once.`] : []
+  })
+}
 
 /** Manual imports use a built-in connection that need not be stored. */
 const BUILT_IN_CONNECTION = 'manual'
@@ -270,7 +285,6 @@ export const validateLedger = (data: unknown, cold?: unknown): Validation => {
   ledger.budgets.forEach((b, i) => need('categories', b.categoryId, describe('budgets', b as unknown as Obj, i)))
   ledger.rules.forEach((r, i) => need('categories', r.categoryId, describe('rules', r as unknown as Obj, i)))
   ledger.holdings.forEach((h, i) => need('accounts', h.accountId, describe('holdings', h as unknown as Obj, i)))
-  ledger.trades.forEach((t, i) => need('holdings', t.holdingId, describe('trades', t as unknown as Obj, i)))
   ledger.goals.forEach((g, i) => need('accounts', g.accountId, describe('goals', g as unknown as Obj, i), warnings))
   ledger.scenarios.forEach((s, i) => {
     const where = describe('scenarios', s as unknown as Obj, i)

@@ -28,7 +28,7 @@ test('autopay dated before the opening date keeps a stated balance', async () =>
   const base = data.recurring.find((r) => r.autopay && r.type === 'expense')!
   const account = { ...data.accounts.find((a) => a.kind === 'checking')!, openingBalance: 100000, openingDate: '2026-12-20' }
   const item = { ...base, accountId: account.id, amount: 5000, frequency: 'monthly' as const, startDate: '2026-12-10', nextDate: '2026-12-10', endDate: undefined }
-  await useLedger.getState().replaceAll({ ...data, accounts: [account], transactions: [], recurring: [item], goals: [], holdings: [], trades: [], activities: [], scenarios: [] })
+  await useLedger.getState().replaceAll({ ...data, accounts: [account], transactions: [], recurring: [item], goals: [], holdings: [], activities: [], scenarios: [] })
   expect(await postDueAutopay('2026-12-27')).toBe(1)
   const saved = useLedger.getState().accounts[0]
   expect(saved.openingDate).toBe('2026-12-10')

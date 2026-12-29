@@ -32,12 +32,12 @@ export const newPosition = (id: string, more: Pick<Activity, 'accountId' | 'date
 /** Only what can change this holding: its own rows, or its whole account when a merger or spin-off ties holdings together. */
 const around = (data: LedgerData, holdingId: string): LedgerData => {
   const holding = data.holdings.find((h) => h.id === holdingId)
-  if (!holding) return { ...data, holdings: [], trades: [], activities: [] }
+  if (!holding) return { ...data, holdings: [], activities: [] }
   const mine = data.activities.filter((a) => a.holdingId === holdingId)
   const tied = mine.some((a) => a.kind === 'merger' || a.kind === 'spin-off')
   const ids = tied ? new Set(data.holdings.filter((h) => h.accountId === holding.accountId).map((h) => h.id)) : new Set([holdingId])
   return {
-    ...data, holdings: data.holdings.filter((h) => ids.has(h.id)), trades: data.trades.filter((t) => ids.has(t.holdingId)),
+    ...data, holdings: data.holdings.filter((h) => ids.has(h.id)),
     activities: tied ? data.activities.filter((a) => a.holdingId && ids.has(a.holdingId)) : mine,
   }
 }
@@ -48,7 +48,7 @@ const counted = (data: LedgerData, holdingId: string) => {
   const on = (date: ISODate) => rows.findLast((r) => r.date <= date)?.held ?? ZERO
   return {
     on,
-    /** A count may have been taken before the trades of its day. */
+    /** A count may have been taken before the purchases and sales of its day. */
     agrees: (f: { date: ISODate; quantity: string }) => {
       const q = dec(f.quantity)!
       return near(on(f.date), q) || (!q.isZero() && near(on(addDays(f.date, -1)), q) && !rows.some((r) => r.date === f.date && isPosition(r.id)))
@@ -169,12 +169,12 @@ export function* settleSteps(work: Work, stated: StatedCount[], o: SettleOptions
   /** Holdings with stated shares beside other entries, which may be the same shares. */
   const guessed = new Set(work.data.activities.flatMap((a) => (isPosition(a.id) && a.holdingId ? [a.holdingId] : [])))
   const mixed = new Map<string, ISODate>()
-  if (guessed.size) for (const e of [...work.data.trades, ...work.data.activities.filter((a) => !isPosition(a.id))]) if (guessed.has(e.holdingId ?? '') && e.date < (mixed.get(e.holdingId!) ?? '9999')) mixed.set(e.holdingId!, e.date)
+  if (guessed.size) for (const e of work.data.activities) if (!isPosition(e.id) && guessed.has(e.holdingId ?? '') && e.date < (mixed.get(e.holdingId!) ?? '9999')) mixed.set(e.holdingId!, e.date)
   const statedNow = new Map((o.fresh ?? []).map((f) => [f.holdingId, f]))
   const whole = [...statedNow.keys()].some((id) => mixed.has(id)) ? investmentBook(work.data) : undefined
   const doubled = (f: HoldingFact) => !near(whole!.holdings.get(f.holdingId)?.rows.findLast((r) => r.date <= f.date)?.held ?? ZERO, dec(f.quantity)!)
   const touched = new Set([
-    ...[...work.touched('activities'), ...work.touched('trades')].flatMap((t) => [t.before?.holdingId, t.after?.holdingId]), ...(o.since?.keys() ?? []), ...(o.anchors?.keys() ?? []),
+    ...[...work.touched('activities')].flatMap((t) => [t.before?.holdingId, t.after?.holdingId]), ...(o.since?.keys() ?? []), ...(o.anchors?.keys() ?? []),
     ...[...statedNow.values()].flatMap((f) => (mixed.has(f.holdingId) && !o.plain?.has(f.holdingId) && doubled(f) ? [f.holdingId] : [])),
   ])
   const counts = new Map<string, StatedCount[]>()
@@ -208,7 +208,7 @@ export function* settleSteps(work: Work, stated: StatedCount[], o: SettleOptions
     const first = own.length > 0 || (o.deleted ? !o.deleted.has(id) : !mine.some((f) => fresh.every((x) => x.date > f.date)))
     if (since && (!anchors.size ? first : true)) for (const f of fresh) if (!anchors.size || own.length) anchors.set(f.date, { ...f, ...(o.batchId ? { batchId: o.batchId } : {}) })
 
-    const entriesOf = (d: LedgerData, through?: ISODate) => investmentEntries({ ...d, holdings: [holding], activities: d.activities.filter((a) => a.holdingId === id), trades: d.trades.filter((t) => t.holdingId === id) }, through)
+    const entriesOf = (d: LedgerData, through?: ISODate) => investmentEntries({ activities: d.activities.filter((a) => a.holdingId === id) }, through)
     /** Puts the wanted shares in place of the old ones, keeping rows that already say the same. */
     const replace = (old: Activity[], wanted: Pick<Activity, 'kind' | 'quantity' | 'date' | 'description'>[], f: StatedCount) => {
       const left = [...old]
@@ -343,10 +343,10 @@ export const mergedCounts = (data: LedgerData, stated: StatedCount[], ids: { fro
 export const withStatedShares = (data: LedgerData, changes: Change[], stated: StatedCount[], o: { createId: () => string; now: number }): Change[] => {
   const rows = changes.flatMap((c) => (c.table === 'activities' ? [{ before: data.activities.find((a) => a.id === c.id), after: c.row ?? undefined }] : []))
   const byHand = new Set(rows.flatMap(({ before, after }) => [before, after].flatMap((a) => (a && isPosition(a.id) ? [a.holdingId] : []))))
-  const ids = new Set([...rows.flatMap(({ before, after }) => [before?.holdingId, after?.holdingId]), ...changes.flatMap((c) => (c.table === 'trades' ? [c.row?.holdingId, data.trades.find((t) => t.id === c.id)?.holdingId] : []))])
+  const ids = new Set(rows.flatMap(({ before, after }) => [before?.holdingId, after?.holdingId]))
   if (!data.activities.some((a) => isPosition(a.id) && ids.has(a.holdingId) && !byHand.has(a.holdingId))) return changes
   const work = new Work(data)
-  for (const c of changes) if (c.table === 'activities' || c.table === 'trades' || c.table === 'holdings') c.row ? work.put(c.table, c.row as never) : work.remove(c.table, c.id)
+  for (const c of changes) if (c.table === 'activities' || c.table === 'holdings') c.row ? work.put(c.table, c.row as never) : work.remove(c.table, c.id)
   const moved = new Set(settlePositions(work, stated, { ...o, done: byHand }).map((s) => s.holdingId))
   const last = new Map<string, ISODate>()
   for (const f of [...stated, ...data.activities.filter((a) => isPosition(a.id))]) if (f.holdingId && f.date > (last.get(f.holdingId) ?? '')) last.set(f.holdingId, f.date)

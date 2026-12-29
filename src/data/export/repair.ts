@@ -63,10 +63,7 @@ export const planRepair = (source: LedgerData, today: ISODate, cold?: ColdData):
     return { ...r, secondDay: day <= 15 ? day + 15 : day - 15 }
   })
 
-  // Trades reach their account only through the holding, so these count towards nothing today.
   const holdings = idsOf('holdings')
-  edit('trades', 'Removed, because the holding is missing. These trades are not part of any balance now', (t) => (holdings.has(t.holdingId) ? t : null),
-    (t) => `${t.kind === 'buy' ? 'bought' : 'sold'} ${t.shares} at ${amount(t.price)} on ${fmtDate(t.date)}`)
   edit('activities', 'Kept with its effect on cash, but no longer linked to the missing holding', (a) => {
     if (a.holdingId === undefined || holdings.has(a.holdingId)) return a
     const { holdingId: _, ...rest } = a
@@ -102,7 +99,7 @@ export const planRepair = (source: LedgerData, today: ISODate, cold?: ColdData):
   for (const t of data.transactions) { useAccount(t.accountId, t.date, t); useAccount(t.toAccountId, t.date, t) }
   for (const r of data.recurring) { useAccount(r.accountId, r.startDate, r); useAccount(r.toAccountId, r.startDate, r) }
   for (const h of data.holdings) {
-    const dates = [...h.prices.map((p) => p.date), ...data.trades.filter((t) => t.holdingId === h.id).map((t) => t.date)].sort()
+    const dates = h.prices.map((p) => p.date).sort()
     useAccount(h.accountId, dates[0] ?? today, h, true)
   }
   for (const a of data.activities) useAccount(a.accountId, a.date, a, true)

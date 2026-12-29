@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Change } from '@/core/store'
-import type { Holding, LedgerData, Trade } from '@/core/types'
+import { tradeToActivity } from '@/core/legacy'
+import type { Holding, LedgerData } from '@/core/types'
 import { validateLedger } from '@/data/export/backup'
 import { balances, clearedBalance, reconcile } from '@/engine'
 import { account, goal, ledger, rec, tx } from '@/engine/fixtures'
@@ -15,7 +16,7 @@ const apply = (data: LedgerData, changes: Change[]): LedgerData => {
   return next as unknown as LedgerData
 }
 const holding: Holding = { id: 'h', accountId: 'inv', symbol: 'ABC', name: 'Abc', assetClass: 'other', color: '#000', prices: [{ date: '2026-01-05', price: 1200 }] }
-const buy: Trade = { id: 'b', holdingId: 'h', date: '2026-01-05', kind: 'buy', shares: 10, price: 1000, fee: 0 }
+const buy = tradeToActivity({ id: 'b', holdingId: 'h', date: '2026-01-05', kind: 'buy', shares: 10, price: 1000, fee: 0 }, 'inv')
 const D = '2026-06-30'
 
 const data = ledger({
@@ -24,7 +25,7 @@ const data = ledger({
     account({ id: 'loan', kind: 'loan', openingBalance: -50000 }), account({ id: 'inv', kind: 'investment', openingBalance: 20000 }),
     account({ id: 'inv2', kind: 'investment' }),
   ],
-  holdings: [holding], trades: [buy],
+  holdings: [holding],
   recurring: [rec({ id: 'r-sav', type: 'transfer', toAccountId: 'sav', startDate: '2026-01-01' }), rec({ id: 'r-shop', startDate: '2026-01-01' })],
   transactions: [
     tx({ id: 'to-sav', date: '2026-02-01', amount: 3000, type: 'transfer', toAccountId: 'sav', recurringId: 'r-sav', status: 'reconciled' }),
@@ -34,6 +35,7 @@ const data = ledger({
   ],
   goals: [goal({ id: 'g', accountId: 'sav' })],
   activities: [
+    buy,
     { id: 'd', accountId: 'inv', holdingId: 'h', date: '2026-02-05', kind: 'dividend', cash: 400, fee: 0, createdAt: 1 },
     { id: 's', accountId: 'inv', holdingId: 'h', date: '2026-02-06', kind: 'reinvest', quantity: '1', price: '4', cash: 0, fee: 0, createdAt: 2 },
     { id: 'c', accountId: 'inv', date: '2026-02-07', kind: 'contribution', cash: 900, fee: 0, createdAt: 3 },

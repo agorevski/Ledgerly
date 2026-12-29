@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest'
-import type { Activity, Holding, LedgerData, Trade } from '@/core/types'
+import { migrateTrades, type LegacyTrade } from '@/core/legacy'
+import type { Activity, Holding, LedgerData } from '@/core/types'
 import { createSampleData } from '@/data/sample'
 import { account, ledger, tx } from './fixtures'
-import { investmentBook } from './accounting'
+import { Dec, investmentBook, toCents } from './accounting'
 import { summary } from './aggregate'
 import { cashDuplicates, gainsReport, investmentReturn, openLots, portfolio, positions } from './investments'
 import { balances, register, trackedFrom, valuesAt } from './ledger'
@@ -237,99 +238,132 @@ test('statements are compared with the ledger, and vesting facts stay apart from
   expect(vesting(d, 'inv', '2026-06-15').scheduled).toEqual({ ratio: 0.4, years: 3 })
 })
 
-/* Ledgers from before activities. The functions below are the calculations as they were then, kept only to compare with. */
+/* Ledgers from before activities, which kept purchases and sales as trades. Each is moved into activities once (core/legacy.ts). */
 
-const before = {
-  trades: (data: LedgerData) => {
-    const out = new Map<string, { t: Trade; shares: number; cash: number; cost: number }[]>()
-    const held = new Map<string, number>()
-    const rank = (t: Trade) => t.date + (t.kind === 'buy' ? '0' : '1')
-    for (const t of [...data.trades].sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))) {
-      const have = held.get(t.holdingId) ?? 0
-      const count = t.kind === 'buy' ? t.shares : Math.min(t.shares, have)
-      if (count <= 0) continue
-      const left = have + (t.kind === 'buy' ? count : -count)
-      held.set(t.holdingId, left < 1e-9 ? 0 : left)
-      const gross = Math.round(count * t.price)
-      const cost = t.kind === 'buy' ? gross + t.fee : 0
-      out.set(t.holdingId, [...(out.get(t.holdingId) ?? []), { t, shares: t.kind === 'buy' ? count : -count, cash: t.kind === 'sell' ? gross - t.fee : t.alreadyOwned ? 0 : -cost, cost }])
+const migrate = (data: LedgerData, trades: LegacyTrade[]): LedgerData =>
+  ({ ...data, activities: [...data.activities, ...migrateTrades(trades, data.holdings, data.activities.map((a) => a.id)).activities] })
+/** What a trade-only holding showed before: average cost, with each trade's cash rounded to the cent. Worked out here from the trades themselves. */
+const fromTrades = (data: LedgerData, trades: LegacyTrade[], date: string) => data.holdings.filter((h) => trades.some((t) => t.holdingId === h.id)).map((h) => {
+  let [shares, cost, realised] = [new Dec(0), new Dec(0), new Dec(0)]
+  let [price, cash] = [0, 0]
+  const key = (t: LegacyTrade) => `${t.date}${t.kind === 'buy' ? 0 : 1}${t.id}`
+  for (const t of trades.filter((x) => x.holdingId === h.id && x.date <= date).sort((a, b) => (key(a) < key(b) ? -1 : 1))) {
+    const gross = Math.round(t.shares * t.price)
+    if (t.kind === 'buy') {
+      cost = cost.plus(gross + t.fee)
+      if (!t.alreadyOwned) cash -= gross + t.fee
+      shares = shares.plus(t.shares)
+    } else {
+      const sold = cost.times(t.shares).div(shares)
+      realised = realised.plus(gross - t.fee).minus(sold)
+      cost = cost.minus(sold)
+      cash += gross - t.fee
+      shares = shares.minus(t.shares)
     }
-    return out
-  },
-  positions: (data: LedgerData, date: string) => data.holdings.map((h) => {
-    let [shares, cost, realised, price] = [0, 0, 0, 0]
-    let cash = 0
-    for (const t of before.trades(data).get(h.id) ?? []) {
-      if (t.t.date > date) break
-      if (t.shares > 0) cost += t.cost
-      else {
-        const sold = (cost * -t.shares) / shares
-        realised += t.cash - sold
-        cost -= sold
-      }
-      shares += t.shares
-      if (Math.abs(shares) < 1e-9) shares = cost = 0
-      price = t.t.price
-      cash += t.cash
-    }
-    const quote = h.prices.filter((p) => p.date <= date).at(-1)
-    if (quote) price = quote.price
-    const costBasis = Math.round(cost)
-    const value = Math.round(shares * price)
-    return { id: h.id, shares, averageCost: shares ? cost / shares : 0, costBasis, price, priceDate: quote?.date, value, unrealised: value - costBasis, realised: Math.round(realised), cash }
-  }),
-}
-const same = (d: LedgerData, dates: string[]) => {
-  const values = valuesAt(d, dates)
+    price = t.price
+  }
+  const quote = h.prices.filter((p) => p.date <= date).at(-1)
+  if (quote) price = quote.price
+  const value = toCents(shares.times(price))
+  return {
+    id: h.id, quantity: shares.toString(), averageCost: shares.isZero() ? 0 : Number(cost.div(shares).toFixed(6)), costBasis: toCents(cost), price, value,
+    unrealised: value - toCents(cost), realised: toCents(realised), cash,
+  }
+})
+/** Every figure of every holding with trades, and the value of every account that only has trades, is the same after the move. */
+const same = (data: LedgerData, trades: LegacyTrade[], dates: string[]) => {
+  const after = migrate(data, trades)
+  const values = valuesAt(after, dates)
+  const cash = (date: string) => balances({ ...data, holdings: [] }, date)
+  const traded = new Set(trades.map((t) => t.holdingId))
   dates.forEach((date, i) => {
-    const old = before.positions(d, date)
-    expect(positions(d, date).map((p, k) => ({
-      id: p.holding.id, shares: p.shares, averageCost: p.averageCost, costBasis: p.costBasis, price: p.price, priceDate: p.priceDate, value: p.value, unrealised: p.unrealised, realised: p.realised, cash: old[k].cash,
+    const old = fromTrades(data, trades, date)
+    expect(positions(after, date).filter((p) => traded.has(p.holding.id)).map((p, k) => ({
+      id: p.holding.id, quantity: p.quantity, averageCost: Number(p.averageCost.toFixed(6)), costBasis: p.costBasis, price: p.price, value: p.value, unrealised: p.unrealised,
+      realised: p.realised, cash: old[k].cash,
     })), date).toEqual(old)
-    d.accounts.forEach((a, k) => {
-      if (a.kind !== 'investment') return
-      const mine = old.filter((_, j) => d.holdings[j].accountId === a.id)
-      const cash = balances({ ...d, holdings: [], trades: [] }, date)[a.id]
-      expect(values[i][k], `${a.id} ${date}`).toBe(cash + mine.reduce((s, p) => s + p.value + p.cash, 0))
+    data.accounts.forEach((a, k) => {
+      const mine = data.holdings.filter((h) => h.accountId === a.id)
+      if (a.kind !== 'investment' || !mine.length || mine.some((h) => !traded.has(h.id)) || data.activities.some((x) => x.accountId === a.id)) return
+      const held = old.filter((p) => mine.some((h) => h.id === p.id))
+      expect(values[i][k], `${a.id} ${date}`).toBe(cash(date)[a.id] + held.reduce((s, p) => s + p.value + p.cash, 0))
     })
   })
 }
+/** The sample's purchases and sales, written as trades. */
+const sampleTrades = () => {
+  const d = createSampleData('2026-12-27')
+  const trades = d.activities.filter((a) => a.id.startsWith('trade-')).map((a): LegacyTrade => ({
+    id: a.id, holdingId: a.holdingId!, date: a.date, kind: a.kind as LegacyTrade['kind'], shares: Number(a.quantity), price: new Dec(a.price!).times(100).toNumber(), fee: a.fee,
+  }))
+  return { data: { ...d, activities: d.activities.filter((a) => !a.id.startsWith('trade-')) }, trades }
+}
 
-describe('ledgers that only hold trades', () => {
-  test('give the same figures as before for the sample data', () => {
-    same({ ...createSampleData('2026-12-27'), activities: [] }, Array.from({ length: 24 }, (_, i) => `202${5 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-27`))
+describe('ledgers that held trades', () => {
+  test('give the same figures after the move for the sample data', () => {
+    const { data, trades } = sampleTrades()
+    expect(trades.some((t) => t.kind === 'sell')).toBe(true)
+    same(data, trades, Array.from({ length: 24 }, (_, i) => `202${5 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}-27`))
   })
-  test('give the same figures as before for awkward shares, prices and sales', () => {
+  test('give the same figures after the move for awkward shares, prices, fees, partial sales and many lots', () => {
     let seed = 7
     const random = (max: number) => (seed = (seed * 48271) % 2147483647) % max
-    const trades = Array.from({ length: 600 }, (_, i): Trade => {
-      const kind = random(3) ? 'buy' : 'sell'
-      return {
-        id: `t${i}`, holdingId: `h${random(4)}`, date: `2025-${String(1 + random(12)).padStart(2, '0')}-${String(1 + random(28)).padStart(2, '0')}`, kind,
-        shares: (1 + random(20000)) / [1, 10, 1000, 3][random(4)], price: (1 + random(50000)) / [1, 2, 7][random(3)], fee: random(500), ...(kind === 'buy' && !random(4) ? { alreadyOwned: true } : {}),
-      }
-    })
+    const held = new Map<string, Dec>()
+    const trades = Array.from({ length: 600 }, (_, i) => ({ i, date: `2025-${String(1 + random(12)).padStart(2, '0')}-${String(1 + random(28)).padStart(2, '0')}` }))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.i - b.i))
+      .map(({ i, date }): LegacyTrade => {
+        const holdingId = `h${random(4)}`
+        const have = held.get(holdingId) ?? new Dec(0)
+        let shares = (1 + random(20000)) / [1, 10, 1000, 3][random(4)]
+        // Sales never take more than is held, and some take all of it.
+        const all = !random(8) && have.gt(0) && new Dec(have.toNumber()).eq(have)
+        if (all) shares = have.toNumber()
+        const kind = all || (random(3) === 0 && have.gte(shares)) ? 'sell' : 'buy'
+        held.set(holdingId, kind === 'buy' ? have.plus(shares) : have.minus(shares))
+        return {
+          id: `t${String(i).padStart(3, '0')}`, holdingId, date, kind, shares, price: (1 + random(50000)) / [1, 2, 7][random(3)], fee: random(500),
+          ...(kind === 'buy' && !random(4) ? { alreadyOwned: true } : {}),
+        }
+      })
+    expect(trades.filter((t) => t.kind === 'sell').length).toBeGreaterThan(50)
     const holdings = [0, 1, 2, 3].map((i) => holding(`h${i}`, i ? [{ date: '2025-04-01', price: 1005 }, { date: '2025-09-01', price: 33.333 }] : []))
-    same(world([], { holdings, trades }), Array.from({ length: 120 }, (_, i) => `2025-${String(1 + Math.floor(i / 10)).padStart(2, '0')}-${String(1 + (i % 10) * 3).padStart(2, '0')}`))
+    same(world([], { holdings }), trades, Array.from({ length: 120 }, (_, i) => `2025-${String(1 + Math.floor(i / 10)).padStart(2, '0')}-${String(1 + (i % 10) * 3).padStart(2, '0')}`))
   })
-  test('gains in the report add up to the realised gain, and a row in both tables counts once', () => {
-    const d = { ...createSampleData('2026-12-27'), activities: [] }
-    expect(report(d).gains.total).toBe(portfolio(d, '2026-12-27').realised)
-    const t = d.trades[0]
-    const copy = act('buy', t.date, { id: t.id, holdingId: t.holdingId, accountId: d.holdings.find((h) => h.id === t.holdingId)!.accountId, quantity: String(t.shares), price: String(t.price / 100), cash: -Math.round(t.shares * t.price), createdAt: 0 })
-    const twice = { ...d, activities: [copy] }
-    expect(balances(twice, '2026-12-27')).toEqual(balances(d, '2026-12-27'))
-    expect(pos(twice, t.holdingId, '2026-12-27').costBasis).toBe(pos(d, t.holdingId, '2026-12-27').costBasis)
-  })
-  test('a trade sale keeps using average cost after activities are added', () => {
-    const trades: Trade[] = [
-      { id: 't1', holdingId: 'h', date: '2025-01-02', kind: 'buy', shares: 10, price: 1000, fee: 0 }, { id: 't2', holdingId: 'h', date: '2025-01-10', kind: 'buy', shares: 10, price: 2000, fee: 0 },
-      { id: 't3', holdingId: 'h', date: '2025-02-01', kind: 'sell', shares: 5, price: 3000, fee: 100 },
+  test('keep ids and every field, and moving them again changes nothing', () => {
+    const trades: LegacyTrade[] = [
+      { id: 't1', holdingId: 'h', date: '2025-01-02', kind: 'buy', shares: 0.1, price: 33.5, fee: 7, alreadyOwned: true },
+      { id: 't2', holdingId: 'h', date: '2025-01-03', kind: 'sell', shares: 0.05, price: 4000, fee: 1 },
+      { id: 'a-dup', holdingId: 'h', date: '2025-01-04', kind: 'buy', shares: 1, price: 100, fee: 0 },
+      { id: 't3', holdingId: 'gone', date: '2025-01-05', kind: 'buy', shares: 1, price: 100, fee: 0 },
     ]
-    const d = world([sell('2025-03-01', '5', '30', 15000)], { trades })
-    // Average cost 15: 149 − 75 = 74. The 15 left each cost 15, so the next sale of 5 gains 150 − 75.
+    const existing = act('buy', '2025-01-04', { id: 'a-dup', quantity: '2', price: '1', cash: -200 })
+    const m = migrateTrades(trades, [holding()], [existing.id])
+    expect(m.activities).toEqual([
+      { id: 't1', accountId: 'inv', holdingId: 'h', date: '2025-01-02', kind: 'buy', quantity: '0.1', price: '0.335', fee: 7, cash: 0, costBasis: 10, createdAt: 0 },
+      { id: 't2', accountId: 'inv', holdingId: 'h', date: '2025-01-03', kind: 'sell', quantity: '0.05', price: '40', fee: 1, cash: 199, method: 'average', createdAt: 0 },
+    ])
+    // An activity with the id of a trade was always the same event, and it won.
+    expect(m.done).toEqual(['t1', 't2', 'a-dup'])
+    expect(m.orphans).toEqual([trades[3]])
+    expect(migrateTrades(trades, [holding()], [existing.id, ...m.activities.map((a) => a.id)]).activities).toEqual([])
+  })
+  test('keep average cost for their sales when other activity changed the shares', () => {
+    const trades: LegacyTrade[] = [
+      { id: 't1', holdingId: 'h', date: '2025-01-02', kind: 'buy', shares: 10, price: 1000, fee: 0 }, { id: 't2', holdingId: 'h', date: '2025-01-10', kind: 'buy', shares: 10, price: 2000, fee: 0 },
+      { id: 't3', holdingId: 'h', date: '2025-02-01', kind: 'sell', shares: 5, price: 3000, fee: 100 }, { id: 't4', holdingId: 'h', date: '2025-04-01', kind: 'sell', shares: 10, price: 1500, fee: 100 },
+    ]
+    const d = migrate(world([sell('2025-03-01', '5', '30', 15000), act('split', '2025-03-15', { ratio: '2' })]), trades)
+    // Average cost 15: 149 − 75 = 74. The 15 left each cost 15, so the next sale of 5 gains 150 − 75 by first in, first out.
     expect(pos(d, 'h', '2025-02-01').realised).toBe(7400)
-    expect(pos(d)).toMatchObject({ realised: 14900, costBasis: 15000 })
-    expect(investmentBook(d).disposals.map((x) => x.method)).toEqual(['average', 'fifo'])
+    expect(pos(d, 'h', '2025-03-01')).toMatchObject({ realised: 14900, costBasis: 15000 })
+    // After the split, 20 shares cost 7.50 each: selling 10 at 15 less a 1.00 fee gains 149 − 75.
+    expect(pos(d, 'h', '2025-04-01')).toMatchObject({ quantity: '10', realised: 14900 + 7400, costBasis: 7500 })
+    expect(investmentBook(d).disposals.map((x) => x.method)).toEqual(['average', 'fifo', 'average'])
+    expect(balances(d, END).inv).toBe(1_000_000 - 10000 - 20000 + 14900 + 15000 + 14900 + 10 * 1500)
+  })
+  test('gains in the report add up to the realised gain', () => {
+    const { data, trades } = sampleTrades()
+    const d = migrate(data, trades)
+    expect(report(d).gains.total).toBe(portfolio(d, '2026-12-27').realised)
   })
 })

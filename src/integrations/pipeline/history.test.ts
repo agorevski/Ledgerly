@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { addDays } from '@/core/dates'
+import { tradeToActivity, type LegacyTrade } from '@/core/legacy'
 import { del, newId, put as write, readCold, useLedger, type Change, type ColdData } from '@/core/store'
 import type { ISODate, LedgerData } from '@/core/types'
 import { balances, investmentBook, investmentReturn, netWorth, openLots, positions, worthChange } from '@/engine'
@@ -319,12 +320,13 @@ test('undoing an import does not slow down with the square of the rows that wait
 /* Entries typed by hand */
 
 describe('a purchase typed by hand behind stated shares', () => {
-  const trade = (more = {}) => ({ id: 'mine', holdingId: now().holdings[0].id, date: '2026-02-02', kind: 'buy' as const, shares: 4, price: 5000, fee: 0, ...more })
+  /** Typed as a trade by an earlier version, and moved into activities since. */
+  const trade = (more: Partial<LegacyTrade> = {}) => tradeToActivity({ id: 'mine', holdingId: now().holdings[0].id, date: '2026-02-02', kind: 'buy', shares: 4, price: 5000, fee: 0, ...more }, now().holdings[0].accountId)
   test('by an earlier version, with nothing to check the total against, is left alone and mentioned', async () => {
     await start()
     const statement = (date: ISODate) => batch({ holdings: [{ ...held('', 'OLD', '10', '100', date), account: undefined }] })
     await put(statement('2026-03-31'), into('inv'))
-    await useLedger.getState().commit('Typed', [write('trades', trade())])
+    await useLedger.getState().commit('Typed', [write('activities', trade())])
     const total = balances(now(), T).inv
     const report = await put(statement('2026-04-30'), into('inv'))
     expect([shares(), balances(now(), T).inv]).toEqual([{ OLD: '14' }, total])
@@ -333,7 +335,7 @@ describe('a purchase typed by hand behind stated shares', () => {
   })
   test('is taken into account by a complete read as well', async () => {
     await sync({ holdings: [held('x', 'OLD', '10', '100')], activityFrom: full(FROM, 'x') }, { x: 100_000 })
-    await useLedger.getState().commit('Typed', [write('trades', trade({ alreadyOwned: true }))])
+    await useLedger.getState().commit('Typed', [write('activities', trade({ alreadyOwned: true }))])
     await sync({ holdings: [held('x', 'OLD', '10', '100', addDays(T, 1))], activityFrom: full(FROM, 'x') }, { x: 100_000 }, addDays(T, 1))
     expect([starts(), shares()]).toEqual([[['OLD', '2024-12-26', 'transfer-in', '6']], { OLD: '10' }])
   })

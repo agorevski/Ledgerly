@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { put as write, readCold, useLedger } from '@/core/store'
-import type { Activity, Holding, LedgerData, Trade } from '@/core/types'
+import { tradeToActivity, type LegacyTrade } from '@/core/legacy'
+import type { Activity, Holding, LedgerData } from '@/core/types'
 import { investmentBook, positions } from '@/engine'
 import { account, tx } from '@/engine/fixtures'
 import { act, balance, base, batch, checked, into, now, put, row, rows, start, TODAY, txs } from './fixtures'
@@ -24,7 +25,8 @@ const undo = async (id: string, decisions = {}) => {
 const DAY = '2026-03-01'
 const holding = (id: string, accountId: string, symbol = 'VTI'): Holding => ({ id, accountId, symbol, name: symbol, assetClass: 'other', color: '', prices: [] })
 const activity = (a: Partial<Activity>): Activity => ({ id: 'a', accountId: 'inv', holdingId: 'h', date: DAY, kind: 'buy', quantity: '10', cash: -100_000, fee: 0, createdAt: 1, ...a })
-const trade = (t: Partial<Trade> = {}): Trade => ({ id: 't', holdingId: 'h', date: DAY, kind: 'buy', shares: 10, price: 10_000, fee: 0, ...t })
+/** A purchase typed as a trade by an earlier version, as it reads since it was moved into activities. */
+const trade = (t: Partial<LegacyTrade> = {}, accountId = 'inv') => tradeToActivity({ id: 't', holdingId: 'h', date: DAY, kind: 'buy', shares: 10, price: 10_000, fee: 0, ...t }, accountId)
 const shares = () => Object.fromEntries(now().holdings.map((h) => [h.symbol, investmentBook(now()).holdings.get(h.id)!.held.toNumber()]))
 
 describe('undoing an import after a merge', () => {
@@ -45,13 +47,13 @@ describe('undoing an import after a merge', () => {
     expect(txs()).toHaveLength(1)
   })
   test('keeps investment activity and trades typed by hand', async () => {
-    for (const own of [{ activities: [activity({ id: 'own' })] }, { trades: [trade({ id: 'own' })] }]) for (const [from, to] of [['inv2', 'inv'], ['inv', 'inv2']]) {
+    for (const own of [{ activities: [activity({ id: 'own' })] }, { activities: [trade({ id: 'own' })] }]) for (const [from, to] of [['inv2', 'inv'], ['inv', 'inv2']]) {
       await world({ holdings: [holding('h', 'inv')], ...own })
       const { batchId } = await put(batch({ activities: [act(DAY, 'buy', { security: { symbol: 'VTI', name: 'VTI' }, quantity: '10', price: '100', cash: -100_000 })] }), into('inv2'))
       await merge(from, to)
       expect(shares()).toEqual({ VTI: 10 })
       await undo(batchId!)
-      expect(shares(), `${Object.keys(own)} ${from}`).toEqual({ VTI: 10 })
+      expect(shares(), `${own.activities[0].price ? 'trade' : 'activity'} ${from}`).toEqual({ VTI: 10 })
     }
   })
   test('a merge saved by an earlier version is recognised', async () => {
@@ -73,12 +75,11 @@ describe('undoing an import after a merge', () => {
   })
 })
 
-describe('trades and activities', () => {
-  test('the same purchase as a trade and as an activity counts once', async () => {
-    const forms = { trade: (id: string, h: string) => ({ trades: [trade({ id, holdingId: h })] }), activity: (id: string, h: string) => ({ activities: [activity({ id, holdingId: h, accountId: h === 'h' ? 'inv' : 'inv2' })] }) }
+describe('purchases typed as trades and as activities', () => {
+  test('the same purchase in both forms counts once', async () => {
+    const forms = { trade: (id: string, h: string) => trade({ id, holdingId: h }, h === 'h' ? 'inv' : 'inv2'), activity: (id: string, h: string) => activity({ id, holdingId: h, accountId: h === 'h' ? 'inv' : 'inv2' }) }
     for (const a of ['trade', 'activity'] as const) for (const b of ['trade', 'activity'] as const) {
-      const [x, y] = [forms[a]('x', 'h2'), forms[b]('y', 'h')] as Partial<LedgerData>[]
-      await world({ holdings: [holding('h', 'inv'), holding('h2', 'inv2')], trades: [...(x.trades ?? []), ...(y.trades ?? [])], activities: [...(x.activities ?? []), ...(y.activities ?? [])] })
+      await world({ holdings: [holding('h', 'inv'), holding('h2', 'inv2')], activities: [forms[a]('x', 'h2'), forms[b]('y', 'h')] })
       const plan = await merge('inv2', 'inv')
       expect(plan.pairs, `${a} ${b}`).toMatchObject([{ fromId: 'x', intoId: 'y', kind: 'investment', match: 'exact', combine: true }])
       expect(plan.shares).toMatchObject([{ symbol: 'VTI', from: '10', into: '10', after: '10' }])
@@ -86,17 +87,16 @@ describe('trades and activities', () => {
     }
   })
   test('a purchase that differs a little is asked about, and the share count shows both answers', async () => {
-    await world({ holdings: [holding('h', 'inv'), holding('h2', 'inv2')], trades: [trade({ date: '2026-03-02', fee: 500 })], activities: [activity({ id: 'x', holdingId: 'h2', accountId: 'inv2' })] })
+    await world({ holdings: [holding('h', 'inv'), holding('h2', 'inv2')], activities: [trade({ date: '2026-03-02', fee: 500 }), activity({ id: 'x', holdingId: 'h2', accountId: 'inv2' })] })
     const plan = await previewMerge('inv2', 'inv', { balance: 'into' }, TODAY)
     expect([plan.pairs[0].match, plan.pairs[0].combine, plan.shares[0].after]).toEqual(['likely', false, '20'])
     const joined = await previewMerge('inv2', 'inv', { balance: 'into', pairs: { x: true }, values: { x: { terms: 'into' } } }, TODAY)
     expect([joined.shares[0].after, joined.undecided]).toEqual(['10', 0])
     await merge('inv2', 'inv', { pairs: { x: true }, values: { x: { terms: 'into' } } })
-    // What was typed stays, in the form that can hold more detail.
-    expect([now().trades, now().activities]).toMatchObject([[], [{ id: 'x', date: '2026-03-02', fee: 500, cash: -100_500 }]])
+    expect(now().activities).toMatchObject([{ id: 't', date: '2026-03-02', fee: 500, cash: -100_500 }])
   })
   test('a sale that chose a combined purchase as its lot stays valid', async () => {
-    await world({ holdings: [holding('h', 'inv'), holding('h2', 'inv2')], trades: [trade()], activities: [activity({ id: 'x', holdingId: 'h2', accountId: 'inv2' }), activity({ id: 's', holdingId: 'h2', accountId: 'inv2', kind: 'sell', date: '2026-04-01', quantity: '4', cash: 50_000, lots: [{ activityId: 'x', quantity: '4' }] })] })
+    await world({ holdings: [holding('h', 'inv'), holding('h2', 'inv2')], activities: [trade(), activity({ id: 'x', holdingId: 'h2', accountId: 'inv2' }), activity({ id: 's', holdingId: 'h2', accountId: 'inv2', kind: 'sell', date: '2026-04-01', quantity: '4', cash: 50_000, lots: [{ activityId: 'x', quantity: '4' }] })] })
     await merge('inv2', 'inv')
     expect(shares()).toEqual({ VTI: 6 })
   })

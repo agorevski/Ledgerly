@@ -12,7 +12,7 @@ import { KnownRows, push, undecided } from './known'
 import {
   activityProblem, asActivity, balanceDate, buildActivity, buildTransaction, isCents, directionDoubt, isDate, messageOf, problemOf, valuesOf,
 } from './rows'
-import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket, shareBucket, tradeBucket } from './securities'
+import { activityBucket, findHolding, holdingKey, impliedCash, likeBucket, shareBucket } from './securities'
 import { bodyOf, exactText, INVALID, securityKey, transactionBody } from './text'
 import { isPosition } from './positions'
 import type { Steps } from './steps'
@@ -127,7 +127,6 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
   const known = new KnownRows(input.known, data.importBatches, undecided(input.known, source))
   const transactions = new Map(data.transactions.map((t) => [t.id, t]))
   const activities = new Map(data.activities.map((a) => [a.id, a]))
-  const trades = new Map(data.trades.map((t) => [t.id, t]))
   const sources = new Map<string, Set<string>>()
   for (const s of [...data.sourceAccounts, ...resolved.accounts.flatMap((a) => (a.source ? [a.source] : []))]) {
     if (!s.accountId) continue
@@ -140,7 +139,7 @@ export function* planSteps(input: PlanInput): Steps<ImportPlan> {
     planned: new Map(resolved.accounts.map((a) => [a.key, a])),
     accounts: new Map<string, Account>([...data.accounts, ...resolved.accounts.flatMap((a) => (a.account ? [a.account] : []))].map((a) => [a.id, a])),
     classifier: createClassifier(data, corrections(known, transactions)),
-    find: (id) => (transactions.has(id) ? { table: 'transactions', id } : activities.has(id) ? { table: 'activities', id } : trades.has(id) ? { table: 'trades', id } : undefined),
+    find: (id) => (transactions.has(id) ? { table: 'transactions', id } : activities.has(id) ? { table: 'activities', id } : undefined),
     holdingOf: (s, accountId) => {
       const key = JSON.stringify([accountId, s.symbol, s.cusip, s.isin, s.name])
       if (!found.has(key)) found.set(key, findHolding(s, accountId, data.holdings, data.securities))
@@ -314,10 +313,6 @@ function* matchExisting(c: Ctx, incoming: Map<string, Incoming[]>, leaving: Read
     }
     // Shares taken from a statement are not an entry of their own. They give way when the real ones arrive.
     for (const a of data.activities) if (!isPosition(a.id)) existing.get(a.accountId)?.push({ table: 'activities', id: a.id, date: a.date, bucket: activityBucket(a, a.holdingId ? holdings.get(a.holdingId) : undefined), text: a.description ?? '', pending: false, openTransfer: false })
-    for (const t of data.trades) {
-      const h = holdings.get(t.holdingId)
-      if (h && !c.activities.has(t.id)) existing.get(h.accountId)?.push({ table: 'trades', id: t.id, date: t.date, bucket: tradeBucket(t, h), text: '', pending: false, openTransfer: false })
-    }
   }
   const matches = new Map<string, Match>()
   let done = 0
@@ -408,11 +403,11 @@ function* draftRows(c: Ctx, matches: Map<string, Match>, partial: Map<string, Ta
   return sides
 
   function changed(c: Ctx, item: PlanItem, record: SourceRecord, target: Target): boolean {
-    if (item.kind === 'transaction' && target.table !== 'trades') {
+    if (item.kind === 'transaction') {
       const before = entryOf(record)?.source ?? known.entry(target.id, record.sourceAccountId)?.source
       return !!before && !same(before, c.values.get(item.key)!)
     }
-    if (item.kind !== 'activity' || target.table === 'trades') return false
+    if (item.kind !== 'activity') return false
     const before = entryOf(record)?.source ?? known.entry(target.id, record.sourceAccountId)?.source
     const a = batch.activities[item.index]
     return !!before && !same(before, activityValues(a, a.cash ?? impliedCash(a) ?? ('cash' in before ? before.cash : undefined)))

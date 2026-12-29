@@ -1,7 +1,7 @@
 import { diffDays } from '@/core/dates'
 import { del, newId, put, type Change } from '@/core/store'
-import type { Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
-import { Dec, dec, toCents, type EmployerStock, type Entry, type Position } from '@/engine'
+import type { Activity, Cents, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
+import { Dec, priceCents, toCents, type EmployerStock, type Position } from '@/engine'
 import { pricedRows, removalChanges } from './activity'
 
 /** One price per date, ascending. */
@@ -32,7 +32,7 @@ export const addHolding = (holding: Holding, first: FirstPurchase | null, alread
     : { ...base, kind: 'buy', price: price!, cash: alreadyOwned ? 0 : -cost, ...(alreadyOwned ? { costBasis: cost } : {}) })]
 }
 
-/** A date and a price in cents per share, from a trade or an activity. */
+/** A date and a price in cents per share, from an activity. */
 export interface Priced { date: ISODate; price: number }
 const samePrice = (a: number, b: number) => Math.abs(a - b) < 1e-6
 /**
@@ -77,17 +77,15 @@ export const quotePlan = (h: Holding, others: Priced[], before: Priced | undefin
     : { kind: 'add', suggested: !before, accept, decline: h }
 }
 
-/** Deletes an activity or trade along with the price it saved. */
-export const removeEntry = (data: LedgerData, entry: Pick<Entry, 'id' | 'trade' | 'activity'>): Change[] => {
-  const holdingId = entry.trade?.holdingId ?? entry.activity?.holdingId
-  const h = data.holdings.find((x) => x.id === holdingId)
-  const price = entry.trade ? entry.trade.price : dec(entry.activity?.price)?.times(100).toNumber()
-  const own = price === undefined ? null : { date: (entry.trade ?? entry.activity)!.date, price }
-  return [...removalChanges(data, entry), ...(h && own && isOwnQuote(h, own, pricedRows(data, h.id, entry.id)) ? [put('holdings', withoutPrice(h, own.date))] : [])]
+/** Deletes an activity along with the price it saved. */
+export const removeEntry = (data: LedgerData, activity: Activity): Change[] => {
+  const h = data.holdings.find((x) => x.id === activity.holdingId)
+  const price = priceCents(activity.price)?.toNumber()
+  const own = price === undefined ? null : { date: activity.date, price }
+  return [...removalChanges(data, activity), ...(h && own && isOwnQuote(h, own, pricedRows(data, h.id, activity.id)) ? [put('holdings', withoutPrice(h, own.date))] : [])]
 }
 
 export const removeHolding = (data: LedgerData, id: string): Change[] => [
-  ...data.trades.filter((t) => t.holdingId === id).map((t) => del('trades', t.id)),
   ...data.activities.filter((a) => a.holdingId === id).map((a) => del('activities', a.id)),
   ...data.retirementDetails.filter((r: EmployerStock) => r.employerStockId === id).map((r) => {
     const { employerStockId: _, ...rest } = r as EmployerStock

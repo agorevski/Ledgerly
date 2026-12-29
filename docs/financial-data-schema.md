@@ -7,8 +7,10 @@ what they do not say. For how data gets here, see [financial-data-architecture.m
 ## Database
 
 - IndexedDB, through Dexie, in the browser profile. The database is called `ledgerly` and belongs to one exact web address.
-- Schema version 2. Version 1 had the tables under [Ledger](#ledger) except `activities`, `balanceSnapshots` and `retirementDetails`.
-  Version 2 only adds empty tables, so version 1 data is not rewritten.
+- Schema version 3. Version 1 had the tables under [Ledger](#ledger) except `activities`, `balanceSnapshots` and `retirementDetails`, and
+  kept purchases and sales in a table `trades`. Version 2 only adds empty tables, so version 1 data is not rewritten. Version 3 moves every
+  trade into `activities` once, in the upgrade transaction, with the same id and figures; a sale keeps `method: 'average'`
+  ([`legacy.ts`](../src/core/legacy.ts)). Trades whose holding is missing counted towards nothing and stay in `trades`, which is no longer read.
 - All tables except `sourceRecords` and `auditLog` are also held in memory. Those two can be large, are read on demand, and must be
   written with `writeFrom()`, or with `commit()` and `{ undoable: false }`.
 - Every write goes through the store, which saves all its changes in one IndexedDB transaction. `commit()` is for edits and shows them before
@@ -22,7 +24,7 @@ what they do not say. For how data gets here, see [financial-data-architecture.m
 | --- | --- | --- |
 | Money (`Cents`) | Whole number of cents | `-1234` is -12.34 |
 | Quantity, activity price, ratio (`Decimal`) | Base-10 text, in currency units, never cents | `"12.3456"` |
-| `Holding.prices[].price`, `Trade.price` | Number, in **cents** per share, may be fractional | `24950` is 249.50 |
+| `Holding.prices[].price` | Number, in **cents** per share, may be fractional | `24950` is 249.50 |
 | Date (`ISODate`) | Local calendar date | `"2026-01-31"` |
 | Moment (`createdAt`, `lastSyncAt`, `at`) | Milliseconds since 1970 | `1767225600000` |
 | Unknown | The field is left out, never zero | no `costBasis` |
@@ -44,8 +46,7 @@ Signs:
 | `transactions` | Bank, card and loan entries, and transfers. A transfer is one row with `toAccountId` |
 | `categories`, `rules` | Categories, and the rules that choose them. `learned` marks rules made from corrections |
 | `holdings` | One security in one account, with its price history. `exposure` says what it is made of, and `exposure.source` whether that was published or entered by the user |
-| `activities` | Investment events with exact quantities |
-| `trades` | The older buy and sell record. Still read; a trade and an activity with one id are the same event, and the activity wins |
+| `activities` | Investment events with exact quantities. A sale uses the lots it names, else first in, first out, or average cost with `method: 'average'` |
 | `balanceSnapshots` | Balances that somebody stated: a statement, a provider or the user |
 | `retirementDetails` | Vesting, match and limit facts. `origin` keeps imported facts apart from the user's estimates |
 | `recurring`, `budgets`, `goals`, `reminders`, `scenarios`, `settings` | Planning and preferences |
@@ -142,8 +143,9 @@ pairing key.
 
 ## Backups
 
-A backup is one JSON file with `format: "ledgerly-backup"`, `version: 2` and every table, including original rows. It contains connection
-rows but no pairing key, Plaid keys or access tokens. Version 1 files are still accepted. A restore checks each field and the references between rows in
+A backup is one JSON file with `format: "ledgerly-backup"`, `version: 3` and every table, including original rows. It contains connection
+rows but no pairing key, Plaid keys or access tokens. Version 1 and 2 files are still accepted; their `trades` become activities as in the
+database, and trades whose holding is missing are removed only as part of a repair the user agrees to. A restore checks each field and the references between rows in
 [`validate.ts`](../src/data/export/validate.ts) before anything is replaced. The `targetId` of a source record is not checked, because its entry
 may have been deleted. When every problem can be repaired, a repaired copy is offered ([`repair.ts`](../src/data/export/repair.ts)).
 

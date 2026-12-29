@@ -1,6 +1,6 @@
 import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
 import { defaultSettings, emptyData } from '@/core/store'
-import type { Account, Activity, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Trade, Transaction } from '@/core/types'
+import type { Account, Activity, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Transaction } from '@/core/types'
 import Decimal from 'decimal.js'
 import type { EmployerStock } from '@/engine'
 import { defaultCategories } from './categories'
@@ -467,18 +467,20 @@ export const createSampleData = (today: ISODate): LedgerData => {
   }
   activities.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).forEach((a, i) => { a.id = `act-${String(i + 1).padStart(3, '0')}`; a.createdAt = diffDays('1970-01-01', a.date) * 86400000 + i })
 
-  const trades: Trade[] = []
+  // Purchases and sales in the brokerage accounts, in whole thousandths of a share, so the cash always covers them.
+  const trades: Activity[] = []
   const cashIn = (accountId: string, through: ISODate) =>
-    trades.reduce((sum, t) => {
-      if (t.date > through || FUNDS.find((f) => f.id === t.holdingId)!.accountId !== accountId) return sum
-      const value = Math.round(t.shares * t.price)
-      return sum + (t.kind === 'buy' ? -value : value) - t.fee
-    }, balance(accountId, through))
+    trades.reduce((sum, t) => (t.date > through || t.accountId !== accountId ? sum : sum + t.cash), balance(accountId, through))
   const sharesOn = (holdingId: string, d: ISODate) =>
-    trades.reduce((s, t) => (t.holdingId === holdingId && t.date <= d ? s + (t.kind === 'buy' ? t.shares : -t.shares) : s), 0)
-  const trade = (holdingId: string, date: ISODate, kind: Trade['kind'], value: Cents) => {
+    trades.reduce((s, t) => (t.holdingId === holdingId && t.date <= d ? (t.kind === 'buy' ? s.plus(t.quantity!) : s.minus(t.quantity!)) : s), new Decimal(0))
+  const trade = (holdingId: string, date: ISODate, kind: 'buy' | 'sell', value: Cents) => {
     const price = priceOn.get(holdingId)!(date)
-    trades.push({ id: `trade-${String(trades.length + 1).padStart(3, '0')}`, holdingId, date, kind, shares: Math.floor((value / price) * 1000) / 1000, price, fee: 0 })
+    const shares = new Decimal(value).div(price).toDecimalPlaces(3, Decimal.ROUND_DOWN)
+    const gross = shares.times(price).round().toNumber()
+    trades.push({
+      id: `trade-${String(trades.length + 1).padStart(3, '0')}`, accountId: FUNDS.find((f) => f.id === holdingId)!.accountId, holdingId, date, kind,
+      quantity: shares.toString(), price: new Decimal(price).div(100).toString(), fee: 0, cash: kind === 'buy' ? -gross : gross, createdAt: diffDays('1970-01-01', date) * 86400000 + trades.length,
+    })
   }
   const buyWithCash = (accountId: string, date: ISODate, share: 'start' | 'buy') => {
     const available = cashIn(accountId, date) - 5000
@@ -496,7 +498,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
     if (Number(m.slice(5)) % 3 === 0) {
       const date = inMonth(m, 26)
       for (const f of FUNDS) {
-        const amount = Math.round((sharesOn(f.id, date) * priceOn.get(f.id)!(date) * f.dividend) / 4)
+        const amount = sharesOn(f.id, date).times(priceOn.get(f.id)!(date)).times(f.dividend).div(4).round().toNumber()
         if (amount) earn(date, `${f.symbol} dividend`, 'dividends', amount, f.accountId)
       }
     }
@@ -540,8 +542,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
     ],
     goals,
     holdings,
-    trades,
-    activities,
+    activities: [...activities, ...trades],
     retirementDetails: [
       { id: 'plan-stock', accountId: 'plan', asOf: openingDate, origin: 'user-estimate', employerStockId: 'h-bwds' } as EmployerStock,
       { id: 'plan-stated', accountId: 'plan', asOf: monthEnd(addMonthsToMonth(thisMonth, -1)), origin: 'imported', vestedRatio: '0.4' },

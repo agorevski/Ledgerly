@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { put, type Change } from '@/core/store'
-import type { Holding, LedgerData, Trade } from '@/core/types'
+import { tradeToActivity, type LegacyTrade } from '@/core/legacy'
+import type { Activity, Holding, LedgerData } from '@/core/types'
 import { portfolio } from '@/engine'
 import { account, ledger } from '@/engine/fixtures'
 import { preview, shortage } from './activity'
 import { addHolding, quotePlan, removeEntry, removeHolding, staleFor, withPrice } from './logic'
 
-const t = (kind: Trade['kind'], date: string, shares: number): Trade => ({ id: `${kind}${date}`, holdingId: 'h', kind, date, shares, price: 100, fee: 0 })
+const t = (kind: LegacyTrade['kind'], date: string, shares: number): Activity => tradeToActivity({ id: `${kind}${date}`, holdingId: 'h', kind, date, shares, price: 100, fee: 0 }, 'inv')
 const h: Holding = { id: 'h', accountId: 'inv', symbol: 'A', name: 'A', assetClass: 'other', color: '#000', prices: [{ date: '2026-01-10', price: 5 }] }
 
 const apply = (data: LedgerData, changes: Change[]): LedgerData => {
@@ -17,7 +18,10 @@ const apply = (data: LedgerData, changes: Change[]): LedgerData => {
 
 describe('selling more than is held', () => {
   const none = ledger({ accounts: [account({ id: 'inv', kind: 'investment' })], holdings: [h] })
-  const check = (trades: Trade[]) => shortage(none, preview(none, trades.map((x) => put('trades', x))), 'h')
+  const check = (rows: Activity[]) => {
+    const s = shortage(none, preview(none, rows.map((x) => put('activities', x))), 'h')
+    return s && { date: s.date, held: s.held.toNumber() }
+  }
   it('checks what was held on the date of each sale', () => {
     expect(check([t('buy', '2026-01-02', 5), t('sell', '2026-01-02', 5)])).toBeNull()
     expect(check([t('sell', '2026-01-01', 1), t('buy', '2026-01-02', 5)])).toMatchObject({ held: 0 })
@@ -37,7 +41,7 @@ describe('shares already owned', () => {
     const data = add(true)
     expect(portfolio(data, '2026-01-10')).toMatchObject({ cash: 5000, holdingsValue: 500000, costBasis: 500100 })
     expect(cash(apply(data, [put('activities', { ...data.activities[0], quantity: '10', price: '5', costBasis: 5000 })]))).toBe(5000)
-    for (const changes of [removeEntry(data, { id: data.activities[0].id, activity: data.activities[0] }), removeHolding(data, 'h')]) {
+    for (const changes of [removeEntry(data, data.activities[0]), removeHolding(data, 'h')]) {
       const next = apply(data, changes)
       expect(portfolio(next, '2026-01-10').total).toBe(5000)
       expect(next.accounts).toEqual(base.accounts)
@@ -50,10 +54,11 @@ describe('shares already owned', () => {
   it('differ from a purchase, which uses cash', () => expect(cash(add(false))).toBe(5000 - 500100))
 })
 
-describe('the price saved with a trade', () => {
-  const trade: Trade = { ...t('buy', '2026-01-10', 1), price: 5 }
+describe('the price saved with a purchase', () => {
+  const trade: Activity = { ...t('buy', '2026-01-10', 1), price: '0.05' }
+  const own = { date: trade.date, price: 5 }
   const other = { date: '2026-01-12', price: 9 }
-  const plan = (date: string, price: number, holding = h, others: Trade[] = []) => quotePlan(holding, others, trade, { date, price })
+  const plan = (date: string, price: number, holding = h, others: { date: string; price: number }[] = []) => quotePlan(holding, others, own, { date, price })
 
   it('follows a corrected price or date', () => {
     expect(plan('2026-01-10', 5)).toMatchObject({ kind: 'none', decline: h })
@@ -66,12 +71,12 @@ describe('the price saved with a trade', () => {
     expect(plan('2026-01-12', 5, { ...h, prices: [...h.prices, other] })).toMatchObject({
       kind: 'replace', suggested: false, saved: 9, dropped: '2026-01-10', accept: { prices: [{ date: '2026-01-12', price: 5 }] }, decline: { prices: [other] },
     })
-    expect(plan('2026-01-11', 5, h, [{ ...trade, id: 'twin' }])).toMatchObject({ kind: 'add', suggested: false, decline: h })
+    expect(plan('2026-01-11', 5, h, [own])).toMatchObject({ kind: 'add', suggested: false, decline: h })
   })
-  it('is offered for a new trade and removed with a deleted one', () => {
+  it('is offered for a new purchase and removed with a deleted one', () => {
     expect(quotePlan(h, [], undefined, { date: '2026-01-11', price: 8 })).toMatchObject({ kind: 'add', suggested: true })
     expect(quotePlan(h, [], undefined, { date: '2026-01-10', price: 8 })).toMatchObject({ kind: 'replace', suggested: false })
-    const after = (holding: Holding) => apply(ledger({ holdings: [holding], trades: [trade] }), removeEntry(ledger({ holdings: [holding], trades: [trade] }), { id: trade.id, trade })).holdings[0].prices
+    const after = (holding: Holding) => apply(ledger({ holdings: [holding], activities: [trade] }), removeEntry(ledger({ holdings: [holding], activities: [trade] }), trade)).holdings[0].prices
     expect(after(h)).toEqual([])
     expect(after({ ...h, prices: [{ date: '2026-01-10', price: 7 }] })).toHaveLength(1)
   })

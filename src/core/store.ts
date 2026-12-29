@@ -1,20 +1,23 @@
 import Dexie, { type Table } from 'dexie'
 import { create } from 'zustand'
-import type { ColdTable, LedgerData, Settings, TableName, Tables, WidgetId } from './types'
+import type { ColdTable, Holding, LedgerData, Settings, TableName, Tables, WidgetId } from './types'
+import { migrateTrades, type LegacyTrade } from './legacy'
 import { configureMoney } from './money'
 
 export const COLD: ColdTable[] = ['sourceRecords', 'auditLog']
 export const TABLES: Exclude<TableName, 'settings' | ColdTable>[] = [
   'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'goals',
-  'holdings', 'trades', 'reminders', 'rules', 'scenarios',
+  'holdings', 'reminders', 'rules', 'scenarios',
   'institutions', 'connections', 'sourceAccounts', 'securities', 'activities', 'balanceSnapshots',
   'retirementDetails', 'importBatches', 'importTemplates', 'syncRuns',
 ]
 const ALL: TableName[] = [...TABLES, 'settings', ...COLD]
-const V1: TableName[] = [
-  'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'goals', 'holdings', 'trades', 'reminders', 'rules', 'scenarios', 'settings',
+/** Purchases and sales from before activities. Kept in the database only for trades whose holding is missing. */
+const LEGACY_TRADES = 'trades'
+const V1 = [
+  'accounts', 'categories', 'transactions', 'recurring', 'budgets', 'goals', 'holdings', LEGACY_TRADES, 'reminders', 'rules', 'scenarios', 'settings',
 ]
-const INDEXES: Partial<Record<TableName, string>> = {
+const INDEXES: Record<string, string> = {
   transactions: 'id, date',
   sourceRecords: 'id, batchId, fingerprint, targetId, [sourceAccountId+externalId]',
   auditLog: 'id, at, batchId',
@@ -23,10 +26,21 @@ const INDEXES: Partial<Record<TableName, string>> = {
 class LedgerDB extends Dexie {
   constructor() {
     super('ledgerly')
-    const stores = (tables: TableName[]) => Object.fromEntries(tables.map((t) => [t, INDEXES[t] ?? 'id']))
+    const stores = (tables: string[]) => Object.fromEntries(tables.map((t) => [t, INDEXES[t] ?? 'id']))
     this.version(1).stores(stores(V1))
     // Additive: only new, empty tables, so data from version 1 is untouched.
-    this.version(2).stores(stores(ALL))
+    this.version(2).stores(stores([...ALL, LEGACY_TRADES]))
+    // Trades become activities with the same ids and figures. Runs once, inside the upgrade transaction, so either every
+    // trade moves or nothing changes and the upgrade is tried again on the next start.
+    this.version(3).stores(stores([...ALL, LEGACY_TRADES])).upgrade(async (tx) => {
+      const trades = (await tx.table(LEGACY_TRADES).toArray()) as LegacyTrade[]
+      if (!trades.length) return
+      const holdings = (await tx.table('holdings').toArray()) as Holding[]
+      const ids = (await tx.table('activities').toCollection().primaryKeys()) as string[]
+      const { activities, done } = migrateTrades(trades, holdings, ids)
+      await tx.table('activities').bulkAdd(activities)
+      await tx.table(LEGACY_TRADES).bulkDelete(done)
+    })
   }
 }
 const db = new LedgerDB()
@@ -273,8 +287,8 @@ export const useLedger = create<LedgerState>((set, get) => {
     replaceAll: async (input, cold) => {
       const data = { ...emptyData(), ...input }
       await enqueue(() =>
-        transact(ALL, async () => {
-          for (const t of ALL) await tbl(t).clear()
+        transact([...ALL, LEGACY_TRADES as TableName], async () => {
+          for (const t of [...ALL, LEGACY_TRADES as TableName]) await tbl(t).clear()
           for (const t of TABLES) await tbl(t).bulkPut(data[t] as unknown[])
           await tbl('settings').put(data.settings)
           for (const t of COLD) if (cold) await tbl(t).bulkPut(cold[t] as unknown[])

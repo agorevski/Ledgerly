@@ -2,7 +2,7 @@ import type { Account, AccountKind, LedgerData, SourceAccount } from '@/core/typ
 import { txEffect } from '@/engine'
 import type { SourceAccountInfo, SourceBatch } from '@/integrations/core'
 import { balanceDate } from './rows'
-import { activityBucket, shareBucket, tradeBucket } from './securities'
+import { activityBucket, shareBucket } from './securities'
 import { merchantKey, securityKey, tidyText } from './text'
 import type { AccountChoice, AccountSuggestion, ImportSource, PlannedAccount } from './types'
 
@@ -34,7 +34,6 @@ export const suggestAccounts = (info: SourceAccountInfo, source: ImportSource, d
       hit(a.accountId, a.date + '|' + a.cash)
       if (a.quantity) hit(a.accountId, a.date + '|' + activityBucket(a, holdings.get(a.holdingId ?? '')))
     }
-    for (const t of data.trades) hit(holdings.get(t.holdingId)?.accountId, t.date + '|' + tradeBucket(t, holdings.get(t.holdingId)))
     for (const h of data.holdings) for (const x of [h.symbol, h.name]) if (x) hit(h.accountId, heldKey(x))
     for (const b of data.balanceSnapshots) hit(b.accountId, statedKey(b.date, b.balance))
     for (const r of data.retirementDetails) hit(r.accountId, planKey(r))

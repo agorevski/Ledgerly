@@ -105,7 +105,7 @@ export function PrivateField(props: Parameters<typeof TextField>[0]) {
 /** Confirms, then deletes, unless a later sale depends on these shares. */
 export async function deleteEntry(entry: Entry): Promise<boolean> {
   const data = snapshot()
-  const removed = removeEntry(data, entry)
+  const removed = removeEntry(data, entry.activity)
   const stated = entry.holdingId ? statedCounts(await coldTable('sourceRecords').where('targetId').equals(entry.holdingId).toArray().catch(() => [])) : []
   // What was typed explained shares on a statement. Without it, the statement is all there is again.
   const changes = withStatedShares(data, removed, stated, { createId: newId, now: Date.now() })

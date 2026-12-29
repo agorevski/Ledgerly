@@ -1,5 +1,5 @@
-import type { Activity, Decimal, Holding, Security, Trade } from '@/core/types'
-import { Dec, dec } from '@/engine'
+import type { Activity, Decimal, Holding, Security } from '@/core/types'
+import { dec } from '@/engine'
 import type { SourceSecurity } from '@/integrations/core'
 import { securityKey, tidyText } from './text'
 
@@ -95,7 +95,6 @@ export const likeBucket = (key: string, quantity: Decimal | undefined, cash: num
   !cash && !dec(quantity)?.abs().gt(0) && key ? key.replaceAll('|', ' ') + '|' : shareBucket(key, quantity, cash)
 export const holdingKey = (h: Holding | undefined, s?: SourceSecurity) => (h ? (h.symbol || h.name).trim().toUpperCase() : securityKey(s))
 export const activityBucket = (a: Activity, h: Holding | undefined) => likeBucket(holdingKey(h), a.quantity, a.cash)
-export const tradeBucket = (t: Trade, h: Holding | undefined) => shareBucket(holdingKey(h), new Dec(t.shares).toFixed(), 0)
 
 /** Cash that an activity states without naming it: shares times price, with the fee. Undefined when anything is missing. */
 export const impliedCash = (a: { kind: Activity['kind']; quantity?: Decimal; price?: Decimal; multiplier?: Decimal; fee?: number }): number | undefined => {

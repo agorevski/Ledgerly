@@ -1,6 +1,6 @@
 import { addDays } from '@/core/dates'
-import type { Activity, Cents, ISODate, LedgerData, Trade, Transaction } from '@/core/types'
-import { Dec, dec, txEffect } from '@/engine'
+import type { Activity, Cents, ISODate, LedgerData, Transaction } from '@/core/types'
+import { dec, txEffect } from '@/engine'
 import { same } from './equal'
 import { push, type KnownRows } from './known'
 import { exactText, similarText } from './text'
@@ -104,15 +104,8 @@ export const pairTransactions = (from: Transaction[], into: Transaction[], a: st
   return { pairs: found.filter((p) => !both(p)), transfers: found.filter(both) }
 }
 
-/** An investment entry whichever table it is in. */
-export interface InvestmentRow { id: string; row: Activity; trade?: Trade }
-export const tradeAsActivity = (t: Trade, accountId: string): Activity => {
-  const gross = Math.round(t.shares * t.price)
-  return {
-    id: t.id, accountId, holdingId: t.holdingId, date: t.date, kind: t.kind, quantity: new Dec(t.shares).toFixed(), price: new Dec(t.price).div(100).toFixed(), fee: t.fee,
-    cash: t.kind === 'sell' ? gross - t.fee : t.alreadyOwned ? 0 : -(gross + t.fee), ...(t.alreadyOwned ? { costBasis: gross + t.fee } : {}), createdAt: 0,
-  }
-}
+/** An investment entry as it would be in the account that stays. */
+export interface InvestmentRow { id: string; row: Activity }
 const num = (d: string | undefined) => dec(d)?.toFixed()
 const FAMILY: Partial<Record<Activity['kind'], string>> = { buy: 'in', reinvest: 'in', 'transfer-in': 'in', contribution: 'in', sell: 'out', 'transfer-out': 'out', distribution: 'out', fee: 'out' }
 const agree = <T>(x: T | undefined, y: T | undefined) => x === undefined || y === undefined || same(x, y)
@@ -214,8 +207,7 @@ const derived = (h: InvestmentRow) => h.id.startsWith('position-')
 export const combineInvestments = (from: InvestmentRow, into: InvestmentRow, choices: MergeValueChoices, known: KnownRows): Combined<InvestmentRow> => {
   const differences: MergeDifference[] = []
   const lost: MergePair['lost'] = []
-  // An activity can say everything a trade can, and sales can only name activities as their lots.
-  const stays = derived(from) !== derived(into) ? (derived(into) ? from : into) : into.trade && !from.trade ? from : into
+  const stays = derived(from) !== derived(into) ? (derived(into) ? from : into) : into
   const goes = stays === from ? into : from
   const row: Activity = { ...stays.row, id: stays.id }
   const [x, y] = [from.row, into.row]
@@ -225,29 +217,21 @@ export const combineInvestments = (from: InvestmentRow, into: InvestmentRow, cho
     differences.push({ field, from: slice(x, keys), into: slice(y, keys), ...(choice ? { choice } : {}) })
     return choice === 'from' ? x : y
   }
-  let trade = stays.trade
   if (event && (x.date !== y.date || x.cash !== y.cash || x.fee !== y.fee || x.kind !== y.kind || !agree(num(x.price), num(y.price)))) {
     const source = differ('terms', TERMS)
     assign(row, TERMS, source)
     row.price ??= x.price ?? y.price
-    if (trade) trade = { ...(source === x ? from.trade! : trade), id: stays.id, holdingId: stays.row.holdingId! }
   } else if (event) for (const k of ['price', 'settlementDate'] as const) row[k] ??= goes.row[k]
   for (const [field, key] of [['cost', 'costBasis'], ['description', 'description'], ['contribution', 'contribution'], ['lots', 'lots']] as const) {
-    if (trade) continue
     if (filled(x[key]) && filled(y[key]) && !same(x[key], y[key])) assign(row, [key], differ(field, [key]))
     else if (filled(goes.row[key])) assign(row, [key], goes.row)
   }
   for (const k of ['quantity', 'ratio', 'direction'] as const) if (row[k] === undefined) assign(row, [k], goes.row)
   for (const k of Object.keys(row) as (keyof Activity)[]) if (row[k] === undefined) delete row[k]
-  return { row: { id: stays.id, row, ...(trade ? { trade } : {}) }, differences, lost }
+  return { row: { id: stays.id, row }, differences, lost }
 }
 
-/** Entries of an account's holdings and cash. A trade with the same id as an activity is the older copy of it. */
-export const investmentsOf = (data: LedgerData, accountId: string, holdingOf: (id: string) => string, into: string): InvestmentRow[] => {
-  const mine = new Map(data.holdings.filter((h) => h.accountId === accountId).map((h) => [h.id, h]))
-  const newer = new Set(data.activities.map((a) => a.id))
-  return [
-    ...data.trades.filter((t) => mine.has(t.holdingId) && !newer.has(t.id)).map((t): InvestmentRow => ({ id: t.id, row: tradeAsActivity({ ...t, holdingId: holdingOf(t.holdingId) }, into), trade: { ...t, holdingId: holdingOf(t.holdingId) } })),
-    ...data.activities.filter((a) => a.accountId === accountId).map((a): InvestmentRow => ({ id: a.id, row: { ...a, accountId: into, ...(a.holdingId ? { holdingId: holdingOf(a.holdingId) } : {}) } })),
-  ].sort((p, q) => (p.row.date < q.row.date ? -1 : p.row.date > q.row.date ? 1 : 0))
-}
+/** Entries of an account's holdings and cash. */
+export const investmentsOf = (data: LedgerData, accountId: string, holdingOf: (id: string) => string, into: string): InvestmentRow[] =>
+  data.activities.filter((a) => a.accountId === accountId).map((a): InvestmentRow => ({ id: a.id, row: { ...a, accountId: into, ...(a.holdingId ? { holdingId: holdingOf(a.holdingId) } : {}) } }))
+    .sort((p, q) => (p.row.date < q.row.date ? -1 : p.row.date > q.row.date ? 1 : 0))

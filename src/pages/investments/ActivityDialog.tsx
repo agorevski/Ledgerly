@@ -3,8 +3,8 @@ import { save, useLedgerData, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
 import { currencySymbol } from '@/core/money'
 import { coldTable, newId, put, snapshot, type Change } from '@/core/store'
-import type { ActivityKind, Cents, ContributionSource, Holding, LedgerData, Trade } from '@/core/types'
-import { bookRows, Dec, investmentBook, openLots, portfolio, type OpenLot } from '@/engine'
+import type { Activity, ActivityKind, Cents, ContributionSource, Holding, LedgerData } from '@/core/types'
+import { bookRows, Dec, investmentBook, openLots, portfolio, priceCents, type OpenLot } from '@/engine'
 import { AccountIcon, Button, Checkbox, DatePicker, Dialog, Masked, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, useMoneyText } from '@/ui'
 import { openingChanges, planOpenings } from '@/data/opening'
 import { statedCounts, withStatedShares, type StatedCount } from '@/integrations/pipeline/positions'
@@ -13,25 +13,23 @@ import { undecided, type OpeningChoices } from '../transactions/opening'
 import { OpeningNote } from '../transactions/OpeningNote'
 import { inOrder } from '../accounts/shared'
 import {
-  chosenShares, decimalText, disposalOf, emptyForm, formChanges, grossOf, moved, partnerOf, preview, pricedRows, removalChanges, shortage, staysTrade, toDecimal, toForm, uses, validate,
-  type ActivityForm, type FormErrors, type Original,
+  chosenShares, decimalText, disposalOf, emptyForm, formChanges, grossOf, moved, partnerOf, preview, pricedRows, removalChanges, shortage, toDecimal, toForm, uses, validate,
+  type ActivityForm, type FormErrors,
 } from './activity'
 import { deleteEntry, nameOf, PrivateField, toPrice } from './dialogs'
 import { quotePlan } from './logic'
 import { KINDS, SOURCES, shareText, TERMS, usePriceText } from './parts'
 
-const isTrade = (o: Original): o is Trade => 'shares' in o
-const centsOf = (price: string) => new Dec(price).times(100).toNumber()
 
-/** Adds or edits any investment activity. Older trades open here too. */
+/** Adds or edits any investment activity. */
 export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, onClose }: {
-  original?: Original; kind?: ActivityKind; accountId?: string; holdingId?: string; onClose: () => void
+  original?: Activity; kind?: ActivityKind; accountId?: string; holdingId?: string; onClose: () => void
 }) {
   const data = useLedgerData()
   const today = useToday()
   const text = useMoneyText()
   const priceText = usePriceText()
-  const accounts = inOrder(data.accounts.filter((a) => a.kind === 'investment' && (!a.archived || a.id === (original && 'accountId' in original ? original.accountId : accountId))))
+  const accounts = inOrder(data.accounts.filter((a) => a.kind === 'investment' && (!a.archived || a.id === (original?.accountId ?? accountId))))
   const [form, setForm] = useState<ActivityForm>(() => (original ? toForm(data, original)
     : emptyForm(kind, data.holdings.find((h) => h.id === holdingId)?.accountId ?? accountId ?? (accounts.length === 1 ? accounts[0].id : ''), holdingId ?? '', today)))
   // Remembers which question was answered, because the question changes with the date and price.
@@ -46,7 +44,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
     const next = data.holdings.find((h) => h.id === id)
     set({ holdingId: id, picks: {}, ...(next ? { accountId: next.accountId } : {}), ...(next && next.accountId !== form.accountId ? { otherId: '' } : {}) })
   }
-  const paired = !!original && !isTrade(original) && !!partnerOf(data, original)
+  const paired = !!original && !!partnerOf(data, original)
 
   /** Counts from statements. Shares that only stand in for unrecorded activity give way to what is typed here. */
   const [stated, setStated] = useState<StatedCount[]>([])
@@ -57,7 +55,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
   }, [form.holdingId, data.importBatches])
   const settle = (d: LedgerData, changes: Change[]) => withStatedShares(d, changes, stated.filter((f) => f.holdingId === form.holdingId), { createId: newId, now: Date.now() })
 
-  const without = useMemo(() => (original ? preview(data, removalChanges(data, isTrade(original) ? { id: original.id, trade: original } : { id: original.id, activity: original })) : data), [data, original])
+  const without = useMemo(() => (original ? preview(data, removalChanges(data, original)) : data), [data, original])
   const lots = useMemo(() => (u.lots && form.holdingId ? byActivity(openLots(without, form.holdingId, form.date)) : []), [u.lots, form.holdingId, form.date, without])
   const held = lots.reduce((s, l) => s.plus(l.quantity), new Dec(0))
 
@@ -74,11 +72,11 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
   const openings = result?.openings ?? []
   const short = !result?.short ? undefined
     : result.short.id !== result.id ? `This leaves too few shares for the sale on ${fmtDate(result.short.date)}.`
-    : result.short.held ? `You held ${shareText(result.short.held)} on ${fmtDate(form.date)}.` : `You held no shares on ${fmtDate(form.date)}.`
+    : !result.short.held.isZero() ? `You held ${shareText(result.short.held.toString())} on ${fmtDate(form.date)}.` : `You held no shares on ${fmtDate(form.date)}.`
   const show: FormErrors = { ...(tried ? problems : {}), ...(short ? { shares: short } : {}) }
 
-  const priced = holding && (form.kind === 'buy' || form.kind === 'sell' || form.kind === 'reinvest') && toDecimal(form.price) !== null && !problems.price ? { date: form.date, price: centsOf(toDecimal(form.price)!) } : null
-  const before = original && (isTrade(original) ? { date: original.date, price: original.price } : original.price ? { date: original.date, price: centsOf(original.price) } : undefined)
+  const priced = holding && (form.kind === 'buy' || form.kind === 'sell' || form.kind === 'reinvest') && toDecimal(form.price) !== null && !problems.price ? { date: form.date, price: priceCents(toDecimal(form.price)!)!.toNumber() } : null
+  const before = original?.price ? { date: original.date, price: priceCents(original.price)!.toNumber() } : undefined
   const plan = priced && holding ? quotePlan(holding, pricedRows(data, holding.id, original?.id), before, priced) : null
   const question = plan ? `${form.holdingId} ${plan.kind} ${form.date}` : ''
   const quote = !!plan && (answer?.to === question ? answer.yes : plan.suggested)
@@ -123,7 +121,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
     >
       <div className="form-grid">
         <Select
-          className="span" label="What happened" value={form.kind} disabled={paired} searchable={false} onChange={(k) => set({ kind: k, method: k === 'sell' && original && isTrade(original) ? 'average' : 'fifo', picks: {}, inShares: false })}
+          className="span" label="What happened" value={form.kind} disabled={paired} searchable={false} onChange={(k) => set({ kind: k, method: k === 'sell' && original?.method === 'average' ? 'average' : 'fifo', picks: {}, inShares: false })}
           options={kinds.map((k) => ({ value: k, label: KINDS[k].label, description: KINDS[k].description, group: KINDS[k].group }))}
         />
         {u.holding === 'required' ? (
@@ -202,7 +200,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
             <span className="field-label">Which shares</span>
             <Segmented
               block label="Which shares" value={form.method} onChange={(method) => set({ method })}
-              options={[...(original && isTrade(original) && form.kind === 'sell' ? [{ value: 'average' as const, label: 'Average cost' }] : []), { value: 'fifo' as const, label: 'Oldest first' }, { value: 'specific' as const, label: 'Choose lots' }]}
+              options={[...(original?.method === 'average' && form.kind === 'sell' ? [{ value: 'average' as const, label: 'Average cost' }] : []), { value: 'fifo' as const, label: 'Oldest first' }, { value: 'specific' as const, label: 'Choose lots' }]}
             />
             {form.method === 'average' && <span className="hint">How this sale was worked out before lots were tracked. Other choices change its gain.</span>}
             {form.method === 'specific' && <LotPicker lots={lots} form={form} onPick={(id, v) => set({ picks: { ...form.picks, [id]: v } })} error={show.lots} />}
@@ -217,7 +215,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
           <p className="wl-note tone-warning span"><span><Masked>This takes the cash in {account.name} to {text.money(result.cash)}. If you moved money in to pay for it, add that transfer too.</Masked></span></p>
         )}
         {openings.length > 0 && <div className="span"><OpeningNote plans={openings} choices={choices} onChange={setChoices} tried={tried} /></div>}
-        {!staysTrade(form, original) && <TextField className="span" label="Note" value={form.note} onChange={(note) => set({ note })} placeholder="Optional" maxLength={200} />}
+        <TextField className="span" label="Note" value={form.note} onChange={(note) => set({ note })} placeholder="Optional" maxLength={200} />
       </div>
     </Dialog>
   )

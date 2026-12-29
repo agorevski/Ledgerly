@@ -6,19 +6,28 @@ import { parseMoney } from '@/core/money'
 import { addMonths } from '@/core/dates'
 const rule = { id: 'r', match: 'shell', categoryId: 'c' }
 // Must run first: it creates the database as version 1 left it, before the store opens it.
-test('upgrading from version 1 keeps existing data', async () => {
+test('upgrading from version 1 keeps existing data, and moves trades into activities', async () => {
   const tables = ['accounts', 'categories', 'transactions', 'recurring', 'budgets', 'goals', 'holdings', 'trades', 'reminders', 'rules', 'scenarios', 'settings']
   const v1 = new Dexie('ledgerly')
   v1.version(1).stores(Object.fromEntries(tables.map((n) => [n, n === 'transactions' ? 'id, date' : 'id'])))
   await v1.table('rules').put(rule)
   await v1.table('settings').put({ id: 'settings', name: 'Old', currency: 'GBP' })
+  await v1.table('holdings').put({ id: 'h', accountId: 'inv', symbol: 'A', name: 'A', assetClass: 'us-stock', color: '', prices: [] })
+  const buy = { id: 't1', holdingId: 'h', date: '2026-01-02', kind: 'buy', shares: 3, price: 1250.5, fee: 10 }
+  const orphan = { ...buy, id: 't2', holdingId: 'gone' }
+  await v1.table('trades').bulkPut([buy, { ...buy, id: 't3', kind: 'sell', shares: 1, fee: 0 }, orphan])
   v1.close()
   const s = useLedger.getState
   await s().load()
   expect(s().rules).toEqual([rule])
   expect(s().settings).toMatchObject({ name: 'Old', currency: 'GBP' })
-  expect(s().activities).toEqual([])
-  await s().commit('Clear', [del('rules', 'r')])
+  expect(s().activities).toEqual([
+    { id: 't1', accountId: 'inv', holdingId: 'h', date: '2026-01-02', kind: 'buy', quantity: '3', price: '12.505', fee: 10, cash: -3762, createdAt: 0 },
+    { id: 't3', accountId: 'inv', holdingId: 'h', date: '2026-01-02', kind: 'sell', quantity: '1', price: '12.505', fee: 0, cash: 1251, method: 'average', createdAt: 0 },
+  ])
+  // A trade whose holding is missing counted towards nothing. It stays where it was, unread.
+  expect(await new Dexie('ledgerly').open().then(async (db) => { const rows = await db.table('trades').toArray(); db.close(); return rows })).toEqual([orphan])
+  await s().replaceAll({ ...s(), rules: [] })
 })
 test('commit, undo and redo persist across reload', async () => {
   const s = useLedger.getState

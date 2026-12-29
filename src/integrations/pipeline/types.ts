@@ -101,7 +101,7 @@ export type Reason =
   | 'possible' | 'new-id' | 'repeated-id' | 'amount-changed' | 'two-sources' | 'uncertain' | 'future' | 'ignored-account' | 'missing-cash' | 'direction' | 'sweep'
   | 'invalid' | 'currency' | 'wrong-account' | 'edited' | 'reconciled' | 'linked' | 'unknown-id' | 'balance-conflict'
 
-export interface Target { table: 'transactions' | 'activities' | 'trades' | 'balanceSnapshots' | 'retirementDetails'; id: string }
+export interface Target { table: 'transactions' | 'activities' | 'balanceSnapshots' | 'retirementDetails'; id: string }
 export interface Candidate extends Target { score: number; gap: number; similar: boolean }
 
 export interface Conflict { targetId: string; field: string; yours: unknown; theirs: unknown }

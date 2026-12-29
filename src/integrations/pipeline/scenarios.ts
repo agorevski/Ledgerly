@@ -83,7 +83,12 @@ export const play = async (seed: number): Promise<Scene> => {
     const holding = mine.find((h) => h.symbol === t.symbol) ?? { id: `h-${k}-${t.symbol}`, accountId: ids[k], symbol: t.symbol, name: `${t.symbol} fund`, assetClass: 'other' as const, color: '#000', prices: [] }
     const shares = known && chance(0.6) ? Number(known.quantity) : 1 + pick(12)
     const date = known && chance(0.7) ? known.date : addDays(FROM, pick(690))
-    await commit('Type a trade', put('holdings', holding), put('trades', { id: `typed-${trail.length}`, holdingId: holding.id, date, kind: 'buy', shares, price: t.price * 100, fee: 0, ...(chance(0.4) ? { alreadyOwned: true } : {}) }))
+    const owned = chance(0.4)
+    const cost = Math.round(shares * t.price * 100)
+    await commit('Type a trade', put('holdings', holding), put('activities', {
+      id: `typed-${trail.length}`, accountId: ids[k], holdingId: holding.id, date, kind: 'buy', quantity: String(shares), price: String(t.price), fee: 0,
+      cash: owned ? 0 : -cost, ...(owned ? { costBasis: cost } : {}), createdAt: trail.length,
+    }))
   }
   /** The user sees another total at the broker and corrects the starting balance. */
   const correct = async (k: string) => {

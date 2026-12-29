@@ -1,6 +1,6 @@
 import { addDays, fmtDate } from '@/core/dates'
 import { put, type Change } from '@/core/store'
-import type { Account, Activity, Cents, Decimal, ISODate, LedgerData, SourceRecord, Trade, Transaction } from '@/core/types'
+import type { Account, Activity, Cents, Decimal, ISODate, LedgerData, SourceRecord, Transaction } from '@/core/types'
 import { knownBalanceId } from '@/data/opening'
 import { balances, compareTx, Dec, investmentBook, type Book } from '@/engine'
 import { appliedOf, isTx } from './applied'
@@ -66,7 +66,7 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   const known = new KnownRows(records, data.importBatches)
   /** Entries that became part of another one. */
   const gone = new Map<string, string>()
-  const removed: (Transaction | Activity | Trade)[] = []
+  const removed: (Transaction | Activity)[] = []
   const pairs: MergePair[] = []
   const dropped: MergePlan['dropped'] = []
   const swap = <T extends { accountId: string; toAccountId?: string }>(r: T): T => ({ ...r, accountId: r.accountId === from ? into : r.accountId, ...(r.toAccountId === from ? { toAccountId: into } : {}) })
@@ -133,11 +133,8 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
   }
   const mineOf = (id: string) => investmentsOf(data, id, (x) => holdingOf(x)!, into).map(settled)
   const [fromEntries, intoEntries] = [mineOf(from), mineOf(into)]
-  const place = (h: InvestmentRow) => {
-    if (h.trade) work.put('trades', h.trade)
-    else if (!same(h.row, work.get('activities', h.id))) work.put('activities', h.row)
-  }
-  const origin = new Map<string, Activity | Trade>([...data.trades, ...data.activities].map((x) => [x.id, x]))
+  const place = (h: InvestmentRow) => { if (!same(h.row, work.get('activities', h.id))) work.put('activities', h.row) }
+  const origin = new Map(data.activities.map((x) => [x.id, x]))
   const combinedFrom = new Set<string>()
   for (const p of pairInvestments(fromEntries, intoEntries)) {
     const combine = chosen(p.from.id, p.match)
@@ -149,13 +146,11 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
     gone.set(old.id, made.row.id)
     removed.push(origin.get(old.id)!)
     place(made.row)
-    // Also the older copy of an activity, which would start counting again.
-    for (const table of ['activities', 'trades'] as const) if (work.get(table, old.id)) work.remove(table, old.id)
+    if (work.get('activities', old.id)) work.remove('activities', old.id)
   }
   for (const h of fromEntries) if (!combinedFrom.has(h.id)) { place(h); moved++ }
-  for (const h of intoEntries) if (!h.trade && !gone.has(h.id) && work.get('activities', h.id) === origin.get(h.id)) place(h)
+  for (const h of intoEntries) if (!gone.has(h.id) && work.get('activities', h.id) === origin.get(h.id)) place(h)
   for (const x of work.all('activities')) if (x.lots?.some((l) => gone.has(l.activityId))) work.put('activities', { ...x, lots: x.lots.map((l) => ({ ...l, activityId: gone.get(l.activityId) ?? l.activityId })) })
-  for (const t of work.all('trades')) if (holdingIds.has(t.holdingId)) work.put('trades', { ...t, holdingId: holdingIds.get(t.holdingId)! })
 
   /* Both may have stated how many shares there are. That is one count, so only one series of stated shares stays */
   const states = new Set(data.activities.flatMap((x) => (isPosition(x.id) && x.holdingId ? [x.holdingId] : [])))
@@ -214,7 +209,7 @@ export const planMerge = (input: { data: LedgerData; records: SourceRecord[]; fr
       // The entry that stays is compared with what was last written to it, so that values the user entered are still seen as such.
       const written = (target && known.entry(target)?.row) || own
       const moved = rewrite(written, target || own.id)
-      applied = target && work.get('trades', target) ? rest : { ...rest, row: isTx(moved) ? legacy(moved) : moved }
+      applied = { ...rest, row: isTx(moved) ? legacy(moved) : moved }
     } else if (was?.t === 'snapshot' && was.v.row.accountId === from) applied = { ...was.v, row: { ...was.v.row, accountId: into } }
     else if ((was?.t === 'count' || was?.t === 'note') && was.v.holdingId) applied = { ...was.v, holdingId: holdingOf(was.v.holdingId) }
     // The entry that this import created is gone. The one that stays was there without it, so undoing the import must not remove it.

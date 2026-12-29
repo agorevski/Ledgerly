@@ -483,9 +483,7 @@ function* applyRows(c: Ctx): Generator<ImportProgress, void> {
       record(item, outcome, { targetId, applied: { row: merged.base, source: sourceValues(item) } })
       return true
     }
-    if (!work.get('trades', targetId)) return false
-    record(item, 'matched', { targetId })
-    return true
+    return false
   }
 
   const addFact = (item: PlanItem) => {
@@ -721,13 +719,11 @@ function* applyPositions(c: Ctx) {
   if (settled.some((s) => s.unexplained)) warn('The imported activity adds up to more shares than an earlier statement showed. The stated count was kept, so some sale or transfer may be missing.')
   else if (settled.some((s) => !complete.has(s.holdingId))) warn('Shares taken from an earlier statement gave way to the imported activity, so the stated counts still hold.')
   if (moves.some((s) => complete.has(s.holdingId) && s.shares.isPositive())) warn('Some shares were held before the first activity this source has. They are counted from before that day. When they were bought and what they were worth then is not known.')
-  const before = facts.length ? new Set([...data.activities.map((a) => a.id), ...data.trades.map((t) => t.id)]) : new Set<string>()
+  const before = facts.length ? new Set(data.activities.map((a) => a.id)) : new Set<string>()
   for (const [date, onDay] of [...factsOn].sort(([a], [b]) => (a < b ? -1 : 1))) {
     yield saving(c)
     const next = work.ledger()
     const book = investmentBook(next, date)
-    const tradesOf = new Map<string, LedgerData['trades']>()
-    for (const t of next.trades) push(tradesOf, t.holdingId, t)
     const activitiesOf = new Map<string, Activity[]>()
     for (const a of next.activities) if (a.holdingId) push(activitiesOf, a.holdingId, a)
     let at = 0
@@ -748,7 +744,7 @@ function* applyPositions(c: Ctx) {
         work.put('activities', a)
         placed.push({ accountId: f.accountId, date: a.date, value })
       }
-      const entries = investmentEntries({ trades: tradesOf.get(f.holdingId) ?? [], activities: activitiesOf.get(f.holdingId) ?? [], holdings: [book.holdings.get(f.holdingId)!.holding] })
+      const entries = investmentEntries({ activities: activitiesOf.get(f.holdingId) ?? [] })
       const value = f.value ?? 0
       const last = entries.at(-1)
       if (wish !== 'leave') {
@@ -990,7 +986,7 @@ const startOf = (own: LedgerData, account: Account, anchors: Anchor[], doubted: 
   const dates = [...own.transactions, ...own.activities].map((e) => e.date)
   // A printed opening balance is the start itself, unless it includes securities: the same shares are added as holdings.
   // Any other balance has to be worked back through the entries.
-  const securities = account.kind === 'investment' && (facts.length > 0 || own.trades.length > 0 || own.activities.some((a) => a.holdingId))
+  const securities = account.kind === 'investment' && (facts.length > 0 || own.activities.some((a) => a.holdingId))
   const usable = securities ? anchors.filter((a) => !a.opening) : anchors
   if (securities && !usable.length && anchors.length && cash === undefined)
     return {
