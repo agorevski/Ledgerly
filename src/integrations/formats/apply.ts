@@ -1,5 +1,6 @@
 import type { ActivityKind, Cents, Decimal, ISODate, Security } from '@/core/types'
 import { detectDateOrder, parseDate, tidy } from './dates'
+import { balancesFollow, balanceSteps } from '../core/balances'
 import { Doubts } from '../core/doubts'
 import { emptyBatch } from '../core/types'
 import type { SourceAccountInfo, SourceActivity, SourceRetirement, SourceSecurity } from '../core/types'
@@ -40,14 +41,7 @@ const closingCash = (rows: CashRow[]): CashRow | undefined => {
   const found = new Map<string, CashRow>()
   for (const order of [rows, [...rows].reverse()]) {
     const list = [...order].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
-    let expected: number | undefined
-    const follows = list.every((r) => {
-      if (expected !== undefined) expected += r.amount ?? NaN
-      if (r.balance === undefined) return true
-      const fits = expected === undefined || expected === r.balance
-      expected = r.balance
-      return fits
-    })
+    const follows = balanceSteps(list).every((s) => s.expected === undefined || s.expected === s.at.balance)
     const last = follows && list.findLast((r, i) => r.balance !== undefined && list[i + 1]?.date !== r.date)
     if (last) found.set(`${last.date}|${last.balance}`, last)
   }
@@ -531,17 +525,8 @@ export const applyMapping = (table: Table, mapping: ColumnMapping, context: Appl
   for (const account of new Set(running.map((x) => x.account))) {
     const list = running.filter((x) => x.account === account)
     if (list.length < 2) continue
-    const steps = list.length - 1
     /** Cards often print what is owed as a positive number, whichever sign the amounts have. The rows show which it is. */
-    const lastBy = (sign: 1 | -1) => {
-      let up = 0
-      let down = 0
-      for (let i = 1; i < list.length; i++) {
-        if (sign * list[i - 1].balance + list[i].amount === sign * list[i].balance) up++
-        if (sign * list[i].balance + list[i - 1].amount === sign * list[i - 1].balance) down++
-      }
-      return up === steps ? list[list.length - 1] : down === steps ? list[0] : undefined
-    }
+    const lastBy = (sign: 1 | -1) => balancesFollow(list, sign, false) ? list[list.length - 1] : balancesFollow(list, sign, true) ? list[0] : undefined
     const plain = lastBy(1)
     const last = plain ?? lastBy(-1)
     if (last) batch.balances.push({

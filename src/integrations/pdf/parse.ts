@@ -1,5 +1,6 @@
 import { addDays } from '@/core/dates'
 import type { AccountKind, ActivityKind, Cents, Decimal, ISODate } from '@/core/types'
+import { balanceSteps } from '../core/balances'
 import { checkTotal, Exact, isNegative, isZero } from '../core/numbers'
 import { isCusip, securityKind } from '../formats/securities'
 import { CASH_SIGN, readAction, readContributionSource, UNCLEAR_DIRECTION, type ActionContext } from '../formats/actions'
@@ -619,19 +620,8 @@ interface Run { rows: TxDraft[]; expected: Cents; difference: Cents }
 /** Compares each printed balance with the one before it, in whichever order the statement lists them. */
 const runningBalance = (txs: TxDraft[], opening: Cents | undefined): Run[] | null => {
   if (txs.filter((t) => t.balance !== undefined).length < 2) return null
-  const attempt = (list: TxDraft[]): Run[] => {
-    const runs: Run[] = []
-    let previous = opening
-    let rows: TxDraft[] = []
-    for (const t of list) {
-      rows.push(t)
-      if (t.balance === undefined) continue
-      if (previous !== undefined) runs.push({ rows, expected: t.balance, difference: previous + rows.reduce((n, r) => n + r.tx.amount, 0) - t.balance })
-      previous = t.balance
-      rows = []
-    }
-    return runs
-  }
+  const attempt = (list: TxDraft[]): Run[] => balanceSteps(list.map((t) => ({ t, amount: t.tx.amount, balance: t.balance })), opening)
+    .flatMap((s) => (s.expected === undefined ? [] : [{ rows: s.rows.map((x) => x.t), expected: s.at.balance!, difference: s.expected - s.at.balance! }]))
   const score = (runs: Run[]) => runs.filter((r) => r.difference === 0).length
   const down = attempt(txs)
   // Newest first: only the last printed balance of a day may be shown, so rows are walked from the bottom.
