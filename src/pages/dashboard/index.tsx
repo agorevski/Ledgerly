@@ -11,10 +11,18 @@ import { billsDue } from './bills'
 import { Customize } from './Customize'
 import { layoutSpans, normaliseWidgets } from './layout'
 import { greetingSentence } from './review'
-import {
-  AccountsWidget, BillsWidget, BudgetWidget, CashFlowWidget, GoalsWidget, InsightsWidget, InvestmentsWidget,
-  MonthWidget, NetWorthWidget, RecentWidget, SpendingWidget, type View,
-} from './widgets'
+import { AccountsWidget } from './widgets/Accounts'
+import { BillsWidget } from './widgets/Bills'
+import { BudgetWidget } from './widgets/Budget'
+import { CashFlowWidget } from './widgets/CashFlow'
+import { GoalsWidget } from './widgets/Goals'
+import { InsightsWidget } from './widgets/Insights'
+import { InvestmentsWidget } from './widgets/Investments'
+import { MonthWidget } from './widgets/Month'
+import { NetWorthWidget } from './widgets/NetWorth'
+import { RecentWidget } from './widgets/Recent'
+import { lookupOf, type View } from './widgets/shared'
+import { SpendingWidget } from './widgets/Spending'
 import './dashboard.css'
 
 const WIDGETS: Record<WidgetId, ComponentType<{ view: View }>> = {
@@ -52,7 +60,8 @@ export default function Dashboard() {
   const totals = useMemo(() => summary(data, { from: monthStart(month), to: asOf }), [data, month, asOf])
   const needsForecast = current && (shown.includes('insights') || shown.includes('cash-flow'))
   const outlook = useMemo(() => (needsForecast ? forecast(data, today, { months: 3 }) : null), [data, today, needsForecast])
-  const view: View = { data, today, month, asOf, current, overview, totals, outlook }
+  const lookup = useMemo(() => lookupOf(data), [data])
+  const view: View = { data, today, month, asOf, current, overview, totals, outlook, lookup }
 
   const sentence = useMemo(() => {
     const due = billsDue(data, today, 7)
