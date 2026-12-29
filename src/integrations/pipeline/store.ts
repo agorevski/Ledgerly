@@ -6,7 +6,7 @@ import { emptyBatch, type SourceAccountInfo, type SourceBatch } from '@/integrat
 import { MANUAL, resolveAccounts } from './accounts'
 import { buildSteps, type Built } from './build'
 import { countOf, heldOf, waitsFor, writtenRow } from './applied'
-import { isUndone, loadKnown, loadStated, recordsBy } from './known'
+import { isUndone, loadKnown, loadStated, push, recordsBy } from './known'
 import { isPosition, settleSteps, withClosed, type FullRead, type StatedCount } from './positions'
 import { MERGE, planMerge, type MergeOptions, type MergePlan } from './link'
 import { planDifferences, planSteps, runResponsive, type Progress } from './plan'
@@ -30,20 +30,24 @@ const isCurrent = (data: LedgerData) => {
   const now = useLedger.getState()
   return TABLES.every((t) => now[t] === data[t])
 }
+/**
+ * The one retry. Another tab, or the user in this one, may change something while `work` reads or saves; then it throws
+ * ChangedElsewhere, here or in `writeFrom`, and is worked out again from what is on disk.
+ */
+const fresh = async <T>(work: () => Promise<T>): Promise<T> => {
+  for (let i = 0; i < 5; i++) {
+    try { return await work() } catch (e) {
+      // Loading waits for an edit that is being saved right now. One that cannot be saved is reported in the end.
+      if (!(e instanceof ChangedElsewhere || (i < 4 && e instanceof PipelineError && e.code === 'unsaved-changes'))) throw e
+      await useLedger.getState().load()
+    }
+  }
+  throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
+}
 /** One import, rollback or merge at a time. */
 let line: Promise<unknown> = Promise.resolve()
 const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-  // Another tab, or the user in this one, may have changed something since. Then it is worked out again from what is on disk.
-  const again = async (): Promise<T> => {
-    for (let i = 0; i < 5; i++) {
-      try { return await work() } catch (e) {
-        // Loading waits for an edit that is being saved right now. One that cannot be saved is reported in the end.
-        if (!(e instanceof ChangedElsewhere || (i < 4 && e instanceof PipelineError && e.code === 'unsaved-changes'))) throw e
-        await useLedger.getState().load()
-      }
-    }
-    throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
-  }
+  const again = () => fresh(work)
   const p = line.then(again, again)
   line = p.catch(() => undefined)
   return p
@@ -57,21 +61,21 @@ const save = async (base: LedgerData, changes: Change[]) => {
     throw new PipelineError('not-saved', 'The changes could not be written to disk, so nothing was changed. Try again.', { cause })
   }
 }
-/** Reads from disk, then works on memory. Starts over if the ledger changed in between, so decisions never rest on old data. */
+/** Reads from disk, then works on memory. Throws ChangedElsewhere if the ledger changed in between, so decisions never rest on old data. */
 const onCurrentData = async <T>(read: (data: LedgerData) => Promise<T>): Promise<{ data: LedgerData; read: T }> => {
-  for (let i = 0; i < 10; i++) {
-    settled()
-    const data = snapshot()
-    const result = await read(data)
-    if (isCurrent(data)) return { data, read: result }
-  }
-  throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
+  settled()
+  const data = snapshot()
+  const result = await read(data)
+  if (!isCurrent(data)) throw new ChangedElsewhere()
+  return { data, read: result }
 }
 
 /* Importing */
 
 /** Works out what an import would do. Nothing is changed. Call it again when the user picks other accounts. */
-export const planImport = async (batch: SourceBatch, source: ImportSource, choices: Record<string, AccountChoice> = {}, o: RunOptions = {}): Promise<ImportPlan> => {
+export const planImport = (batch: SourceBatch, source: ImportSource, choices: Record<string, AccountChoice> = {}, o: RunOptions = {}): Promise<ImportPlan> =>
+  fresh(() => plan(batch, source, choices, o))
+const plan = async (batch: SourceBatch, source: ImportSource, choices: Record<string, AccountChoice>, o: RunOptions): Promise<ImportPlan> => {
   const { data, read: known } = await onCurrentData((d) => loadKnown(batch, source, d))
   return runResponsive(planSteps({ batch, source, data, known, choices, today: o.today ?? todayISO() }), o)
 }
@@ -99,9 +103,11 @@ const byUser = async (accountIds: ReadonlySet<string>, data: LedgerData): Promis
       else if (u.after && same(core(share), core(u.after as Activity))) edited.delete(u.id)
     } else if (u.table === 'accounts' && u.after && accounts.has(u.id) && same(start(accounts.get(u.id)!), start(u.after as Account))) edited.delete(u.id)
   }
-  for (const b of [...data.importBatches].sort((x, y) => x.createdAt - y.createdAt)) {
-    if (!b.accountIds.some((id) => accountIds.has(id))) continue
-    for (const e of await auditTrail(b.id)) {
+  const batches = data.importBatches.filter((b) => b.accountIds.some((id) => accountIds.has(id))).sort((x, y) => x.createdAt - y.createdAt)
+  const trail = new Map<string, AuditEntry[]>()
+  for (const e of await coldTable('auditLog').where('batchId').anyOf(batches.map((b) => b.id)).sortBy('at')) push(trail, e.batchId!, e)
+  for (const b of batches) {
+    for (const e of trail.get(b.id) ?? []) {
       const detail = e.detail as Partial<ImportAudit> & { positions?: Activity[] }
       if (e.action !== 'import.rolled-back' && undone.has(b.id)) continue
       detail.undo?.forEach(check)
@@ -118,11 +124,11 @@ const byUserFor = (batch: SourceBatch, source: ImportSource, data: LedgerData): 
 
 export type ImportPreview = Pick<Built, 'report' | 'openings' | 'missing'>
 /** The result of the decisions so far: counts, balances before and after, reconciliation, and what is still to be decided. */
-export const previewImport = async (plan: ImportPlan, decisions: Decisions = {}, o: RunOptions = {}): Promise<ImportPreview> => {
+export const previewImport = (plan: ImportPlan, decisions: Decisions = {}, o: RunOptions = {}): Promise<ImportPreview> => fresh(async () => {
   const { data, read: [known, own] } = await onCurrentData((d) => Promise.all([loadKnown(plan.batch, plan.source, d), byUserFor(plan.batch, plan.source, d)]))
   const { report, openings, missing } = await runResponsive(buildSteps({ plan, decisions, data, known, ...own, now: Date.now() }), o)
   return { report, openings, missing }
-}
+})
 
 export type ApplyResult =
   | { status: 'applied'; report: ImportReport }
@@ -130,27 +136,24 @@ export type ApplyResult =
   | { status: 'changed'; plan: ImportPlan; keys: string[] }
   | { status: 'undecided'; missing: Built['missing']; openings: Built['openings'] }
 
+/** Plans again on the ledger as it is now. Unattended, nobody saw the first plan, so the new one is used as it is. */
 const apply = async (plan: ImportPlan, decisions: Decisions, o: RunOptions & { unattended?: boolean }): Promise<ApplyResult> => {
-  for (let i = 0; i < 10; i++) {
-    const { data, read: [known, own] } = await onCurrentData((d) => Promise.all([loadKnown(plan.batch, plan.source, d), byUserFor(plan.batch, plan.source, d)]))
-    if (plan.source.since) {
-      const connection = data.connections.find((c) => c.id === plan.source.connectionId)
-      if (!connection || connection.status === 'disconnected' || connection.checkpoint !== plan.source.since.checkpoint)
-        throw new PipelineError('stale-checkpoint', 'The connection changed while its data was being fetched, for example because an update was undone. It has to be fetched again.')
-    }
-    const latest = await runResponsive(planSteps({ batch: plan.batch, source: plan.source, data, known, choices: plan.choices, today: plan.today }), o)
-    const keys = planDifferences(plan, latest)
-    if (keys.length) return { status: 'changed', plan: latest, keys }
-    const built = await runResponsive(buildSteps({ plan: latest, decisions, data, known, ...own, now: Date.now(), unattended: o.unattended }), o)
-    const { missing } = built
-    if (missing.accounts.length || missing.openings.length || missing.items.length) return { status: 'undecided', missing, openings: built.openings }
-    o.signal?.throwIfAborted()
-    settled()
-    if (!isCurrent(data)) continue
-    await save(data, built.changes)
-    return { status: 'applied', report: built.report }
+  const { data, read: [known, own] } = await onCurrentData((d) => Promise.all([loadKnown(plan.batch, plan.source, d), byUserFor(plan.batch, plan.source, d)]))
+  if (plan.source.since) {
+    const connection = data.connections.find((c) => c.id === plan.source.connectionId)
+    if (!connection || connection.status === 'disconnected' || connection.checkpoint !== plan.source.since.checkpoint)
+      throw new PipelineError('stale-checkpoint', 'The connection changed while its data was being fetched, for example because an update was undone. It has to be fetched again.')
   }
-  throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
+  const latest = await runResponsive(planSteps({ batch: plan.batch, source: plan.source, data, known, choices: plan.choices, today: plan.today }), o)
+  const keys = o.unattended ? [] : planDifferences(plan, latest)
+  if (keys.length) return { status: 'changed', plan: latest, keys }
+  const built = await runResponsive(buildSteps({ plan: latest, decisions, data, known, ...own, now: Date.now(), unattended: o.unattended }), o)
+  const { missing } = built
+  if (missing.accounts.length || missing.openings.length || missing.items.length) return { status: 'undecided', missing, openings: built.openings }
+  o.signal?.throwIfAborted()
+  // Refused with ChangedElsewhere when anything changed since `data` was read.
+  await save(data, built.changes)
+  return { status: 'applied', report: built.report }
 }
 /**
  * Checks the plan against the ledger as it is now, then writes rows, originals, batch, audit entry, checkpoint and
@@ -164,15 +167,10 @@ export const storeSync = (input: { connection: Connection; batch: SourceBatch; r
     const { connection, batch, run, patch } = input
     const source: ImportSource = { connectionId: connection.id, kind: 'sync', format: connection.providerId, since: { checkpoint: connection.checkpoint }, ...(run ? { run } : {}), ...(patch ? { patch } : {}) }
     if (!useLedger.getState().connections.some((c) => c.id === connection.id)) throw new PipelineError('not-found', 'This connection was removed.')
-    const first = await planImport(batch, source, {}, o)
-    const plan = first.undecided.length ? await planImport(batch, source, Object.fromEntries(first.undecided.map((k) => [k, { ignore: true as const }])), o) : first
-    for (let i = 0, next = plan; i < 5; i++) {
-      const result = await apply(next, {}, { ...o, unattended: true })
-      if (result.status === 'applied') return { report: result.report, ...(result.report.batchId ? { batchId: result.report.batchId } : {}) }
-      if (result.status === 'undecided') throw new PipelineError('not-allowed', 'Some rows need a decision that cannot be made automatically.')
-      next = result.plan
-    }
-    throw new PipelineError('busy', 'The ledger keeps changing. Try again in a moment.')
+    const first = await plan(batch, source, {}, o)
+    const result = await apply(first.undecided.length ? await plan(batch, source, Object.fromEntries(first.undecided.map((k) => [k, { ignore: true as const }])), o) : first, {}, { ...o, unattended: true })
+    if (result.status !== 'applied') throw new PipelineError('not-allowed', 'Some rows need a decision that cannot be made automatically.')
+    return { report: result.report, ...(result.report.batchId ? { batchId: result.report.batchId } : {}) }
   })
 
 /** Marks the import that `repairHistory` makes. */
@@ -293,10 +291,7 @@ export const repairHistory = (connectionIds: string[], o: RunOptions = {}): Prom
         put('auditLog', { id: `${batchId}-applied`, at, action: 'import.applied', batchId, detail }),
       )
     }
-    if (changes.length) {
-      if (!isCurrent(data)) throw new ChangedElsewhere()
-      await save(data, changes)
-    }
+    if (changes.length) await save(data, changes)
     return last ? { batchId: last } : {}
   })
 
@@ -418,7 +413,7 @@ const rollback = async (batchId: string, decisions: Record<string, RollbackDecis
 }
 /** Shows what undoing an import would remove, restore and leave. Rows with reasons stay unless decided otherwise. */
 export const previewRollback = async (batchId: string, decisions: Record<string, RollbackDecision> = {}, today = todayISO()): Promise<RollbackPlan> =>
-  (await rollback(batchId, decisions, today)).plan
+  (await fresh(() => rollback(batchId, decisions, today))).plan
 export const applyRollback = (batchId: string, decisions: Record<string, RollbackDecision> = {}, today = todayISO()): Promise<RollbackPlan> =>
   inTurn(async () => {
     const { data, plan } = await rollback(batchId, decisions, today)
@@ -480,7 +475,7 @@ const merge = async (from: string, into: string, options: MergeOptions, today: I
   return { data, plan: planMerge({ data, records, from, into, today, now: Date.now(), createId: newId, options }) }
 }
 /** Shows shared entries, transfers between the two and both balances. */
-export const previewMerge = async (from: string, into: string, options: MergeOptions = {}, today = todayISO()) => (await merge(from, into, options, today)).plan
+export const previewMerge = async (from: string, into: string, options: MergeOptions = {}, today = todayISO()) => (await fresh(() => merge(from, into, options, today))).plan
 export const applyMerge = (from: string, into: string, options: MergeOptions = {}, today = todayISO()): Promise<MergePlan> =>
   inTurn(async () => {
     const { data, plan } = await merge(from, into, options, today)
