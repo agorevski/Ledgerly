@@ -1,6 +1,6 @@
 import { addDays, addMonths, addMonthsToMonth, daysInMonth, diffDays, monthEnd, monthOf, monthRange, monthStart, monthsBetween, parts, weekday } from '@/core/dates'
-import { defaultSettings, emptyData } from '@/core/ledger'
-import type { Account, Activity, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Recurring, Transaction } from '@/core/types'
+import { defaultSettings, emptyData, movement } from '@/core/ledger'
+import type { Account, Activity, Budget, Cents, ExposureDimension, ExposureProfile, Goal, Holding, ISODate, ISOMonth, LedgerData, Movement, Recurring, RecurringFields, Transaction, TxBase } from '@/core/types'
 import Decimal from 'decimal.js'
 import type { EmployerStock } from '@/engine'
 import { defaultCategories } from './categories'
@@ -25,7 +25,7 @@ const random = (seed: string) => {
   }
 }
 
-type NewTx = Omit<Transaction, 'id' | 'createdAt' | 'status' | 'tags'> & { tags?: string[] }
+type NewTx = Omit<TxBase, 'id' | 'createdAt' | 'status' | 'tags'> & Movement & { tags?: string[] }
 
 /** Payee with a typical price range in dollars. */
 type Merchant = readonly [name: string, lo: number, hi: number]
@@ -189,11 +189,11 @@ export const createSampleData = (today: ISODate): LedgerData => {
 
   const txs: NewTx[] = []
   const add = (t: NewTx) => { if (t.date <= today) txs.push(t) }
-  const spend = (date: ISODate, payee: string, categoryId: string, amount: Cents, accountId: string, extra: Partial<NewTx> = {}) =>
+  const spend = (date: ISODate, payee: string, categoryId: string, amount: Cents, accountId: string, extra: Partial<Omit<TxBase, 'type' | 'toAccountId'>> = {}) =>
     add({ date, type: 'expense', amount, accountId, payee, categoryId, ...extra })
-  const earn = (date: ISODate, payee: string, categoryId: string, amount: Cents, accountId: string, extra: Partial<NewTx> = {}) =>
+  const earn = (date: ISODate, payee: string, categoryId: string, amount: Cents, accountId: string, extra: Partial<Omit<TxBase, 'type' | 'toAccountId'>> = {}) =>
     add({ date, type: 'income', amount, accountId, payee, categoryId, ...extra })
-  const move = (date: ISODate, payee: string, amount: Cents, accountId: string, toAccountId: string, extra: Partial<NewTx> = {}) =>
+  const move = (date: ISODate, payee: string, amount: Cents, accountId: string, toAccountId: string, extra: Partial<Omit<TxBase, 'type' | 'toAccountId'>> = {}) =>
     add({ date, type: 'transfer', amount, accountId, toAccountId, payee, ...extra })
 
   const accountBase = { openingDate, archived: false }
@@ -226,7 +226,7 @@ export const createSampleData = (today: ISODate): LedgerData => {
   // --- Recurring series and what they have already posted ---
   const recurring: Recurring[] = []
   const series = (
-    r: Pick<Recurring, 'id' | 'name' | 'type' | 'amount' | 'accountId' | 'startDate' | 'frequency'> & Partial<Recurring>,
+    r: Required<Pick<RecurringFields, 'id' | 'name' | 'type' | 'amount' | 'accountId' | 'startDate' | 'frequency'>> & RecurringFields,
     amountOn: (date: ISODate) => Cents = () => r.amount,
     postedThrough: ISODate = today,
   ) => {
@@ -244,11 +244,11 @@ export const createSampleData = (today: ISODate): LedgerData => {
     let i = 0
     for (; occurrence(i) <= postedThrough; i++) {
       add({
-        date: occurrence(i), type: r.type, amount: amountOn(occurrence(i)), accountId: r.accountId, payee: r.name, recurringId: r.id,
-        ...(r.toAccountId ? { toAccountId: r.toAccountId } : {}), ...(r.categoryId ? { categoryId: r.categoryId } : {}),
+        date: occurrence(i), ...movement(r.type, r.toAccountId), amount: amountOn(occurrence(i)), accountId: r.accountId, payee: r.name, recurringId: r.id,
+        ...(r.categoryId ? { categoryId: r.categoryId } : {}),
       })
     }
-    recurring.push({ autopay: true, isSubscription: false, paused: false, ...r, nextDate: occurrence(i) })
+    recurring.push({ autopay: true, isSubscription: false, paused: false, ...r, nextDate: occurrence(i) } as Recurring)
   }
   const monthly = (day: number) => ({ frequency: 'monthly' as const, startDate: inMonth(firstMonth, day) })
   /** Heating or cooling load by calendar month, 0 to 1. */

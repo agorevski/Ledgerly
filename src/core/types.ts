@@ -61,17 +61,21 @@ export interface Split {
   note?: string
 }
 
-export interface Transaction {
+/**
+ * Where money goes. A transfer moves it to another account, `toAccountId`, and is neither income nor expense. Income and
+ * expenses have no second account.
+ */
+export type Movement = { type: 'transfer'; toAccountId: string } | { type: 'income' | 'expense'; toAccountId?: undefined }
+
+export type Transaction = TxBase & Movement
+/** Any fields of a transaction, as a form or defaults hold them before they are checked together. */
+export type TransactionFields = Partial<TxBase & { type: TxType; toAccountId: string }>
+export interface TxBase {
   id: string
   date: ISODate
-  type: TxType
-  /**
-   * Magnitude; `type` supplies the sign. A negative expense is a refund.
-   * Transfers move `amount` from accountId to toAccountId and are neither income nor expense.
-   */
+  /** Magnitude; `type` supplies the sign. A negative expense is a refund. */
   amount: Cents
   accountId: string
-  toAccountId?: string
   payee: string
   /** Undefined for transfers, split transactions and uncategorised items. */
   categoryId?: string
@@ -95,19 +99,22 @@ export interface Transaction {
 export const FREQUENCIES = ['weekly', 'biweekly', 'semimonthly', 'monthly', 'quarterly', 'yearly'] as const
 export type Frequency = typeof FREQUENCIES[number]
 
-export interface Recurring {
+/** Semimonthly series need the second day of the month (the first is startDate's day). Others may keep an old one. */
+export type Schedule = { frequency: 'semimonthly'; secondDay: number } | { frequency: Exclude<Frequency, 'semimonthly'>; secondDay?: number }
+
+export type Recurring = RecurringBase & Movement & Schedule
+/** A recurring item before it is saved. */
+export type NewRecurring = Omit<RecurringBase, 'id'> & Movement & Schedule
+/** Any fields of a recurring item, as a form or a suggestion holds them before they are checked together. */
+export type RecurringFields = Partial<RecurringBase & { type: TxType; toAccountId: string; frequency: Frequency; secondDay: number }>
+export interface RecurringBase {
   id: string
   name: string
-  type: TxType
   amount: Cents
   accountId: string
-  toAccountId?: string
   categoryId?: string
-  frequency: Frequency
   /** Anchor day. Monthly series on the 31st clamp to month end without drifting. */
   startDate: ISODate
-  /** Semimonthly only: the second day of the month (first is startDate's day). */
-  secondDay?: number
   /** First occurrence not yet posted or skipped. Earlier than today means overdue. */
   nextDate: ISODate
   endDate?: ISODate

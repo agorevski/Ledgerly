@@ -1,4 +1,4 @@
-import { WIDGET_IDS, type ColdTable, type HotTable, type LedgerData, type Settings, type TableName, type Tables } from './types'
+import { WIDGET_IDS, type ColdTable, type Frequency, type HotTable, type LedgerData, type Movement, type Schedule, type Settings, type TableName, type Tables, type TxType } from './types'
 
 /*
  * Pure helpers for ledger rows: no database, no React state. The persistence in ./store uses these too.
@@ -38,6 +38,13 @@ export const put = <K extends TableName>(table: K, row: Tables[K]) => ({ table, 
 export const del = (table: TableName, id: string) => ({ table, id, row: null }) as Change
 
 export type ColdData = { [K in ColdTable]: Tables[K][] }
+
+/** Where the money of a row of `type` goes. A transfer without a destination is rejected when it is saved. */
+export const movement = (type: TxType, toAccountId: string | undefined): Movement =>
+  type === 'transfer' ? { type, toAccountId: toAccountId! } : { type }
+/** A semimonthly schedule without a second day is rejected when it is saved. */
+export const scheduleOf = (frequency: Frequency, secondDay: number | undefined): Schedule =>
+  (secondDay === undefined ? { frequency } : { frequency, secondDay }) as Schedule
 
 /** Plain-data copy of the ledger's tables, for engine calls and backups. */
 export const ledgerOf = (s: LedgerData): LedgerData => {

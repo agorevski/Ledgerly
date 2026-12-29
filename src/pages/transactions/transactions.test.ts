@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Account, Category, Transaction } from '@/core/types'
+import type { Account, Category, Transaction, TransactionFields } from '@/core/types'
 import { validateLedger } from '@/data/export'
 import { emptyData } from '@/core/store'
 import { createMatcher, parseFilters, sortTransactions, type Lookup } from './filters'
@@ -14,8 +14,8 @@ const categories = [category('food', 'Groceries'), category('fun', 'Fun'), categ
 const lookup: Lookup = { accounts: new Map(accounts.map((x) => [x.id, x])), categories: new Map(categories.map((x) => [x.id, x])) }
 
 let n = 0
-const tx = (p: Partial<Transaction>): Transaction =>
-  ({ id: `t${++n}`, date: '2026-03-10', type: 'expense', amount: 1000, accountId: 'a', payee: 'Corner Shop', tags: [], status: 'cleared', createdAt: n, ...p })
+const tx = (p: TransactionFields): Transaction =>
+  ({ id: `t${++n}`, date: '2026-03-10', type: 'expense', amount: 1000, accountId: 'a', payee: 'Corner Shop', tags: [], status: 'cleared', createdAt: n, ...p }) as Transaction
 const run = (query: string, list: Transaction[]) =>
   list.filter(createMatcher(parseFilters(new URLSearchParams(query), accounts, categories), lookup)).map((t) => t.id)
 const options = { id: 'x', now: 5, accountName: (id: string) => lookup.accounts.get(id)?.name }

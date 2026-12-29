@@ -1,5 +1,6 @@
 import { addDays, addMonths, addMonthsToMonth, byDate, diffDays, monthEnd, monthOf, monthsBetween, monthStart, parts, toDate } from '@/core/dates'
-import type { Cents, Frequency, ISODate, LedgerData, Recurring, Transaction } from '@/core/types'
+import { movement } from '@/core/ledger'
+import type { Cents, Frequency, ISODate, LedgerData, Recurring, Transaction, TxBase } from '@/core/types'
 import { classifyFlow, kindLookup } from './flows'
 import { isDebt } from './ledger'
 
@@ -126,11 +127,11 @@ export const realign = (data: Pick<LedgerData, 'transactions'>, r: Recurring, fr
   skipPosted({ ...r, nextDate: firstScheduled(r, from) }, postedKeys(data))
 
 /** Transaction for one occurrence. Pending until the user clears it; pass overrides to adjust amount, date or status. */
-export const buildTransaction = (r: Recurring, date: ISODate, overrides: Partial<Omit<Transaction, 'id' | 'recurringId'>> = {}): Transaction => ({
-  date, type: r.type, amount: r.amount, accountId: r.accountId,
-  ...(r.type === 'transfer' ? { toAccountId: r.toAccountId } : { categoryId: r.categoryId }),
+export const buildTransaction = (r: Recurring, date: ISODate, overrides: Partial<Omit<TxBase, 'id' | 'recurringId'>> = {}): Transaction => ({
+  date, amount: r.amount, accountId: r.accountId,
+  ...(r.type === 'transfer' ? {} : { categoryId: r.categoryId }),
   payee: r.name, tags: [], status: 'pending', createdAt: toDate(date).getTime(),
-  ...overrides, id: occurrenceId(r.id, date), recurringId: r.id,
+  ...overrides, ...movement(r.type, r.toAccountId), id: occurrenceId(r.id, date), recurringId: r.id,
 })
 
 /**

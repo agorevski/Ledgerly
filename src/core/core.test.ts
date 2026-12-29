@@ -105,9 +105,9 @@ test('rows that a backup would not restore are never saved', async () => {
   const tx: Transaction = { id: 'tx', date: '2026-01-02', type: 'expense', amount: 1000, accountId: 'a', payee: 'Shop', tags: [], status: 'cleared', createdAt: 0 }
   const bad = [
     [{ ...tx, type: 'transfer' } as unknown as Transaction, 'is a transfer without a destination account'],
-    [{ ...tx, type: 'transfer', toAccountId: 'a' }, 'is a transfer from an account to itself'],
-    [{ ...tx, splits: [{ id: 's1', categoryId: 'c', amount: 600 }, { id: 's2', categoryId: 'd', amount: 300 }] }, 'the splits add up to 9 but the amount is 10'],
-    [{ ...tx, amount: 10.5 }, '"amount" is 10.5 but should be a whole number of cents'],
+    [{ ...tx, type: 'transfer', toAccountId: 'a' } as Transaction, 'is a transfer from an account to itself'],
+    [{ ...tx, splits: [{ id: 's1', categoryId: 'c', amount: 600 }, { id: 's2', categoryId: 'd', amount: 300 }] } as Transaction, 'the splits add up to 9 but the amount is 10'],
+    [{ ...tx, amount: 10.5 } as Transaction, '"amount" is 10.5 but should be a whole number of cents'],
   ] as const
   const rules = s().rules
   for (const [row, message] of bad) {

@@ -1,6 +1,7 @@
 import { addDays, addMonths, diffDays, monthEnd, monthOf, monthStart, parts } from '@/core/dates'
 import { merchantKey } from '@/core/text'
-import type { Frequency, ISODate, LedgerData, Recurring, Transaction } from '@/core/types'
+import { movement, scheduleOf } from '@/core/ledger'
+import type { Frequency, ISODate, LedgerData, NewRecurring, Transaction } from '@/core/types'
 import { median, payeeKey } from './aggregate'
 import { classifyFlow, kindLookup } from './flows'
 import { isLiquid } from './ledger'
@@ -9,7 +10,7 @@ import { firstScheduled, monthlyEquivalent } from './recurring'
 export interface Suggestion {
   /** Stable, so ignoring it lasts. Stored in settings.dismissed. */
   key: string
-  recurring: Omit<Recurring, 'id'>
+  recurring: NewRecurring
   transactionIds: string[]
   count: number
   lastDate: ISODate
@@ -122,9 +123,9 @@ export const detectRecurring = (data: LedgerData, today: ISODate): Suggestion[] 
       const monthEnds = rows.every((t) => t.date === monthEnd(monthOf(t.date)))
       const day = r.pair ? r.pair[0] : monthEnds ? 31 : mode(rows.map((t) => parts(t.date).d))
       const startDate = months || r.pair ? anchorNear(last.date, day, r.frequency === 'quarterly' ? 3 : r.frequency === 'yearly' ? 12 : 1) : last.date
-      const base: Omit<Recurring, 'id'> = {
-        name: last.payee.trim(), type, amount: last.amount, accountId, ...(type === 'transfer' ? { toAccountId } : categoryId ? { categoryId } : {}),
-        frequency: r.frequency, startDate, ...(r.pair ? { secondDay: r.pair[1] } : {}), nextDate: startDate, autopay: false,
+      const base: NewRecurring = {
+        name: last.payee.trim(), ...movement(type, toAccountId), amount: last.amount, accountId, ...(type !== 'transfer' && categoryId ? { categoryId } : {}),
+        ...scheduleOf(r.frequency, r.pair?.[1]), startDate, nextDate: startDate, autopay: false,
         isSubscription: type === 'expense' && r.spread < 0.05 && /subscription|streaming/i.test(names.get(categoryId ?? '') ?? ''), paused: false,
       }
       // Half a period on, so that a payment a few days early or late does not count as the next one.

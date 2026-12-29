@@ -83,9 +83,8 @@ export const planRepair = (source: LedgerData, today: ISODate, cold?: ColdData):
 
   const accounts = idsOf('accounts')
   const NOWHERE = freeId('recovered-account', accounts)
-  const noDestination = (r: { type: string; toAccountId?: string }) => r.type === 'transfer' && !r.toAccountId
-  edit('transactions', 'Sent to a recovered account, because each is a transfer without a destination', (t) => (noDestination(t) ? { ...t, toAccountId: NOWHERE } : t))
-  edit('recurring', 'Sent to a recovered account, because each is a repeating transfer without a destination', (r) => (noDestination(r) ? { ...r, toAccountId: NOWHERE } : r))
+  edit('transactions', 'Sent to a recovered account, because each is a transfer without a destination', (t) => (t.type === 'transfer' && !t.toAccountId ? { ...t, toAccountId: NOWHERE } : t))
+  edit('recurring', 'Sent to a recovered account, because each is a repeating transfer without a destination', (r) => (r.type === 'transfer' && !r.toAccountId ? { ...r, toAccountId: NOWHERE } : r))
 
   const lost = new Map<string, { first: ISODate; invested: boolean; items: string[] }>()
   const useAccount = (id: string | undefined, date: ISODate, row: object, invested = false) => {

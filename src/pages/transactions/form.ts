@@ -1,4 +1,5 @@
 import { parts } from '@/core/dates'
+import { movement, scheduleOf } from '@/core/ledger'
 import type { Category, Cents, Frequency, ISODate, Recurring, Split, Transaction, TxStatus, TxType } from '@/core/types'
 import { advance, payeeKey } from '@/engine'
 import type { Classifier } from '@/integrations/pipeline/classify'
@@ -93,9 +94,9 @@ export const toTransaction = (
   const notes = f.notes.trim()
   return {
     ...rest, id: o.id, createdAt: base.createdAt ?? o.now,
-    date: f.date, type: f.type, amount: sign * (f.amount ?? 0), accountId: f.accountId, status: f.status, tags: mergeTags(f.tags, f.tagText),
+    date: f.date, ...movement(f.type, f.toAccountId), amount: sign * (f.amount ?? 0), accountId: f.accountId, status: f.status, tags: mergeTags(f.tags, f.tagText),
     payee: f.payee.trim() || `Transfer to ${o.accountName(f.toAccountId) ?? 'account'}`,
-    ...(transfer ? { toAccountId: f.toAccountId } : {}), ...(categoryId ? { categoryId } : {}),
+    ...(categoryId ? { categoryId } : {}),
     ...(splits.length ? { splits } : {}), ...(notes ? { notes } : {}),
   }
 }
@@ -105,9 +106,8 @@ export const toRecurring = (t: Transaction, frequency: Frequency, autopay: boole
   const categoryId = t.splits?.length ? [...t.splits].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))[0].categoryId : t.categoryId
   const day = parts(t.date).d
   return advance({
-    id, name: t.payee, type: t.type, amount: t.amount, accountId: t.accountId, frequency, startDate: t.date, nextDate: t.date,
-    ...(t.toAccountId ? { toAccountId: t.toAccountId } : {}), ...(categoryId ? { categoryId } : {}),
-    ...(frequency === 'semimonthly' ? { secondDay: day <= 15 ? day + 15 : day - 15 } : {}),
+    id, name: t.payee, ...movement(t.type, t.toAccountId), amount: t.amount, accountId: t.accountId, startDate: t.date, nextDate: t.date,
+    ...(categoryId ? { categoryId } : {}), ...scheduleOf(frequency, frequency === 'semimonthly' ? (day <= 15 ? day + 15 : day - 15) : undefined),
     autopay, isSubscription: t.type === 'expense' && categoryId === 'subscriptions', paused: false,
   })
 }
