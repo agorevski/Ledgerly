@@ -1,25 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
-import { save, useLedgerData, useToday } from '@/app'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { decimalText, OpeningNote, save, toDecimal, useLedgerData, useToday } from '@/app'
+import { KINDS, shareText, SOURCES, TERMS } from '@/app/investing'
 import { fmtDate } from '@/core/dates'
 import { currencySymbol } from '@/core/money'
 import { coldTable, newId, put, snapshot, type Change } from '@/core/store'
 import type { Activity, ActivityKind, Cents, ContributionSource, Holding, LedgerData } from '@/core/types'
 import { bookRows, Dec, investmentBook, openLots, portfolio, priceCents, type OpenLot } from '@/engine'
-import { AccountIcon, Button, Checkbox, DatePicker, Dialog, Masked, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, useMoneyText } from '@/ui'
-import { openingChanges, planOpenings } from '@/data/opening'
+import { AccountIcon, Button, Checkbox, DatePicker, Dialog, inOrder, Masked, MerchantAvatar, Money, MoneyInput, Segmented, Select, Switch, TextField, useMoneyText } from '@/ui'
+import { openingChanges, type OpeningChoices, planOpenings, undecided } from '@/data/opening'
 import { statedCounts, withStatedShares, type StatedCount } from '@/integrations/pipeline/positions'
 import '../transactions/transactions.css'
-import { undecided, type OpeningChoices } from '../transactions/opening'
-import { OpeningNote } from '../transactions/OpeningNote'
-import { inOrder } from '../accounts/shared'
 import {
-  chosenShares, decimalText, disposalOf, emptyForm, formChanges, grossOf, moved, partnerOf, preview, pricedRows, removalChanges, shortage, toDecimal, toForm, uses, validate,
+  chosenShares, disposalOf, emptyForm, formChanges, grossOf, moved, partnerOf, preview, pricedRows, removalChanges, shortage, toForm, uses, validate,
   type ActivityForm, type FormErrors,
 } from './activity'
 import { deleteEntry, nameOf, PrivateField, toPrice } from './dialogs'
 import { quotePlan } from './logic'
-import { KINDS, SOURCES, shareText, TERMS, usePriceText } from './parts'
-
+import { usePriceText } from './parts'
 
 /** Adds or edits any investment activity. */
 export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, onClose }: {
@@ -53,7 +50,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
     if (form.holdingId) coldTable('sourceRecords').where('targetId').equals(form.holdingId).toArray().then((r) => { if (current) setStated(statedCounts(r)) }, () => undefined)
     return () => { current = false }
   }, [form.holdingId, data.importBatches])
-  const settle = (d: LedgerData, changes: Change[]) => withStatedShares(d, changes, stated.filter((f) => f.holdingId === form.holdingId), { createId: newId, now: Date.now() })
+  const settle = useCallback((d: LedgerData, changes: Change[]) => withStatedShares(d, changes, stated.filter((f) => f.holdingId === form.holdingId), { createId: newId, now: Date.now() }), [stated, form.holdingId])
 
   const without = useMemo(() => (original ? preview(data, removalChanges(data, original)) : data), [data, original])
   const lots = useMemo(() => (u.lots && form.holdingId ? byActivity(openLots(without, form.holdingId, form.date)) : []), [u.lots, form.holdingId, form.date, without])
@@ -68,7 +65,7 @@ export function ActivityDialog({ original, kind = 'buy', accountId, holdingId, o
     const after = preview(data, changes)
     const id = typed.at(-1)!.id
     return { after, id, openings: planOpenings(data, moved(data, changes), today), short: form.holdingId ? shortage(data, after, form.holdingId) : null, disposal: disposalOf(after, id) ?? disposalOf(after, typed.at(-2)?.id ?? ''), cash: portfolio(after, form.date, form.accountId).cash }
-  }, [data, form, original, valid, today, stated])
+  }, [data, form, original, valid, today, settle])
   const openings = result?.openings ?? []
   const short = !result?.short ? undefined
     : result.short.id !== result.id ? `This leaves too few shares for the sale on ${fmtDate(result.short.date)}.`

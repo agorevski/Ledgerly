@@ -8,7 +8,7 @@ import type { Decision, ImportPlan, PlanItem, Target } from '@/integrations/pipe
 import { Button, IconButton, Money, MoneyInput, Segmented, STATUS_LABEL } from '@/ui'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useLedgerData } from '@/app'
-import { KINDS } from '../investments/parts'
+import { KINDS } from '@/app/investing'
 import { needsCash, needsDirection, outcomeOf, sourceRow } from './logic'
 import { described } from './parts'
 

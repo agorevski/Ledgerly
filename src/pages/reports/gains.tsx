@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { href, navigate } from '@/app'
+import { KINDS, METHODS, NOT_TAX_ADVICE, TERMS } from '@/app/investing'
 import type { Cents } from '@/core/types'
 import { gainsReport, type DisposalPart, type InvestmentIncome } from '@/engine'
 import { Button, Card, EmptyState, Money } from '@/ui'
-import { KINDS, METHODS, NOT_TAX_ADVICE, TERMS } from '../investments/parts'
 import { defineTable, Figure, Figures, Report, type ReportContext } from './parts'
 
 interface SaleRow { key: string; date: string; holdingId: string; holding: string; account: string; how: string; part: DisposalPart }

@@ -1,6 +1,7 @@
 import { Pencil, Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { href, save, useToday } from '@/app'
+import { decimalText, href, parseNumber, save, toDecimal, useToday } from '@/app'
+import { SOURCES } from '@/app/investing'
 import { fmtDate } from '@/core/dates'
 import { pct } from '@/core/money'
 import { del, newId, put } from '@/core/store'
@@ -11,14 +12,13 @@ import {
   type VestingFact,
 } from '@/engine'
 import { Badge, Button, Card, DatePicker, Dialog, EmptyState, IconButton, Money, MoneyInput, ProgressBar, Select, TextField } from '@/ui'
-import { decimalText, toDecimal } from '../investments/activity'
+// eslint-disable-next-line no-restricted-imports -- retirement accounts record activity with the investments page's dialog.
 import { ActivityDialog } from '../investments/ActivityDialog'
 import '../investments/investments.css'
-import { SOURCES } from '../investments/parts'
 import { isKnownBalance, onlyAccount } from '@/engine'
 import { reconcileBalance } from '@/integrations/pipeline'
 import { DifferenceDialog, SOURCE_LABEL, useEvidence } from './Causes'
-import { parseNumber, signed } from './logic'
+import { signed } from './logic'
 
 type Open = 'vesting' | 'contribution' | { limit: number } | null
 const ORDER = Object.keys(SOURCES) as (ContributionSource | 'unspecified')[]

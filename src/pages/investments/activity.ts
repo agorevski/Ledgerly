@@ -1,24 +1,8 @@
-import { decimalOf } from '@/core/number'
-import { newId, put, del, useLedger, type Change } from '@/core/store'
+import { newId, put, del, type Change } from '@/core/store'
 import type { Activity, ActivityKind, Cents, ContributionSource, Decimal, Holding, ISODate, LedgerData } from '@/core/types'
 import type { EntryChange } from '@/data/opening'
 import { Dec, dec, investmentBook, priceCents, toCents, type CostMethod, type Disposal } from '@/engine'
-import { parseNumber } from '../accounts/logic'
-
-/** Typed text as an exact decimal, however many digits it has. Null when it is not a number. */
-export const toDecimal = (input: string): Decimal | null => {
-  const n = parseNumber(input)
-  if (n === null) return null
-  const digits = input.replace(/\D/g, '') || '0'
-  const after = /[.,](\d*)\D*$/.exec(input)?.[1].length ?? 0
-  for (const places of [after, 0]) {
-    const exact = new Dec(digits).div(new Dec(10).pow(places))
-    if (exact.toNumber() === Math.abs(n)) return exact.times(n < 0 ? -1 : 1).toString()
-  }
-  return new Dec(n).toString()
-}
-/** A decimal as text that toDecimal reads back unchanged. */
-export const decimalText = (d: Decimal | undefined): string => (d === undefined ? '' : d.replace('.', decimalOf(useLedger.getState().settings.locale)))
+import { decimalText, toDecimal } from '@/app'
 
 export interface ActivityForm {
   kind: ActivityKind
@@ -48,7 +32,6 @@ export interface ActivityForm {
   otherId: string
   note: string
 }
-
 
 /** The other row of a merger or spin-off, when it is clear which one it is. */
 export const partnerOf = (data: Pick<LedgerData, 'activities'>, a: Activity): Activity | undefined => {

@@ -1,8 +1,7 @@
 import type { Account, AccountKind, Cents, ISODate } from '@/core/types'
 import { isDebt } from '@/engine'
 
-/** Kept for the investments and exposure pages, which still import them from here. */
-export { baseDate, stepFor } from '@/engine'
+/** Still imported from here by the exposure page. */
 export { numberText, parseNumber } from '@/app'
 
 /** What a typed balance means for the ledger: debts are typed as a positive amount owed. */

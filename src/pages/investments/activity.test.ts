@@ -4,8 +4,9 @@ import type { Activity, Holding, LedgerData } from '@/core/types'
 import { validateLedger } from '@/data/export/backup'
 import { gainsReport, investmentBook, openLots, positions } from '@/engine'
 import { account, ledger } from '@/engine/fixtures'
-import { emptyForm, formChanges, preview, removalChanges, shortage, toDecimal, toForm, validate, type ActivityForm } from './activity'
+import { emptyForm, formChanges, preview, removalChanges, shortage, toForm, validate, type ActivityForm } from './activity'
 import { factOf } from './StatedShares'
+import { toDecimal } from '@/app'
 
 const holding = (id: string): Holding => ({ id, accountId: 'inv', symbol: id, name: id, assetClass: 'other', color: '', prices: [] })
 const trades: LegacyTrade[] = [

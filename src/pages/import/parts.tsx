@@ -1,14 +1,13 @@
 import { CircleAlert, CircleHelp, FileSpreadsheet, FileText, Info, TriangleAlert } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
+import { KINDS, SOURCES } from '@/app/investing'
 import { hideNumbers } from '@/core/money'
 import { fmtDate } from '@/core/dates'
 import { plural } from '@/core/text'
 import type { SourceActivity } from '@/integrations/core'
 import type { ItemKind } from '@/integrations/pipeline'
 import { Masked, Money, useWindowed } from '@/ui'
-import { KINDS, SOURCES } from '../investments/parts'
 import { describe, originalFields, type Described, type SourceRow } from './logic'
-
 
 const activityLabel = (a: Pick<SourceActivity, 'kind' | 'quantity' | 'contribution'>) =>
   a.contribution ? `Contribution: ${SOURCES[a.contribution]}` : a.kind === 'transfer-in' && !a.quantity ? 'Transfer in' : a.kind === 'transfer-out' && !a.quantity ? 'Transfer out' : KINDS[a.kind].label

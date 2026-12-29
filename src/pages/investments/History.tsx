@@ -1,16 +1,16 @@
 import { ArrowLeft, ListOrdered, Pencil, Plus, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { HeaderControls, href, navigate, RangePicker, save, setQuery, usePageTitle, useRange, useRoute, useToday } from '@/app'
+import { detailOf, kindLabel, KINDS, shareText } from '@/app/investing'
 import { fmtDate } from '@/core/dates'
 import { del } from '@/core/store'
 import type { ActivityKind, LedgerData } from '@/core/types'
 import { plural } from '@/core/text'
 import { bookRows, cashDuplicates, investmentBook, type Entry, type EntryRow, type Issue } from '@/engine'
-import { Badge, Button, Card, EmptyState, IconButton, Masked, Money, Select } from '@/ui'
-import { inOrder } from '../accounts/shared'
+import { Badge, Button, Card, EmptyState, IconButton, inOrder, Masked, Money, Select } from '@/ui'
 import { ActivityDialog } from './ActivityDialog'
 import { nameOf } from './dialogs'
-import { detailOf, issueText, KINDS, kindLabel, shareText, usePriceText } from './parts'
+import { issueText, usePriceText } from './parts'
 
 const PAGE = 100
 

@@ -7,12 +7,12 @@ import { plural } from '@/core/text'
 import type { SourceTransaction } from '@/integrations/core'
 import type { ReviewItem, UnreadLine } from '@/integrations/pdf/types'
 import { Badge, Button, DatePicker, Dialog, IconButton, Masked, Money, MoneyInput, Segmented, TextField, useMoneyText, usePrivacy } from '@/ui'
-import { toDecimal } from '../investments/activity'
 import { patchJob, planJob, type Job } from './flow'
 import { addsUp, isClear, patchRow, rowsOf, statementKey, type Fixes, type Mark, type RowKind, type SourceRow } from './logic'
 import { openPdf, type OpenPdf } from './page-image'
 import { Amount, described, Facts, Notes, Notice } from './parts'
 import { Unread } from './Preview'
+import { toDecimal } from '@/app'
 
 const kindOf = (key: string) => key.split(':')[0] as RowKind
 const GROUPS: Record<RowKind, string> = { transaction: 'transactions', activity: 'investment entries', holding: 'holdings', balance: 'balances', retirement: 'sets of plan details' }

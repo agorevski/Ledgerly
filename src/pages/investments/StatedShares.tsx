@@ -5,7 +5,7 @@ import type { Holding, LedgerData, SourceRecord } from '@/core/types'
 import { Dec, dec, quantityChecks, type HoldingFact } from '@/engine'
 import { Badge, Button, Card } from '@/ui'
 import { save } from '@/app'
-import { shareText } from './parts'
+import { shareText } from '@/app/investing'
 
 /** Reads the shares an import stated. Anything incomplete is left out rather than guessed. */
 export const factOf = (r: Pick<SourceRecord, 'kind' | 'targetId' | 'applied'>): HoldingFact | null => {
