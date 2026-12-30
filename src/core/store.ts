@@ -213,8 +213,8 @@ export const useLedger = create<LedgerState>((set, get) => {
       throw e
     }
   }
-  const run = (changes: Change[], extra: Partial<LedgerState>) => {
-    set({ ...applyChanges(get(), changes).next, ...extra })
+  const run = (changes: Change[], extra: Partial<LedgerState>, next = applyChanges(get(), changes).next) => {
+    set({ ...next, ...extra })
     configureMoney(get().settings.currency, get().settings.locale)
     pending = [...pending, ...changes]
     return save()
@@ -263,7 +263,7 @@ export const useLedger = create<LedgerState>((set, get) => {
         label, undo: inverse, redo: changes.filter((c) => c.table !== 'settings'),
         settings: next.settings && settingsDiff(get().settings, next.settings),
       }
-      return run(changes, { past: [...get().past.slice(-49), batch], future: [] })
+      return run(changes, { past: [...get().past.slice(-49), batch], future: [] }, next)
     },
     writeFrom: (base, changes) => enqueue(async () => {
       if (!changes.length) return

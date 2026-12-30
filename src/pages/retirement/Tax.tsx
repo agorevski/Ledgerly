@@ -1,10 +1,10 @@
 import { useMemo, type ReactNode } from 'react'
 import type { LedgerData } from '@/core/types'
-import { retirementAccounts, type Plan, type YearFlow } from '@/engine/fire'
-import { compareTax, drawOrders, type taxDefaults } from '@/engine/fire-tax'
+import type { Plan, YearFlow } from '@/engine/retirement/plan'
+import { compareTax, drawOrders } from '@/engine/retirement/tax'
 import { openLots, positions } from '@/engine/investments'
 import { Button, Checkbox, Money, Select } from '@/ui'
-import { Field } from './Fields'
+import { planFields } from './Fields'
 
 interface Props {
   plan: Plan
@@ -36,11 +36,8 @@ function taxableLots(data: LedgerData, today: string) {
 }
 
 export default function Tax({ plan: p, flows, data, today, change }: Props) {
-  const lots = useMemo(() => taxableLots(retirementAccounts(data), today), [data, today])
-  if (data.settings.currency !== 'USD') return <section className="fire-card">
-    <h3>US withdrawal estimates</h3><p>US tax thresholds require a USD plan. No currency conversion or taxes applied.</p>
-  </section>
-  const scenarios = compareTax(p, flows)
+  const lots = useMemo(() => taxableLots(data, today), [data, today])
+  const scenarios = useMemo(() => compareTax(p, flows), [p, flows])
   const selected = scenarios.find(s => s.current) ?? scenarios[0]
   const best = scenarios[0]
   const { rows, rmdAge } = selected
@@ -50,9 +47,7 @@ export default function Tax({ plan: p, flows, data, today, change }: Props) {
   const premium = rows.find(r => r.aca || r.irmaa)
   const known = lots.length && lots.every(l => l.gain !== null)
   const gain = lots.reduce((n, lot) => n + (lot.gain ?? 0), 0)
-  const field = (key: keyof typeof taxDefaults, label: string, max?: number, min = 0) =>
-    <Field label={label} value={p[key]} money={max === undefined} min={min} max={max}
-      step={key === 'taxThrough' ? 1 : .1} onChange={n => change({ [key]: n })} />
+  const field = planFields(p, change)
   return <>
     <section className="fire-card">
       <h3>Where to draw first</h3>
@@ -89,9 +84,9 @@ export default function Tax({ plan: p, flows, data, today, change }: Props) {
       <div className="fire-grid">
         <Select label="Federal filing" value={String(p.taxJoint)} options={[{ value: '0', label: 'Single' }, { value: '1', label: 'Joint' }]}
           onChange={v => change({ taxJoint: Number(v) })} />
-        {field('taxState', 'Flat state rate (%)', 20)}
-        {field('taxWageRate', 'Deductions from gross wages (%)', 75)}
-        {field('taxGain', 'Opening gain / taxable savings (%)', 100, -500)}
+        {field('taxState', 'Flat state rate (%)')}
+        {field('taxWageRate', 'Deductions from gross wages (%)')}
+        {field('taxGain', 'Opening gain / taxable savings (%)')}
         {field('taxHarvest', 'Annual gain or loss harvest cap')}
         {field('taxAcaLimit', 'Household ACA income cutoff')}
       </div>
@@ -111,7 +106,7 @@ export default function Tax({ plan: p, flows, data, today, change }: Props) {
       <div className="fire-grid">
         {field('taxBasis', 'Roth principal accessible now')}
         {field('taxConvert', 'Annual Roth conversion target')}
-        {field('taxThrough', 'Last conversion age', 120, 18)}
+        {field('taxThrough', 'Last conversion age')}
         {field('taxRule55', 'Eligible employer balance today')}
         {field('taxSepp', 'First annual 72(t) payment')}
       </div>

@@ -1,17 +1,14 @@
-import type { Plan } from '@/engine/fire'
-import { claimingOptions, incomeCoverage, type incomeDefaults, pensionComparison } from '@/engine/fire-income'
+import type { Plan } from '@/engine/retirement/plan'
+import { claimingOptions, incomeCoverage, type incomeDefaults, pensionComparison } from '@/engine/retirement/income'
 import { Button, Checkbox, Money, usePrivacy } from '@/ui'
-import { Field } from './Fields'
+import { planFields } from './Fields'
 
 type Key = keyof typeof incomeDefaults
 
 export default function Income({ plan: p, change }: { plan: Plan; change: (patch: Partial<Plan>) => void }) {
   const hidden = usePrivacy()
   const couple = !!p.incCouple
-  const field = (key: Key, label: string, min = 0, max = 120, step = 1) =>
-    <Field label={label} value={p[key]} min={min} max={max} step={step} onChange={n => change({ [key]: n })} />
-  const money = (key: Key, label: string) =>
-    <Field label={label} value={p[key]} money onChange={n => change({ [key]: n })} />
+  const field = planFields(p, change)
   const toggle = (key: Key, label: string) =>
     <Checkbox label={label} checked={!!p[key]} onChange={v => change({ [key]: Number(v) })} />
   const { rows, survivorNeed, uninsured } = incomeCoverage(p)
@@ -24,14 +21,14 @@ export default function Income({ plan: p, change }: { plan: Plan; change: (patch
       <p>Annual amounts in today’s money. Enter gross benefits and net wages. Zero excludes a source.</p>
       {toggle('incCouple', 'Include a partner')}
       <div className="fire-grid">
-        {money('incSocial', 'Your benefit at 67')}
-        {field('incClaim', 'Your claim age', 62, 70)}
+        {field('incSocial', 'Your benefit at 67')}
+        {field('incClaim', 'Your claim age')}
         {couple && <>
-          {field('incPartnerAge', 'Partner age now', 18)}
-          {field('incPartnerRetire', 'Partner retirement age', 18)}
-          {money('incPartnerWages', 'Partner net wages')}
-          {money('incPartnerSocial', 'Partner benefit at 67')}
-          {field('incPartnerClaim', 'Partner claim age', 62, 70)}
+          {field('incPartnerAge', 'Partner age now')}
+          {field('incPartnerRetire', 'Partner retirement age')}
+          {field('incPartnerWages', 'Partner net wages')}
+          {field('incPartnerSocial', 'Partner benefit at 67')}
+          {field('incPartnerClaim', 'Partner claim age')}
         </>}
       </div>
       <p>US estimate with full retirement at 67. Compares total real payments through your age {p.end}, before taxes and investment returns.
@@ -54,11 +51,11 @@ export default function Income({ plan: p, change }: { plan: Plan; change: (patch
     <section className="fire-card">
       <h3>Your pension</h3>
       <div className="fire-grid">
-        {money('incPension', 'Annual pension')}
-        {field('incStart', 'Pension start age', 18)}
-        {field('incCola', 'Annual increase (%)', 0, 20, .1)}
-        {couple && field('incSurvivor', 'Survivor share (%)', 0, 100)}
-        {money('incLump', 'Lump sum at start')}
+        {field('incPension', 'Annual pension')}
+        {field('incStart', 'Pension start age')}
+        {field('incCola', 'Annual increase (%)')}
+        {couple && field('incSurvivor', 'Survivor share (%)')}
+        {field('incLump', 'Lump sum at start')}
       </div>
       {toggle('incTakeLump', 'Take taxable lump sum instead of annuity')}
       {p.incStart >= p.age ? <>
@@ -72,13 +69,13 @@ export default function Income({ plan: p, change }: { plan: Plan; change: (patch
       <p>Add only costs outside your regular budget. Medical costs apply per person from today, including working years.
         Enter your own ACA subsidy estimate; coverage switches at each person’s age 65.</p>
       <div className="fire-grid">
-        {money('incBridge', 'Before 65, including premiums')}
-        {money('incSubsidy', 'Pre-65 subsidy')}
-        {money('incMedicare', 'Medicare & other costs at 65+')}
-        {field('incMedicalRate', 'Medical inflation (%)', 0, 20, .1)}
-        {money('incCare', 'Your extra annual care cost')}
-        {field('incCareStart', 'Care starts at age', 18)}
-        {field('incCareYears', 'Years of care', 0, 100)}
+        {field('incBridge', 'Before 65, including premiums')}
+        {field('incSubsidy', 'Pre-65 subsidy')}
+        {field('incMedicare', 'Medicare & other costs at 65+')}
+        {field('incMedicalRate', 'Medical inflation (%)')}
+        {field('incCare', 'Your extra annual care cost')}
+        {field('incCareStart', 'Care starts at age')}
+        {field('incCareYears', 'Years of care')}
       </div>
       <p>Medical inflation applies to net costs and care, relative to general inflation.</p>
     </section>
@@ -89,8 +86,8 @@ export default function Income({ plan: p, change }: { plan: Plan; change: (patch
       {toggle('incPartnerDies', 'Partner dies first')}
       <div className="fire-grid">
         {field('incDeath', 'First death at your age (0 = off)')}
-        {money('incInsurance', 'First-death payout')}
-        {money('incPremium', 'Annual premium')}
+        {field('incInsurance', 'First-death payout')}
+        {field('incPremium', 'Annual premium')}
         {field('incTerm', 'Last insured age')}
       </div>
       {p.incDeath >= p.age && p.incDeath <= p.end

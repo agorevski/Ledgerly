@@ -1,8 +1,11 @@
 import { expect, test } from 'vitest'
-import type { Plan } from './fire'
-import { claimingOptions, incomeCoverage, incomeDefaults, incomePlan, pensionComparison } from './fire-income'
+import type { Plan } from './plan'
+import { claimingOptions, incomeCoverage, incomeDefaults, incomePlan, pensionComparison } from './income'
+import { riskDefaults } from './risk'
+import { taxDefaults } from './tax'
 
 const base: Plan = {
+  ...riskDefaults, ...taxDefaults, target: 90, manual: 0, includeTax: 0,
   ...incomeDefaults, age: 64, retire: 65, end: 66, year: 2026, wages: 10000,
   assets: 0, taxable: 0, deferred: 0, free: 0, unknown: 0,
   essential: 0, flex: 0, legacy: 0, mean: 0, volatility: 0, inflation: 0,

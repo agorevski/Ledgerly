@@ -1,13 +1,24 @@
 import { expect, it } from 'vitest'
-import type { Plan } from './fire'
-import { simulate } from './fire-sim'
+import type { Plan } from './plan'
+import { incomeDefaults } from './income'
+import { riskDefaults } from './risk'
+import { policies, simulate, successRate } from './simulation'
+import { taxDefaults } from './tax'
 
 const plan: Plan = {
+  ...incomeDefaults, ...riskDefaults, ...taxDefaults, target: 90, manual: 0, includeTax: 0,
   age: 60, retire: 60, end: 62, year: 2026, assets: 30000, taxable: 30000, free: 0, deferred: 0, unknown: 0,
   essential: 6000, flex: 4000, legacy: 0, wages: 0, mean: 0, inflation: 0, volatility: 0,
   policy: 0, rate: 4, floor: 80, ceiling: 120,
 }
 const flows = Array.from({ length: 3 }, () => ({ income: 0, cost: 0 }))
+
+it('screens the same paths and ending wealth goal as the detailed projection', () => {
+  for (const policy of policies.keys()) {
+    const input = { ...plan, policy, volatility: 24, legacy: 1500 }
+    expect(successRate(input, flows, 300)).toBe(simulate(input, flows, 300).success)
+  }
+})
 
 it('replays from the current age with withdrawals before returns, without extending short histories', () => {
   const earlyLoss = simulate(plan, flows, 2000, [-50, 100, 0])

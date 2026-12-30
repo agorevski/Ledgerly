@@ -1,3 +1,5 @@
+import type { RetirementAssumptions } from './retirement'
+
 /** Integer minor units (cents). Never store money as a float. */
 export type Cents = number
 /** Local calendar date, YYYY-MM-DD. */
@@ -264,7 +266,7 @@ export interface RetirementPlan {
   id: string
   name: string
   year: number
-  assumptions: Record<string, number>
+  assumptions: Partial<RetirementAssumptions>
   events: { name: string; start: number; end: number; amount: Cents }[]
   returns: number[]
 }

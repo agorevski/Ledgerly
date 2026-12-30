@@ -1,4 +1,5 @@
 import { daysInMonth } from './dates'
+import { retirementProblem } from './retirement'
 import {
   ACCENTS, ACCOUNT_KINDS, ACTIVITY_KINDS, ASSET_CLASSES, CONTRIBUTION_SOURCES, EXPOSURE_DIMENSIONS, FREQUENCIES, GOAL_SCENES, SECURITY_KINDS,
   TAX_TREATMENTS, TX_CLASSES, TX_STATUSES, TX_TYPES, WEIGHT_SLACK, type ExposureDimension, type TableName, type Tables,
@@ -88,12 +89,17 @@ const scenarioItem: Check = (v) => {
 
 const percentLimit: Check = (v) => (v === null || (typeof v === 'number' && v > 0 && v <= 100) ? null : 'a percentage from 0 to 100, or null')
 const age: Check = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 120 ? null : 'an age from 0 to 120'
+const eventFields = shape({ name: str, start: age, end: age, amount: cents })
 const retirementPlan = shape({
   id, name: id,
   year: (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1900 && v <= 9999 ? null : 'a calendar year',
-  assumptions: (v) => isObj(v) && Object.values(v).every((n) => typeof n === 'number' && Math.abs(n) <= Number.MAX_SAFE_INTEGER)
-    ? null : 'numeric plan assumptions',
-  events: list(shape({ name: str, start: age, end: age, amount: cents })),
+  assumptions: (v) => isObj(v) ? retirementProblem(v) : 'an object of retirement assumptions',
+  events: list((v) => {
+    const problem = eventFields(v)
+    if (problem) return problem
+    const { start, end } = v as { start: number; end: number }
+    return start > end ? 'an event ending at or after its start' : null
+  }),
   returns: (v) => Array.isArray(v) && v.length <= 500 && v.every((r) => typeof r === 'number' && r >= -100 && r <= 1000)
     ? null : 'up to 500 annual returns from -100 to 1000 percent',
 })

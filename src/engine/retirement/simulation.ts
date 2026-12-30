@@ -1,5 +1,5 @@
 import { stocks, treasuries, startYear } from '@/data/retirement-returns'
-import type { Plan, YearFlow } from './fire'
+import type { Plan, YearFlow } from './plan'
 
 export const policies = ['Fixed real', 'Percentage of portfolio', 'Variable percentage (VPW)', 'Guardrails', 'Floor and ceiling']
 
@@ -74,6 +74,14 @@ function nextTarget(p: Plan, previous: number, assets: number, netIncome: number
 
 /** Cash flows precede each year's return. A replay requires one return per year and never wraps. */
 export function simulate(plan: Plan, flows: YearFlow[], trials = 2000, history?: number[]) {
+  return runPaths(plan, flows, trials, history, true)
+}
+
+export function successRate(plan: Plan, flows: YearFlow[], trials = 2000) {
+  return runPaths(plan, flows, trials, undefined, false).success
+}
+
+function runPaths(plan: Plan, flows: YearFlow[], trials: number, history: number[] | undefined, detailed: boolean) {
   const horizon = plan.end - plan.age + 1
   if (history && history.length < horizon) throw new RangeError('Provide a historical return for every year of the plan.')
   const count = history || !plan.volatility ? 1 : Math.max(1, Math.floor(trials))
@@ -85,12 +93,13 @@ export function simulate(plan: Plan, flows: YearFlow[], trials = 2000, history?:
     // Beginning-of-year annuity payment that exhausts the balance at the assumed real return.
     const vpw = remaining === 1 ? 1 : realRate <= -1 ? 0 : realRate === 0 ? 1 / remaining
       : realRate / ((1 + realRate) * -Math.expm1(-remaining * Math.log1p(realRate)))
-    return { age, vpw, wealth: new Float64Array(count), spending: new Float64Array(count) }
+    return { age, vpw, wealth: detailed ? new Float64Array(count) : null, spending: detailed ? new Float64Array(count) : null }
   })
   const failureAges: number[] = []
   const gaps: number[] = []
   let spendingFailures = 0
   let legacyFailures = 0
+  let failures = 0
   let capped = false
   function cents(n: number) {
     if (n <= Number.MAX_SAFE_INTEGER) return n
@@ -113,27 +122,31 @@ export function simulate(plan: Plan, flows: YearFlow[], trials = 2000, history?:
       }
       const nominal = history ? history[i] : plan.mean + plan.volatility * normal()
       assets = cents(Math.round(Math.max(0, balance) * Math.max(0, 100 + nominal) / (100 + plan.inflation)))
-      year.wealth[trial] = assets
-      year.spending[trial] = target
+      if (year.wealth && year.spending) {
+        year.wealth[trial] = assets
+        year.spending[trial] = target
+      }
     }
     if (firstGap !== null) spendingFailures++
     if (assets < plan.legacy) {
       legacyFailures++
       gap = cents(gap + (plan.legacy - assets))
     }
-    if (gap) {
+    if (gap) failures++
+    if (gap && detailed) {
       failureAges.push(firstGap ?? plan.end)
       gaps.push(gap)
     }
   }
-  const rows = years.map(({ age, wealth, spending }) => {
+  const rows = years.flatMap(({ age, wealth, spending }) => {
+    if (!wealth || !spending) return []
     wealth.sort()
     spending.sort()
-    return { age, low: percentile(wealth, 0.1), median: percentile(wealth), high: percentile(wealth, 0.9), spend: percentile(spending) }
+    return [{ age, low: percentile(wealth, 0.1), median: percentile(wealth), high: percentile(wealth, 0.9), spend: percentile(spending) }]
   })
   return {
     rows, capped,
-    success: 100 * (count - gaps.length) / count,
+    success: 100 * (count - failures) / count,
     spendingFailure: 100 * spendingFailures / count,
     legacyFailure: 100 * legacyFailures / count,
     failureAge: gaps.length ? percentile(failureAges.sort(ascending)) : null,

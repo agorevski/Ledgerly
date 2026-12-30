@@ -1,4 +1,5 @@
 .fire-toolbar { align-items: end }
+.fire-private input:not(:focus) { filter: blur(max(6px, .35em)) }
 .fire-toolbar .field { flex: 1 1 190px; max-width: 350px }
 .fire-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border) }
 .fire-tabs a { padding: 10px 13px; font-weight: 500; border-bottom: 2px solid transparent; color: var(--text-2) }

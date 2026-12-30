@@ -117,9 +117,14 @@ export const loadKnown = async (batch: SourceBatch, source: ImportSource, data: 
     keep(await recordsBy('targetId', targets.filter((id) => held.has(id)), HOLDINGS))
   }
   // Counts stated earlier must keep holding when activity of the same securities arrives, changes or goes away.
-  const holdings = new Set(targets.flatMap((id) => data.activities.find((a) => a.id === id)?.holdingId ?? []))
+  const byActivity = new Map<string, string | undefined>()
+  if (targets.length) for (const a of data.activities) {
+    if (!byActivity.has(a.id)) byActivity.set(a.id, a.holdingId)
+  }
+  const holdings = new Set(targets.flatMap((id) => byActivity.get(id) ?? []))
   const securities = new Map([...batch.activities, ...(since ? batch.holdings : [])].flatMap((a) => (a.security ? [[JSON.stringify([a.security.symbol, a.security.cusip, a.security.isin, a.security.name]), a.security] as const] : [])))
-  for (const s of securities.values()) for (const id of new Set(data.holdings.map((h) => h.accountId))) {
+  const holdingAccounts = new Set(securities.size ? data.holdings.map((h) => h.accountId) : [])
+  for (const s of securities.values()) for (const id of holdingAccounts) {
     const h = findHolding(s, id, data.holdings, data.securities)
     if (h) holdings.add(h.id)
   }

@@ -7,7 +7,7 @@ import { detectRecurring, isDismissed, isFinished, monthlyEquivalent, recurringB
 import { Badge, Button, Card, EmptyState, FREQUENCY_LABELS, IconButton, LinkButton, Menu, MerchantAvatar, Money, Segmented, Stat, useMoneyText } from '@/ui'
 import { completeOccurrence, endRecurring, ignoreSuggestion, pauseRecurring, restoreSuggestions, resumeRecurring, skipOccurrence } from '@/app/recurring'
 import { confirmDelete, DetailDialog } from './DetailDialog'
-import { groupOf, priceHistory, statuses, yearlyCost, type Group, type SeriesStatus } from './logic'
+import { groupOf, priceHistories, statuses, yearlyCost, type Group, type PriceHistory, type SeriesStatus } from './logic'
 import { PayDialog } from '@/app/PayDialog'
 import { RecurringDialog, type RecurringDialogProps } from '@/app/RecurringDialog'
 import { StatusBadge } from './StatusBadge'
@@ -27,6 +27,7 @@ export default function RecurringPage() {
   const [allFound, setAllFound] = useState(false)
 
   const status = useMemo(() => statuses(data, today), [data, today])
+  const histories = useMemo(() => priceHistories(data.recurring, data.transactions, today), [data.recurring, data.transactions, today])
   const totals = useMemo(() => recurringTotals(data), [data])
   const found = useMemo(() => detectRecurring(data, today), [data, today])
   const dismissed = new Set(data.settings.dismissed)
@@ -44,7 +45,7 @@ export default function RecurringPage() {
   const add = () => setForm(show === 'all' ? {} : { defaults: { type: show === 'income' ? 'income' : show === 'transfer' ? 'transfer' : 'expense', isSubscription: show === 'subscription' } })
   const pay = (item: Recurring) => { const next = status.get(item.id)?.next; if (next) setPaying({ item, due: next }) }
 
-  const rowProps = { show: show === 'all' ? null : show, data, today, status, onEdit: (item: Recurring) => setForm({ item }), onPay: pay }
+  const rowProps = { show: show === 'all' ? null : show, data, today, status, histories, onEdit: (item: Recurring) => setForm({ item }), onPay: pay }
   return (
     <div className="page rec-page">
       {data.recurring.length > 0 && (
@@ -110,7 +111,7 @@ export default function RecurringPage() {
         </Card>
       )}
 
-      {open && <DetailDialog item={open} status={status.get(open.id)!} onPay={() => pay(open)} onEdit={() => setForm({ item: open })} onClose={close} />}
+      {open && <DetailDialog item={open} status={status.get(open.id)!} history={histories.get(open.id)!} onPay={() => pay(open)} onEdit={() => setForm({ item: open })} onClose={close} />}
       {form && <RecurringDialog {...form} onClose={() => setForm(null)} />}
       {paying && <PayDialog item={paying.item} due={paying.due} canSkip onClose={() => setPaying(null)} />}
     </div>
@@ -132,14 +133,15 @@ function SuggestionRow({ s, onAccept }: { s: Suggestion; onAccept: () => void })
   )
 }
 
-function Row({ r, show, data, today, status, onEdit, onPay }: {
+function Row({ r, show, data, today, status, histories, onEdit, onPay }: {
+  histories: Map<string, PriceHistory>
   r: Recurring; show: Group | null; data: LedgerData; today: string; status: Map<string, SeriesStatus>; onEdit: (r: Recurring) => void; onPay: (r: Recurring) => void
 }) {
   const s = status.get(r.id)!
   const running = s.next !== null
   const category = data.categories.find((c) => c.id === r.categoryId)?.name
   const account = (id?: string) => data.accounts.find((a) => a.id === id)?.name
-  const history = useMemo(() => priceHistory(data.transactions, r.id, today), [data.transactions, r.id, today])
+  const history = histories.get(r.id)!
   // Bills that vary every time are not price changes worth pointing at.
   const change = history.changes.length <= Math.max(2, history.payments.length / 6) ? history.changes.at(-1) : undefined
   const income = r.type === 'income'
@@ -175,7 +177,7 @@ function Row({ r, show, data, today, status, onEdit, onPay }: {
             !running && { label: r.paused ? 'Resume' : 'Restart', icon: <Play size={16} />, onSelect: () => resumeRecurring(r.id) },
             (running || r.paused) && { label: 'End', icon: <SquareX size={16} />, onSelect: () => endRecurring(r.id) },
             'separator',
-            { label: 'Delete', icon: <Trash2 size={16} />, tone: 'danger', onSelect: () => void confirmDelete(r, data.transactions.filter((t) => t.recurringId === r.id).length) },
+            { label: 'Delete', icon: <Trash2 size={16} />, tone: 'danger', onSelect: () => void confirmDelete(r, history.linked) },
           ]}
         />
       </div>

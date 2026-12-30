@@ -1,4 +1,5 @@
-import type { Plan, YearFlow } from './fire'
+import type { Plan, YearFlow } from './plan'
+import { householdTimeline } from './household'
 
 export const taxDefaults = {
   taxOrder: 0, taxJoint: 0, taxState: 0, taxGain: 0, taxBasis: 0,
@@ -47,10 +48,26 @@ function surcharge(magi: number, joint: boolean) {
 
 type Flow = YearFlow & { social?: number; ordinary?: number }
 
-/** Deterministic start-of-year cash flows, followed by the plan's mean real return. */
-export function taxPlan(plan: Plan, flows: Flow[]) {
-  const p: Plan = { ...taxDefaults, ...plan }
+function taxYears(p: Plan, flows: Flow[], { years, death } = householdTimeline(p, flows.length)) {
   const wageRate = min(75, positive(p.taxWageRate))
+  const subsidy = min(p.incBridge ?? 0, p.incSubsidy ?? 0)
+  return flows.map((flow, i) => {
+    const { age, retired, wages, medicare, bridge, medicalFactor } = years[i]
+    const joint = !!p.taxJoint && i <= death
+    const gross = round(wages / (1 - wageRate / 100))
+    const social = flow.social ?? 0
+    const pension = flow.ordinary ?? positive((flow.benefits ?? 0) - social)
+    const credit = round(bridge * subsidy * medicalFactor)
+    return { flow, age, retired, joint, gross, social, pension, medicare, credit }
+  })
+}
+
+/** Deterministic start-of-year cash flows, followed by the plan's mean real return. */
+export function taxPlan(plan: Plan, flows: Flow[], household?: ReturnType<typeof householdTimeline>) {
+  return projectTax(plan, taxYears(plan, flows, household))
+}
+
+function projectTax(p: Plan, years: ReturnType<typeof taxYears>) {
   const birth = p.year - p.age
   const rmdAge = birth >= 1960 ? 75 : birth >= 1951 ? 73 : birth >= 1949 ? 72 : 71
   const inflation = 1 + p.inflation / 100
@@ -62,24 +79,10 @@ export function taxPlan(plan: Plan, flows: Flow[]) {
   let loss = 0
   const ladder: number[] = []
   const history: { magi: number; joint: boolean }[] = []
-  const rows = flows.map((flow, i) => {
-    const age = p.age + i
-    const retired = age >= p.retire
-    const survivor = p.incCouple && p.incDeath >= p.age && age >= p.incDeath
-    const joint = !!p.taxJoint && !(survivor && age > p.incDeath)
-    const alive = !survivor || !!p.incPartnerDies
-    const partner = p.incCouple && (!survivor || !p.incPartnerDies)
-    const other = p.incPartnerAge + i
-    const wages = (alive && !retired ? p.wages : 0) + (partner && other < p.incPartnerRetire ? p.incPartnerWages : 0)
-    const gross = round(wages / (1 - wageRate / 100))
-    const social = flow.social ?? 0
-    const pension = flow.ordinary ?? positive((flow.benefits ?? 0) - social)
-    const medicare = Number(alive && age >= 65) + Number(!!partner && other >= 65)
-    const bridge = Number(alive && age < 65) + Number(!!partner && other < 65)
+  const rows = years.map((year, i) => {
+    const { flow, age, retired, joint, gross, social, pension, medicare, credit } = year
     const lookback = history[i - 2]
     const irmaa = p.taxIrmaa && medicare ? lookback ? medicare * surcharge(lookback.magi, lookback.joint) : null : 0
-    const subsidy = min(p.incBridge ?? 0, p.incSubsidy ?? 0)
-    const credit = round(bridge * subsidy * ((100 + (p.incMedicalRate ?? p.inflation)) / (100 + p.inflation)) ** i)
     const rmd = age >= rmdAge ? round(deferred / divisors[Math.max(0, age - 72)]) : 0
     const seppDue = retired && p.retire < 60 && age < Math.max(60, p.retire + 5)
       ? round(p.taxSepp / inflation ** (age - p.retire)) : 0
@@ -170,18 +173,19 @@ export function taxPlan(plan: Plan, flows: Flow[]) {
   return { rows, rmdAge, total: rows.reduce((n, row) => n + row.tax, 0), net: rows.at(-1)?.net }
 }
 
-export function compareTax(plan: Plan, flows: Flow[]) {
-  const selected = plan.taxConvert ?? 0
-  const cap = positive(plan.taxCompareMax ?? taxDefaults.taxCompareMax)
+export function compareTax(p: Plan, flows: Flow[]) {
+  const years = taxYears(p, flows)
+  const selected = p.taxConvert
+  const cap = positive(p.taxCompareMax)
   const amounts = new Set([selected, 0, round(cap / 2), cap])
   const scenarios = [...amounts].flatMap(taxConvert => drawOrders.map((_, taxOrder) => {
     const patch = { taxConvert, taxOrder }
-    const result = taxPlan({ ...plan, ...patch }, flows)
+    const result = projectTax({ ...p, ...patch }, years)
     const miss = result.rows.find(r => r.gap || r.shortfall || r.missedSepp)
     const converted = result.rows.reduce((sum, r) => sum + r.conversion, 0)
     const premiums = result.rows.reduce((sum, r) => sum + r.aca + (r.irmaa ?? 0), 0)
     const funded = !miss && result.net !== undefined && result.net >= 0
-    const current = taxConvert === selected && taxOrder === (plan.taxOrder ?? 0)
+    const current = taxConvert === selected && taxOrder === p.taxOrder
     return { ...result, patch, current, miss, converted, premiums, funded }
   }))
   return scenarios.sort((a, b) => Number(b.funded) - Number(a.funded)

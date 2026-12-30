@@ -19,6 +19,33 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } })
 })
 
+test('only looked-up symbols are converted, and unchanged figures keep their cache and version', async () => {
+  vi.resetModules()
+  const convert = vi.spyOn(await import('./exposure-format'), 'profileOf')
+  try {
+    const a = await import('./exposure')
+    const { refreshReferences } = await import('./exposure-live')
+    const refresh = async (over: Partial<FundFile>) => {
+      vi.stubGlobal('fetch', reply({ files: [fund('PLAN-1', over), fund('PLAN-2')], problems: [] }))
+      await refreshReferences(DAY)
+    }
+    await refresh({ companies: { A: 0.2, B: 0.4 } })
+    expect(convert).not.toHaveBeenCalled()
+    const version = a.referencesVersion()
+    const first = a.findReference('plan-1')!
+    expect(first.expenseRatio).toBeUndefined()
+    first.companies!.length = 0
+    await refresh({ name: 'Renamed', companies: { B: 0.4, A: 0.2 } })
+    expect(a.referencesVersion()).toBe(version)
+    expect(a.findReference('PLAN-1')?.companies).toHaveLength(2)
+    expect(convert).toHaveBeenCalledTimes(1)
+    await refresh({ companies: { B: 0.4, A: 0.2 }, expenseRatio: 0 })
+    expect(a.referencesVersion()).toBe(version + 1)
+    expect(a.findReference('PLAN-1')?.expenseRatio).toBe(0)
+    expect(convert).toHaveBeenCalledTimes(2)
+  } finally { convert.mockRestore() }
+})
+
 test('a live read wins over a newer built-in copy, and comes back on the next visit without the server', async () => {
   const a = await visit()
   const heard = vi.fn()

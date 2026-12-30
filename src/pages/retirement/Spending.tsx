@@ -1,8 +1,10 @@
 import { useMemo } from 'react'
-import type { Plan, YearFlow } from '@/engine/fire'
-import { policies, simulate, spendingBounds } from '@/engine/fire-sim'
+import type { Plan } from '@/engine/retirement/plan'
+import { policies, spendingBounds } from '@/engine/retirement/simulation'
+import type { Projection } from '@/engine/retirement/projection'
+import { useScenario } from './useScenario'
 import { Card, Money, Select, Stat } from '@/ui'
-import { Field } from './Fields'
+import { planFields } from './Fields'
 
 const descriptions = [
   'Keep essential and flexible spending constant in today’s money.',
@@ -14,12 +16,14 @@ const descriptions = [
 
 const monthly = (annual: number) => Math.round(annual / 12)
 
-export default function Spending({ plan, flows, actual, change }: {
-  plan: Plan; flows: YearFlow[]; actual: number | null; change: (patch: Partial<Plan>) => void
+export default function Spending({ projection, actual, change }: {
+  projection: Projection; actual: number | null; change: (patch: Partial<Plan>) => void
 }) {
-  const results = useMemo(() => policies.map((_, policy) => simulate({ ...plan, policy }, flows)), [plan, flows])
+  const { plan, result: selected } = projection
+  const field = planFields(plan, change)
+  const answer = useScenario(useMemo(() => ({ kind: 'policies' as const, projection }), [projection]))
+  const results = answer?.kind === 'policies' ? answer.results : []
   const first = plan.retire - plan.age
-  const selected = results[plan.policy]
   const target = selected.rows[first].spend
   const { lower, upper } = spendingBounds(plan)
   const reference = plan.essential + plan.flex
@@ -29,9 +33,9 @@ export default function Spending({ plan, flows, actual, change }: {
       <div className="fire-grid">
         <Select label="Withdrawal policy" value={String(plan.policy)}
           options={policies.map((label, i) => ({ label, value: String(i) }))} onChange={(v) => change({ policy: Number(v) })} />
-        <Field label="Reference withdrawal rate (%)" value={plan.rate} max={100} step={0.1} onChange={(rate) => change({ rate })} />
-        <Field label="Lower bound (% of budget)" value={plan.floor} max={100} onChange={(floor) => change({ floor })} />
-        <Field label="Upper bound (% of budget)" value={plan.ceiling} min={100} max={500} onChange={(ceiling) => change({ ceiling })} />
+        {field('rate', 'Reference withdrawal rate (%)')}
+        {field('floor', 'Lower bound (% of budget)')}
+        {field('ceiling', 'Upper bound (% of budget)')}
       </div>
       <p>{descriptions[plan.policy]}</p>
       <p className="hint">Until retirement, all rules use your full living budget. Afterward, essentials remain a minimum target even if assets run out. Separate costs reduce net income; one-time income can raise percentage-based spending. The reference rate does not affect Fixed real or VPW.</p>
@@ -54,6 +58,7 @@ export default function Spending({ plan, flows, actual, change }: {
       <p className="hint">Targets are not guaranteed income. Bounds are guides unless you choose Floor and ceiling. The recorded average divides the last 12 months of ledger expenses by 12, even with partial records. It may include costs modeled separately from this budget.</p>
     </Card>
     <Card title="Compare policies" className="stack-sm">
+      {!results.length && <p role="status">Comparing policies…</p>}
       <div className="fire-scroll">
         <table className="fire-table">
           <thead><tr><th>Rule</th><th>Success</th><th>Monthly at {plan.retire}</th><th>Monthly at {plan.end}</th><th>Ending wealth</th><th>First gap age</th></tr></thead>

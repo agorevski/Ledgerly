@@ -1,8 +1,10 @@
-import { readReturns, type Plan } from '@/engine/fire'
+import { readReturns, type Plan } from '@/engine/retirement/plan'
 import type { RetirementPlan } from '@/core/types'
 import { Button, Card, Money, Switch, TextArea, TextField } from '@/ui'
-import { Field } from './Fields'
-import type { Snapshot } from './projection'
+import { Field, planFields } from './Fields'
+import type { Snapshot } from '@/engine/retirement/projection'
+
+const balances = { taxable: 'Taxable and cash', deferred: 'Tax-deferred', free: 'Tax-free', unknown: 'Tax status unknown' }
 
 export function Lifetime({ plan, draft, snapshot, change, edit, usd, history, setHistory }: {
   plan: Plan; draft: RetirementPlan; snapshot: Snapshot; change: (patch: Partial<Plan>) => void
@@ -10,24 +12,21 @@ export function Lifetime({ plan, draft, snapshot, change, edit, usd, history, se
   history: string | null; setHistory: (text: string) => void
 }) {
   const parsed = history === null ? draft.returns : readReturns(history)
-  const field = (key: string, label: string, max = 120, min = 0, step = 1) =>
-    <Field {...{ label, min, max, step }} value={plan[key]} onChange={(n) => change({ [key]: n })} />
-  const amount = (key: string, label: string) =>
-    <Field money label={label} value={plan[key]} onChange={(n) => change({ [key]: n })} />
+  const field = planFields(plan, change)
   const event = (index: number, patch: Partial<RetirementPlan['events'][number]>) =>
     edit({ events: draft.events.map((item, i) => i === index ? { ...item, ...patch } : item) })
   return <>
     <Card className="stack-sm" title="Lifetime plan">
       <p>Use annual amounts in today’s money. Ages and market assumptions are examples until you change them. Retirement is the first year without your wages.</p>
       <div className="fire-grid">
-        {field('age', 'Current age', 119, 18)}
-        {field('retire', 'Retire at', 120, 18)}
-        {field('end', 'Plan through age', 120, 18)}
-        {amount('wages', 'Annual take-home pay')}
-        {amount('essential', 'Essential spending')}
-        {amount('flex', 'Flexible spending')}
-        {amount('legacy', 'Minimum ending wealth')}
-        {field('target', 'Target success (%)', 100, 1)}
+        {field('age', 'Current age')}
+        {field('retire', 'Retire at')}
+        {field('end', 'Plan through age')}
+        {field('wages', 'Annual take-home pay')}
+        {field('essential', 'Essential spending')}
+        {field('flex', 'Flexible spending')}
+        {field('legacy', 'Minimum ending wealth')}
+        {field('target', 'Target success (%)')}
       </div>
       <p className="hint">Start with recorded expenses, net of refunds. Split them into essentials and extras. Include debt service and remove costs you model separately, such as healthcare. Exclude investment income already in total returns.</p>
       {snapshot.actual !== null && <div className="row-wrap">Recorded over the last 12 months: <Money value={snapshot.actual} />
@@ -36,16 +35,16 @@ export function Lifetime({ plan, draft, snapshot, change, edit, usd, history, se
     <Card className="stack-sm" title="Starting balances">
       <Switch label="Use custom balances instead of live accounts" checked={!!plan.manual}
         onChange={(on) => change({ manual: Number(on), ...(on && snapshot.buckets) })} />
-      <div className="fire-grid">{Object.entries({ taxable: 'Taxable and cash', deferred: 'Tax-deferred', free: 'Tax-free', unknown: 'Tax status unknown' }).map(([key, label]) =>
-        <div key={key}>{plan.manual ? amount(key, label) : <>{label}<br /><Money value={plan[key]} /></>}</div>)}</div>
+      <div className="fire-grid">{(Object.keys(balances) as (keyof typeof balances)[]).map((key) =>
+        <div key={key}>{plan.manual ? field(key, balances[key]) : <>{balances[key]}<br /><Money value={plan[key]} /></>}</div>)}</div>
       <p className="hint">Live balances include positive cash, savings, checking and investment accounts. Property, debts and {snapshot.excluded} archived or other-currency accounts are excluded. Risk and lot details always use live holdings.</p>
       {snapshot.debt > 0 && <p>Balances owed: <Money value={snapshot.debt} />. Budget for repayments or add a dated expense below.</p>}
     </Card>
     <Card className="stack-sm" title="Market assumptions">
       <div className="fire-grid">
-        {field('mean', 'Nominal return after fees (%)', 30, -25, 0.1)}
-        {field('volatility', 'Annual volatility (%)', 60, 0, 0.1)}
-        {field('inflation', 'Inflation (%)', 25, -5, 0.1)}
+        {field('mean', 'Nominal return after fees (%)')}
+        {field('volatility', 'Annual volatility (%)')}
+        {field('inflation', 'Inflation (%)')}
       </div>
       {usd && <Switch label="Include estimated US withdrawal taxes in projections" checked={!!plan.includeTax} onChange={(on) => change({ includeTax: Number(on) })} />}
       <p className="hint">Use the Tax tab to review assumptions. The simulation uses one projected tax schedule, not a separate tax calculation for each market path.</p>

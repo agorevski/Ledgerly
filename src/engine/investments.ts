@@ -344,14 +344,37 @@ export interface CashDuplicate { entry: Entry; transactionId: string }
  */
 export const cashDuplicates = (data: LedgerData, accountId?: string): CashDuplicate[] => {
   const used = new Set<string>()
-  const ids = investmentIds(data, accountId)
-  const candidates = data.transactions.filter((t) => ids.includes(t.accountId) || (t.toAccountId && ids.includes(t.toAccountId)))
-  return bookRows(investmentBook(data)).filter((e) => ids.includes(e.accountId)).flatMap((entry) => {
+  const ids = new Set(investmentIds(data, accountId))
+  const buckets = new Map<string, number[]>()
+  const key = (id: string, amount: Cents, date: ISODate) => `${id}:${amount}:${date}`
+  // Store indices backwards so the earliest unused transaction is at the end of each stack.
+  for (let i = data.transactions.length - 1; i >= 0; i--) {
+    const t = data.transactions[i]
+    for (const id of [t.accountId, t.toAccountId]) {
+      if (!id || !ids.has(id)) continue
+      const amount = txEffect(t, id)
+      if (!amount) continue
+      const k = key(id, amount, t.date)
+      const bucket = buckets.get(k)
+      if (bucket) bucket.push(i)
+      else buckets.set(k, [i])
+    }
+  }
+  const first = (id: string, amount: Cents, date: ISODate) => {
+    const bucket = buckets.get(key(id, amount, date))
+    // A transfer may already have matched on its other side.
+    while (bucket?.length && used.has(data.transactions[bucket.at(-1)!].id)) bucket.pop()
+    return bucket?.at(-1) ?? Infinity
+  }
+  return bookRows(investmentBook(data)).filter((e) => ids.has(e.accountId)).flatMap((entry) => {
     const amount = entry.cash || (entry.kind === 'reinvest' ? entry.cost ?? 0 : 0)
-    const match = amount && candidates.filter((t) => !used.has(t.id) && txEffect(t, entry.accountId) === amount && Math.abs(diffDays(t.date, entry.date)) <= 3)
-      .sort((a, b) => Math.abs(diffDays(a.date, entry.date)) - Math.abs(diffDays(b.date, entry.date)))[0]
-    if (!match) return []
-    used.add(match.id)
-    return [{ entry, transactionId: match.id }]
+    if (!amount) return []
+    const at = (offset: number) => first(entry.accountId, amount, offset ? addDays(entry.date, offset) : entry.date)
+    let index = at(0)
+    for (let days = 1; index === Infinity && days <= 3; days++) index = Math.min(at(-days), at(days))
+    if (index === Infinity) return []
+    const transactionId = data.transactions[index].id
+    used.add(transactionId)
+    return [{ entry, transactionId }]
   })
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { compareSales, diversify, rebalance, reserveLadder, riskDefaults, riskSnapshot, stressPortfolio } from './fire-risk'
-import { account, ledger } from './fixtures'
+import { compareSales, diversify, rebalance, reserveLadder, riskDefaults, riskSnapshot, stressPortfolio } from './risk'
+import { account, ledger } from '../fixtures'
 
 const today = '2026-04-01'
 const plan = { ...riskDefaults, essential: 2000, flex: 1000, legacy: 9000 }

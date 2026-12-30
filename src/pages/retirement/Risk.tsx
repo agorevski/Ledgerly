@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { pct } from '@/core/money'
 import type { LedgerData } from '@/core/types'
-import type { Plan, YearFlow } from '@/engine/fire'
-import { compareSales, diversify, rebalance, reserveLadder, riskSnapshot, stressPortfolio, type riskDefaults } from '@/engine/fire-risk'
+import type { Plan, YearFlow } from '@/engine/retirement/plan'
+import { compareSales, diversify, rebalance, reserveLadder, riskSnapshot, stressPortfolio } from '@/engine/retirement/risk'
 import { Money, Select } from '@/ui'
-import { Field } from './Fields'
+import { planFields } from './Fields'
 
 interface Props {
   plan: Plan
@@ -25,26 +25,33 @@ function Table({ headers, children }: { headers: string[]; children: ReactNode }
 const treatment = { taxable: 'Taxable', 'tax-deferred': 'Tax-deferred', 'tax-free': 'Tax-free' }
 const amount = (value: number | null) => value === null ? 'Unknown' : <Money value={value} />
 
+export function Allocation({ plan, change }: Pick<Props, 'plan' | 'change'>) {
+  const field = planFields(plan, change)
+  return <div className="fire-grid">{field('riskStocks', 'Stocks %')}{field('riskBonds', 'Bonds %')}</div>
+}
+
 export default function Risk({ plan, flows, data, today, change, stressed }: Props) {
   const snap = useMemo(() => riskSnapshot(data, today), [data, today])
   const [selected, setSelected] = useState('')
   const { total, held, accounts, amounts, debts, unpriced } = snap
   const mix = rebalance(snap, plan)
-  const stress = stressPortfolio(snap, plan)
+  const stress = useMemo(() => {
+    const { complete, strategies } = stressPortfolio(snap, plan)
+    return { complete, strategies: strategies.map((s) => ({ ...s, success: complete ? stressed(s.loss) : null })) }
+  }, [snap, plan, stressed])
   const candidates = held.filter(p => p.value > 0 && p.holding.assetClass !== 'cash')
   const position = candidates.find(p => p.holding.id === selected) ?? candidates[0]
   const account = position && accounts.get(position.holding.accountId)
   const sales = position ? diversify(position, account?.taxTreatment, total, plan) : []
   const ladder = reserveLadder(plan, flows)
-  const field = (key: keyof typeof riskDefaults, label: string, max = 100, min = 0) =>
-    <Field label={label} value={plan[key]} min={min} max={max} step={max === 100 ? 0.1 : 1} onChange={n => change({ [key]: n })} />
+  const field = planFields(plan, change)
   const reserve = <section className="fire-card">
     <h2>Treasury vs. TIPS ladder</h2>
     <p>Size one maturity per retirement year for essentials plus modeled costs less income. Flexible spending is excluded. Reserve years also sets the cash buffer above.</p>
     <div className="fire-grid">
-      {field('riskReserveYears', 'Reserve years', 30)}
-      {field('riskNominalYield', 'Treasury nominal yield %', 100, -5)}
-      {field('riskRealYield', 'TIPS real yield %', 100, -5)}
+      {field('riskReserveYears', 'Reserve years')}
+      {field('riskNominalYield', 'Treasury nominal yield %')}
+      {field('riskRealYield', 'TIPS real yield %')}
     </div>
     {!ladder ? <p>Set reserve years above zero and complete the projection to size the ladder.</p> : <>
       <p>Needed today: {amount(ladder.treasury)} in nominal Treasuries or {amount(ladder.tips)} in inflation-protected Treasuries (TIPS).</p>
@@ -77,8 +84,7 @@ export default function Risk({ plan, flows, data, today, change, stressed }: Pro
       </Table>
       <h3>Rebalance stocks, bonds and cash</h3>
       <p>Cash takes the remainder. Property, crypto and other holdings stay untouched.</p>
-      <div className="fire-grid">{field('riskStocks', 'Stocks %')}{field('riskBonds', 'Bonds %')}</div>
-      {plan.riskStocks + plan.riskBonds > 100 && <p role="alert">Targets cannot exceed 100% combined.</p>}
+      <Allocation {...{ plan, change }} />
       {mix && <>
         <Table headers={['Asset', 'Current mix', 'Current value', 'Target', 'Change']}>
           {mix.rows.map(row => <tr key={row.key}>
@@ -108,7 +114,7 @@ export default function Risk({ plan, flows, data, today, change, stressed }: Pro
       <Table headers={['Strategy', 'Cash after shift', 'Reserve shortfall', 'Shock loss', 'Retirement success']}>
         {stress.strategies.map(s => <tr key={s.label}>
           <th>{s.label}</th><td>{amount(s.reserve)}</td><td>{amount(s.shortfall)}</td><td>{amount(s.loss)}</td>
-          <td>{stress.complete ? pct(stressed(s.loss) / 100, 1) : 'Unknown'}</td>
+          <td>{s.success !== null ? pct(s.success / 100, 1) : 'Unknown'}</td>
         </tr>)}
       </Table>
       <p>The buffer covers essential and flexible spending. The legacy option covers essentials plus the legacy goal. Both raise cash pro rata from modeled investments. Success subtracts only the initial loss from plan assets, then uses unchanged plan returns. No taxes, cash drag or access limits modeled.</p>
@@ -123,7 +129,7 @@ export default function Risk({ plan, flows, data, today, change, stressed }: Pro
           <Select label="Position" value={position.holding.id} onChange={setSelected} options={candidates.map(({ holding: h, value }) => ({
             value: h.id, label: `${h.symbol || h.name} · ${accounts.get(h.accountId)?.name} · ${pct(value / total, 1)}`,
           }))} />
-          {field('riskLimit', 'Position cap %')}{field('riskYears', 'Years to diversify', 30, 1)}{field('riskGainTax', 'Tax on gains %')}
+          {field('riskLimit', 'Position cap %')}{field('riskYears', 'Years to diversify')}{field('riskGainTax', 'Tax on gains %')}
         </div>
         <p>Position value {amount(position.value)} · Basis {amount(position.basis === 'known' ? position.costBasis : null)} · {account?.taxTreatment ? treatment[account.taxTreatment] : 'Tax treatment unknown'}</p>
         {unpriced.length ? <p>Update prices before sizing sales.</p> : !sales.length ? <p>Within the position cap.</p> : <>

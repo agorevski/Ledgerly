@@ -1,7 +1,7 @@
 import type { LedgerData, TaxTreatment } from '@/core/types'
-import { exposure, NOT_APPLICABLE } from './exposure'
-import type { YearFlow } from './fire'
-import { positions, type Position } from './investments'
+import { exposure, NOT_APPLICABLE } from '../exposure'
+import type { Plan, YearFlow } from './plan'
+import { positions, type Position } from '../investments'
 
 export const riskDefaults = {
   riskStocks: 60, riskBonds: 35,
@@ -48,10 +48,10 @@ export function riskSnapshot(data: LedgerData, today: string) {
 }
 
 type Snapshot = ReturnType<typeof riskSnapshot>
-type Settings = Record<string, number>
+type Settings = typeof riskDefaults & Pick<Plan, 'essential' | 'flex' | 'legacy'>
 const percent = (n: number) => Math.max(0, Math.min(100, n))
 
-export function reserveLadder(plan: Settings, flows: YearFlow[]) {
+export function reserveLadder(plan: Settings & Pick<Plan, 'age' | 'retire' | 'year' | 'end' | 'inflation'>, flows: YearFlow[]) {
   const start = Math.max(0, plan.retire - plan.age)
   const length = Math.min(30, Math.max(0, Math.round(plan.riskReserveYears)), plan.end - plan.age + 1 - start)
   if (length <= 0 || flows.length < start + length || plan.riskNominalYield <= -100 || plan.riskRealYield <= -100) return null

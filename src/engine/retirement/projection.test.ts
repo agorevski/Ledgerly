@@ -1,11 +1,29 @@
 import { expect, test } from 'vitest'
 import { createBackup, emptyCold, parseBackup } from '@/data/export'
-import { readReturns, retirementAccounts, retirementSnapshot } from '@/engine/fire'
-import { replay } from '@/engine/fire-sim'
+import { readReturns, retirementAccounts, retirementSnapshot } from './plan'
+import { replay } from './simulation'
 import { account, ledger, tx } from '@/engine/fixtures'
-import { newPlan, problem, project, resolvePlan } from './projection'
+import { createProjector, earliestAge, newPlan, problem, project, resolvePlan } from './projection'
+import { calculate } from './scenarios'
 
 const today = '2026-12-01'
+
+test('keeps market paths for cosmetic edits but recomputes for cash flow and tax changes', () => {
+  const snapshot = retirementSnapshot(ledger(), today)
+  const draft = newPlan(snapshot, 2026)
+  const plan = { ...resolvePlan(draft, snapshot, 2026, true), end: 51, essential: 10000, volatility: 0 }
+  const run = createProjector()
+  const event = { name: 'Work', start: 45, end: 50, amount: 20000 }
+  const first = run(plan, [event])
+  const edited = run({ ...plan, riskBonds: 15, taxState: 10 }, [{ ...event, name: 'Consulting' }])
+  expect(edited.result).toBe(first.result)
+  expect(edited.plan.taxState).toBe(10)
+  const taxed = run({ ...edited.plan, includeTax: 1 }, [event])
+  expect(taxed.tax).not.toBeNull()
+  expect(run(taxed.plan, [{ ...event, amount: 0 }]).result.success).toBe(0)
+  const policies = calculate({ kind: 'policies', projection: first })
+  expect(policies.kind === 'policies' && policies.results[plan.policy]).toBe(first.result)
+})
 
 test('uses active base-currency assets, keeps unclassified savings separate and counts expenses net of refunds', () => {
   const data = ledger({
@@ -51,6 +69,7 @@ test('annual events, pension, health costs and tax schedule reach the same simul
   const overseas = resolvePlan(draft, snapshot, 2026, false)
   expect(project(overseas, draft).result.rows[0].median).toBe(16600000)
   expect(problem({ ...p, retire: 59 }, draft)).toBeTruthy()
+  expect(earliestAge(p, draft)).toBe(60)
 })
 
 test('flags an early access gap even when pooled savings cover all spending', () => {

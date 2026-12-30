@@ -1,8 +1,11 @@
 import { expect, test } from 'vitest'
-import type { Plan, YearFlow } from './fire'
-import { compareTax, taxDefaults, taxPlan } from './fire-tax'
+import type { Plan, YearFlow } from './plan'
+import { incomeDefaults, incomePlan } from './income'
+import { riskDefaults } from './risk'
+import { compareTax, taxDefaults, taxPlan } from './tax'
 
 const base: Plan = {
+  ...incomeDefaults, ...riskDefaults, target: 90, manual: 0, includeTax: 0,
   ...taxDefaults, age: 60, year: 2026, retire: 60, end: 60, wages: 0,
   taxable: 0, deferred: 0, free: 0, unknown: 0, assets: 0,
   essential: 0, flex: 0, legacy: 0, mean: 0, volatility: 0, inflation: 0,
@@ -90,4 +93,27 @@ test('IRMAA uses income from two years earlier, net wage taxes are not charged a
   expect(rows[0]).toMatchObject({ tax: 0, magi: 16000000 })
   expect(rows[2].irmaa).toBe(24040 * 12)
   expect(project({ age: 65, taxIrmaa: 1 })[0].irmaa).toBeNull()
+})
+
+test('the survivor alone earns wages and needs coverage, but joint filing lasts through the death year', () => {
+  const plan = { ...base, age: 64, retire: 67, end: 67, wages: 500000,
+    incCouple: 1, incPartnerAge: 62, incPartnerWages: 1000000, incDeath: 65,
+    incPension: 2000000, incSurvivor: 100, incBridge: 200, incSubsidy: 100, incMedicare: 50,
+    incMedicalRate: 10, taxJoint: 1, taxAcaLimit: 1, taxIrmaa: 1 }
+  const flows = incomePlan(plan)
+  expect(flows.map(y => [y.income, y.medical])).toEqual([
+    [1500000, 200], [3000000, 110], [3000000, 121], [2000000, 67],
+  ])
+  const { rows } = taxPlan(plan, flows)
+  expect(rows.map(r => [r.magi, r.aca])).toEqual([
+    [1500000, 200], [3000000, 110], [3000000, 121], [2000000, 0],
+  ])
+  expect(rows[1]).toMatchObject({ us: 0, irmaa: 0 })
+  expect(rows[2].us).toBeGreaterThan(0)
+
+  const survivor = { ...plan, incPartnerDies: 1 }
+  const choices = compareTax(survivor, incomePlan(survivor))
+  for (const choice of choices) {
+    expect(choice.rows[1]).toMatchObject({ magi: 2500000, aca: 0, irmaa: null })
+  }
 })

@@ -3,10 +3,10 @@ import { href } from '@/app'
 import { LineChart } from '@/charts'
 import { money, pct } from '@/core/money'
 import type { LedgerData } from '@/core/types'
-import { riskSnapshot, rebalance } from '@/engine/fire-risk'
-import { policies } from '@/engine/fire-sim'
+import { riskSnapshot, rebalance } from '@/engine/retirement/risk'
+import { policies } from '@/engine/retirement/simulation'
 import { Card, LinkButton, Money, Stat } from '@/ui'
-import type { Projection, Snapshot } from './projection'
+import type { Projection, Snapshot } from '@/engine/retirement/projection'
 
 export function Overview({ projection, snapshot, data, today }: {
   projection: Projection; snapshot: Snapshot; data: LedgerData; today: string

@@ -1,4 +1,5 @@
-import type { Plan, YearFlow } from './fire'
+import type { Plan, YearFlow } from './plan'
+import { householdTimeline } from './household'
 
 export const incomeDefaults = {
   incCouple: 0, incPartnerAge: 45, incPartnerWages: 0, incPartnerRetire: 65,
@@ -25,26 +26,17 @@ interface IncomeYear extends YearFlow {
   survivor: boolean
 }
 
-export function incomePlan(p: Plan): IncomeYear[] {
-  const couple = !!p.incCouple
-  const death = couple && p.incDeath >= p.age && p.incDeath ? p.incDeath - p.age : Infinity
-  const primaryDies = !p.incPartnerDies
-  const medicalGrowth = (100 + p.incMedicalRate) / (100 + p.inflation)
-  const medical = (age: number) => age >= 65 ? p.incMedicare : Math.max(0, p.incBridge - p.incSubsidy)
+export function incomePlan(p: Plan, household = householdTimeline(p)): IncomeYear[] {
+  const { death, primaryDies } = household
+  const bridgeCost = Math.max(0, p.incBridge - p.incSubsidy)
   const own = socialSecurity(p.incSocial, p.incClaim)
   const partner = socialSecurity(p.incPartnerSocial, p.incPartnerClaim)
   const survivorBenefit = primaryDies
     ? socialSecurity(p.incSocial, Math.min(p.incClaim, Math.max(67, p.age + death)))
     : socialSecurity(p.incPartnerSocial, Math.min(p.incPartnerClaim, Math.max(67, p.incPartnerAge + death)))
 
-  return Array.from({ length: p.end - p.age + 1 }, (_, i) => {
-    const age = p.age + i
-    const other = p.incPartnerAge + i
-    const survivor = i >= death
-    const alive = !survivor || !primaryDies
-    const partnerAlive = couple && (!survivor || primaryDies)
-    const wages = (alive && age < p.retire ? p.wages : 0)
-      + (partnerAlive && other < p.incPartnerRetire ? p.incPartnerWages : 0)
+  return household.years.map((year, i) => {
+    const { age, other, survivor, alive, partnerAlive, wages, bridge, medicare, medicalFactor } = year
     const individual = (alive && age >= p.incClaim ? own : 0)
       + (partnerAlive && other >= p.incPartnerClaim ? partner : 0)
     const social = survivor && (alive ? age : other) >= 60 ? Math.max(individual, survivorBenefit) : individual
@@ -57,9 +49,9 @@ export function incomePlan(p: Plan): IncomeYear[] {
     const ordinary = pension + (alive && p.incTakeLump && years === 0 ? p.incLump : 0)
     const benefits = social + ordinary
     const care = alive && age >= p.incCareStart && age < p.incCareStart + p.incCareYears ? p.incCare : 0
-    const health = (alive ? medical(age) : 0) + (partnerAlive ? medical(other) : 0)
-    const costOfCare = Math.round((health + care) * medicalGrowth ** i)
-    const insured = couple && age <= p.incTerm
+    const health = bridge * bridgeCost + medicare * p.incMedicare
+    const costOfCare = Math.round((health + care) * medicalFactor)
+    const insured = p.incCouple && age <= p.incTerm
     const insurance = insured && i === death ? p.incInsurance : 0
     const cost = costOfCare + (insured && !survivor ? p.incPremium : 0)
     return { income: wages + benefits + insurance, cost, social, ordinary, benefits, pension, insurance, medical: costOfCare, survivor }
@@ -71,8 +63,9 @@ export function claimingOptions(plan: Plan) {
     !amount || selected < age ? [selected] : [62, 63, 64, 65, 66, 67, 68, 69, 70].filter(a => a >= age)
   const primary = ages(plan.age, plan.incClaim, plan.incSocial)
   const partner = ages(plan.incPartnerAge, plan.incPartnerClaim, plan.incCouple && plan.incPartnerSocial)
+  const household = householdTimeline(plan)
   return primary.flatMap(incClaim => partner.map(incPartnerClaim => {
-    const flows = incomePlan({ ...plan, incClaim, incPartnerClaim })
+    const flows = incomePlan({ ...plan, incClaim, incPartnerClaim }, household)
     return { incClaim, incPartnerClaim, total: flows.reduce((sum, y) => sum + y.social, 0) }
   })).sort((a, b) => b.total - a.total)
 }

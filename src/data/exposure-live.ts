@@ -1,6 +1,6 @@
 import type { ISODate } from '@/core/types'
-import { builtInFiles, setLiveReferences } from './exposure'
-import { problemsIn, profileOf, type FundFile } from './exposure-format'
+import { builtInFiles, sameFigures, setLiveReferences } from './exposure'
+import { problemsIn, type FundFile } from './exposure-format'
 import { CLIS, type CliId } from './fund-tools'
 
 /** The client of the local server that reads data/exposure and gives the command for an AI tool. The app works without that server. */
@@ -61,16 +61,16 @@ interface Kept {
   /** Symbols whose local row is damaged. See setLiveReferences. */
   hidden: string[]
 }
-const sameFigures = (a: FundFile, b: FundFile) => JSON.stringify(profileOf(a)) === JSON.stringify(profileOf(b))
 /** What a good read leaves in place: its own funds, plus the last good copy of any whose row or table is damaged now. */
-const afterRead = (read: Files, problems: FileProblem[], before: Files, builtIn: Files): Kept => {
+const afterRead = (files: Files, problems: FileProblem[], before: Files, builtIn: Files): Kept => {
+  if (!problems.length) return { files, hidden: [] }
   const damaged = new Set(problems.map((p) => p.symbol))
   const hidden = [...new Set(problems.flatMap((p) => (p.local && p.symbol ? [p.symbol] : [])))].sort()
   const all = damaged.has(undefined)
-  const files = { ...read }
   for (const symbol of hidden) delete files[symbol]
-  for (const [symbol, f] of Object.entries(before)) {
+  for (const symbol in before) {
     if (Object.hasOwn(files, symbol) || !(all || damaged.has(symbol))) continue
+    const f = before[symbol]
     // The same figures as the built-in fund came from its shared row, not from the local one.
     if (hidden.includes(symbol) && Object.hasOwn(builtIn, symbol) && sameFigures(f, builtIn[symbol])) continue
     files[symbol] = f
@@ -79,13 +79,9 @@ const afterRead = (read: Files, problems: FileProblem[], before: Files, builtIn:
 }
 
 const isOlder = (a: FundFile, b: FundFile) => a.asOf < b.asOf || (a.asOf === b.asOf && a.fetchedOn < b.fetchedOn)
-/** Copies kept from an earlier read, without those that an update of the app has overtaken. */
-const stillNewest = (cached: Files, builtIn: Files): Files =>
-  Object.fromEntries(Object.entries(cached).filter(([symbol, f]) => !Object.hasOwn(builtIn, symbol) || !isOlder(f, builtIn[symbol])))
-
 const CACHE = 'ledgerly:published-funds'
 const NOTHING: Kept = { files: {}, hidden: [] }
-const show = ({ files, hidden }: Kept) => setLiveReferences(Object.fromEntries(Object.entries(files).map(([symbol, f]) => [symbol, profileOf(f)])), hidden)
+const show = ({ files, hidden }: Kept) => setLiveReferences(files, hidden)
 let kept: Kept | undefined
 
 /** Brings back the copy from the last good read. Only the first call does anything. */
@@ -97,8 +93,11 @@ export const restoreReferences = (today: ISODate) => {
     if (isObj(saved) && Array.isArray(saved.files) && Array.isArray(saved.hidden)) {
       const hidden = saved.hidden.filter((s) => typeof s === 'string')
       const { files } = checkFiles({ files: saved.files, problems: [] }, today)
-      const mayBeOvertaken = Object.fromEntries(Object.entries(builtInFiles()).filter(([symbol]) => !hidden.includes(symbol)))
-      kept = { files: stillNewest(files, mayBeOvertaken), hidden }
+      const builtIn = builtInFiles()
+      for (const symbol in files) {
+        if (Object.hasOwn(builtIn, symbol) && isOlder(files[symbol], builtIn[symbol]) && !hidden.includes(symbol)) delete files[symbol]
+      }
+      kept = { files, hidden }
     }
   } catch { /* storage may be blocked or damaged */ }
   show(kept)

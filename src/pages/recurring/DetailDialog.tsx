@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import { ArrowRight, Check, Pause, Pencil, Play, SkipForward, SquareX, Trash2 } from 'lucide-react'
 import { fmtDate, fmtDay, fmtRelative } from '@/core/dates'
 import { pct } from '@/core/money'
@@ -9,7 +8,7 @@ import { changeRatio, monthlyEquivalent, previewDates } from '@/engine'
 import { Sparkline } from '@/charts'
 import { Badge, Button, confirm, Dialog, FieldRow, FREQUENCY_LABELS, MerchantAvatar, Money, usePrivacy } from '@/ui'
 import type { Recurring } from '@/core/types'
-import { priceHistory, yearlyCost, type SeriesStatus } from './logic'
+import { yearlyCost, type PriceHistory, type SeriesStatus } from './logic'
 import { StatusBadge } from './StatusBadge'
 
 export const confirmDelete = async (r: Recurring, linked: number) => {
@@ -21,16 +20,14 @@ export const confirmDelete = async (r: Recurring, linked: number) => {
   return ok
 }
 
-export function DetailDialog({ item: r, status, onPay, onEdit, onClose }: {
+export function DetailDialog({ item: r, status, history, onPay, onEdit, onClose }: {
+  history: PriceHistory
   item: Recurring; status: SeriesStatus; onPay: () => void; onEdit: () => void; onClose: () => void
 }) {
-  const transactions = useLedger((s) => s.transactions)
   const accounts = useLedger((s) => s.accounts)
   const categories = useLedger((s) => s.categories)
   const hidden = usePrivacy()
   const today = useToday()
-  const history = useMemo(() => priceHistory(transactions, r.id, today), [transactions, r.id, today])
-  const linked = useMemo(() => transactions.filter((t) => t.recurringId === r.id).length, [transactions, r.id])
   const account = (id?: string) => accounts.find((a) => a.id === id)?.name ?? 'Deleted account'
   const running = status.kind !== 'paused' && status.kind !== 'ended'
   const later = running ? previewDates({ ...r, nextDate: status.next! }, 4).slice(1) : []
@@ -93,7 +90,7 @@ export function DetailDialog({ item: r, status, onPay, onEdit, onClose }: {
         {running && <Button size="sm" variant="ghost" icon={<SkipForward size={16} />} onClick={() => skipOccurrence(r.id)}>Skip next</Button>}
         {running && <Button size="sm" variant="ghost" icon={<Pause size={16} />} onClick={() => pauseRecurring(r.id)}>Pause</Button>}
         {status.kind !== 'ended' && <Button size="sm" variant="ghost" icon={<SquareX size={16} />} onClick={() => endRecurring(r.id)}>End</Button>}
-        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={16} />} onClick={() => void confirmDelete(r, linked).then((ok) => { if (ok) onClose() })}>Delete</Button>
+        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={16} />} onClick={() => void confirmDelete(r, history.linked).then((ok) => { if (ok) onClose() })}>Delete</Button>
       </div>
     </Dialog>
   )

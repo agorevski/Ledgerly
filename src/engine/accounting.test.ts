@@ -70,6 +70,23 @@ describe('buy and sell', () => {
 })
 
 describe('income', () => {
+  test('cash duplicates take nearest first, break ties in transaction order and stop at three days', () => {
+    const dividends = Array.from({ length: 5 }, () => act('dividend', '2025-03-01', { cash: 250 }))
+    const transactions = ['2025-03-04', '2025-02-26', '2025-03-01', '2025-03-01', '2025-03-05']
+      .map((date, i) => tx({ id: String(i), date, amount: 250, type: 'income', accountId: 'inv' }))
+    const d = world(dividends, { transactions: [tx({ date: '2025-03-01', amount: 250, accountId: 'inv' }), ...transactions] })
+    expect(cashDuplicates(d).map((x) => x.transactionId)).toEqual(['2', '3', '0', '1'])
+  })
+  test('a transfer can match a buy or a reinvestment on the receiving side, but only once', () => {
+    const date = '2025-04-01'
+    const d = world([buy(date, '1', '6', -600), act('reinvest', date, { accountId: 'other', holdingId: 'new', quantity: '0.5', price: '12' })], {
+      accounts: ['inv', 'other'].map((id) => account({ id, kind: 'investment' })),
+      holdings: [holding(), { ...holding('new'), accountId: 'other' }],
+      transactions: [tx({ date, amount: 600, type: 'transfer', accountId: 'inv', toAccountId: 'other' })],
+    })
+    expect(cashDuplicates(d).map((x) => x.entry.kind)).toEqual(['buy'])
+    expect(cashDuplicates(d, 'other').map((x) => x.entry.kind)).toEqual(['reinvest'])
+  })
   test('a dividend is investment income and cash, but never household income as well', () => {
     const d = world([buy('2025-01-01', '10', '10', -10000), act('dividend', '2025-03-01', { cash: 250 }), act('interest', '2025-03-02', { holdingId: undefined, cash: 40 })])
     expect(report(d)).toMatchObject({ dividends: 250, interest: 40, reinvested: 0 })

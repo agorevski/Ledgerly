@@ -1,17 +1,12 @@
 import { addDays, addMonths } from '@/core/dates'
+import type { RetirementAssumptions } from '@/core/retirement'
 import type { LedgerData, RetirementPlan } from '@/core/types'
-import { lines } from './aggregate'
-import { balances, isLiquid } from './ledger'
-import { positions } from './investments'
+import { lines } from '../aggregate'
+import { balances, isLiquid } from '../ledger'
+import { positions } from '../investments'
 
 /** Monetary inputs are annual amounts in today's cents. Rates are percentage points. */
-export type Plan = Record<string, number> & {
-  age: number; retire: number; end: number; year: number
-  assets: number; taxable: number; deferred: number; free: number; unknown: number
-  essential: number; flex: number; legacy: number; wages: number
-  mean: number; volatility: number; inflation: number
-  policy: number; rate: number; floor: number; ceiling: number
-}
+export type Plan = RetirementAssumptions & { year: number; assets: number }
 export interface YearFlow { income: number; cost: number; benefits?: number }
 
 export function retirementAccounts(data: LedgerData) {
