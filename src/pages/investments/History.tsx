@@ -1,9 +1,9 @@
 import { ArrowLeft, ListOrdered, Pencil, Plus, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { HeaderControls, href, navigate, RangePicker, save, setQuery, usePageTitle, useRange, useRoute, useToday } from '@/app'
+import { HeaderControls, href, navigate, RangePicker, setQuery, usePageTitle, useRange, useRoute, useToday } from '@/app'
+import { deleteTransactions } from '@/app/transactions'
 import { detailOf, kindLabel, KINDS, shareText } from '@/app/investing'
 import { fmtDate } from '@/core/dates'
-import { del } from '@/core/store'
 import type { ActivityKind, LedgerData } from '@/core/types'
 import { plural } from '@/core/text'
 import { bookRows, cashDuplicates, investmentBook, type Entry, type EntryRow, type Issue } from '@/engine'
@@ -80,9 +80,6 @@ export function Issues({ issues, data, onOpen }: { issues: Issue[]; data: Ledger
 export function Duplicates({ data, accountId }: { data: LedgerData; accountId?: string }) {
   const list = useMemo(() => cashDuplicates(data, accountId), [data, accountId])
   if (!list.length) return null
-  const remove = (ids: string[]) => {
-    save('Delete duplicate transactions', ids.map((id) => del('transactions', id)), { undo: `${plural(ids.length, 'transaction')} deleted` })
-  }
   return (
     <Card title="Possibly counted twice">
       <p className="text-2">{list.length === 1 ? 'This looks' : 'These look'} the same as an ordinary transaction in the same account. If so, delete the transaction, so that the cash counts once.</p>
@@ -93,7 +90,7 @@ export function Duplicates({ data, accountId }: { data: LedgerData; accountId?: 
             <li key={e.id}>
               <span className="grow"><span className="strong">{kindLabel(e)}, {fmtDate(e.date)}</span><span className="hint inv-block">Transaction “{t.payee || 'Transfer'}”, {fmtDate(t.date)}{t.type === 'transfer' && ', a transfer between two accounts. Delete the activity instead if the other account is right.'}</span></span>
               <Money value={t.amount} />
-              {t.type === 'transfer' ? <Button size="sm" onClick={() => navigate(href('accounts', e.accountId))}>Open account</Button> : <Button size="sm" onClick={() => remove([t.id])}>Delete transaction</Button>}
+              {t.type === 'transfer' ? <Button size="sm" onClick={() => navigate(href('accounts', e.accountId))}>Open account</Button> : <Button size="sm" onClick={() => void deleteTransactions([t.id], 'duplicate')}>Delete transaction</Button>}
             </li>
           )
         })}

@@ -17,6 +17,8 @@ what they do not say. For how data gets here, see [financial-data-architecture.m
 - Every write goes through the store, which saves all its changes in one IndexedDB transaction. `commit()` is for edits and shows them before
   they are saved. The import pipeline uses `writeFrom()`, which saves first. `updateSettings()` changes settings, and `replaceAll()` replaces
   every table for a restore, sample data or a reset.
+- The `settings` table also holds a local `revision` row. The store advances it in the same transaction as each write so an
+  import can detect changes from another tab. It is not a preference and is not included in backups.
 - Nothing is encrypted by the app. See [security-model.md](security-model.md).
 
 ## Value rules

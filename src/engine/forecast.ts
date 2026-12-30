@@ -6,7 +6,7 @@ import { amortize, loanPayment } from './debt'
 import { goalSaved, MAX_GOAL_MONTHS } from './goals'
 import { balances, isDebt, isLiquid } from './ledger'
 import { isSpendable, liquidFlow, type KindOf } from './flows'
-import { isFinished, monthlyEquivalent, outstanding } from './recurring'
+import { isFinished, monthlyEquivalent, occurrences, outstanding } from './recurring'
 import { moneyText } from './text'
 
 export interface ForecastPoint {
@@ -95,7 +95,7 @@ interface Context {
   cards: Map<string, { charges: Cents; payments: Cents }>
   due: { recurring: Recurring; date: ISODate }[]
   planned: Transaction[]
-  /** Days on which each month of the forecast ends. */
+  /** Monthly boundaries for the chart and any longer goal projection. */
   periodEnds: ISODate[]
 }
 
@@ -128,7 +128,7 @@ const history = (data: LedgerData, today: ISODate, kind: Context['kind']) => {
   return { thirtyDays, cards, typical: { monthly, onCards: Math.min(monthly, [...cards.values()].reduce((s, v) => s + v, 0)), days } }
 }
 
-const context = (data: LedgerData, today: ISODate, months: number): Context => {
+const context = (data: LedgerData, today: ISODate, months: number, items: ScenarioItem[] = []): Context => {
   const kind = new Map(data.accounts.map((a) => [a.id, a.kind]))
   const b = balances(data, today)
   const sum = (test: (k: AccountKind) => boolean) => data.accounts.reduce((s, a) => s + (test(a.kind) ? b[a.id] : 0), 0)
@@ -145,15 +145,29 @@ const context = (data: LedgerData, today: ISODate, months: number): Context => {
     cards.set(a.id, c)
   }
   const end = addMonths(today, months)
+  const projectGoals = items.some((i) => i.kind !== 'save-more') && data.goals.some((g) => !g.archived && g.target > goalSaved(g, today))
+  const periods = projectGoals ? Math.max(months, MAX_GOAL_MONTHS) : months
+  const due = outstanding(data, end)
+  const planned = data.transactions.filter((t) => t.date > today && t.date <= end)
+  if (periods > months) {
+    // Beyond the chart, unchanged flows cancel out except payments on affected debts.
+    const cancelled = new Set(items.flatMap((i) => i.kind === 'cancel-subscriptions' ? i.recurringIds : []))
+    const debts = new Set(items.flatMap((i) => i.kind === 'extra-debt' ? [i.accountId] : []))
+    for (const r of data.recurring) if (cancelled.has(r.id) && r.toAccountId) debts.add(r.toAccountId)
+    const affected = (m: Money) => m.type === 'transfer' && debts.has(m.toAccountId!)
+    const recurring = data.recurring.filter((r) => cancelled.has(r.id) || affected(r))
+    const until = addMonths(today, periods)
+    if (recurring.length) due.push(...occurrences({ ...data, recurring }, addDays(end, 1), until))
+    if (debts.size) planned.push(...data.transactions.filter((t) => t.date > end && t.date <= until && affected(t)))
+  }
   return {
     data, today, end, months, kind, kindOf: (id) => (id ? kind.get(id) : undefined),
     start: { spendable: sum(isSpendable), savings: sum((k) => k === 'savings') },
     owed: new Map(data.accounts.filter((a) => isDebt(a.kind) && b[a.id] < 0).map((a) => [a.id, -b[a.id]])),
     apr: new Map(data.accounts.filter((a) => a.kind === 'loan').map((a) => [a.id, a.apr ?? 0])),
     thirtyDays: h.thirtyDays, typical: h.typical, cards,
-    due: outstanding(data, end),
-    planned: data.transactions.filter((t) => t.date > today && t.date <= end),
-    periodEnds: Array.from({ length: months }, (_, i) => addMonths(today, i + 1)),
+    due, planned,
+    periodEnds: Array.from({ length: periods }, (_, i) => addMonths(today, i + 1)),
   }
 }
 
@@ -177,17 +191,18 @@ interface Result { forecast: Forecast; /** Liquid change per forecast month, ign
 
 const simulate = (ctx: Context, items: ScenarioItem[]): Result => {
   const { data, today, end } = ctx
+  const until = ctx.periodEnds[ctx.periodEnds.length - 1]
   const first = addDays(today, 1)
   const flows = new Map<ISODate, Flow[]>()
   const add = (date: ISODate, flow: Flow | null) => {
-    if (!flow || date > end) return
+    if (!flow || date > until || (date > end && flow.chosen)) return
     const d = date < first ? first : date
     const list = flows.get(d)
     if (list) list.push(flow)
     else flows.set(d, [flow])
   }
   const monthly = (from: ISODate, make: () => Flow) => {
-    for (let k = 0, d = from; d <= end; d = addMonths(from, ++k)) add(d, make())
+    for (let k = 0, d = from; d <= until; d = addMonths(from, ++k)) add(d, make())
   }
   const spend = (kind: Kind, amount: Cents): Flow => ({ kind, amount: -amount, savings: 0 })
   const financed = (principal: Cents, apr: number, months: number, from: ISODate) => {
@@ -224,6 +239,16 @@ const simulate = (ctx: Context, items: ScenarioItem[]): Result => {
   }
 
   const owed = new Map(ctx.owed)
+  const accrue = (days: number) => {
+    for (const [id, apr] of ctx.apr) if (owed.get(id)) owed.set(id, owed.get(id)! * (1 + apr / 36500) ** days)
+  }
+  const applyFlow = (f: Flow) => {
+    if (!f.debtId) return f.amount
+    const due = owed.get(f.debtId) ?? 0
+    const pay = Math.min(-f.amount, Math.ceil(due - 1e-6))
+    owed.set(f.debtId, Math.max(0, due - pay))
+    return -pay
+  }
   let { spendable, savings } = ctx.start
   const points: ForecastPoint[] = [{ date: today, balance: spendable + savings, spendable, savings }]
   const months: CashFlowMonth[] = []
@@ -251,25 +276,27 @@ const simulate = (ctx: Context, items: ScenarioItem[]): Result => {
       m = { month, partial: (n === 1 && date.slice(8) !== '01') || monthEnd(month) > end, income: 0, expenses: 0, debt: 0, transfers: 0, net: 0, endBalance: 0 }
       months.push(m)
     }
-    for (const [id, apr] of ctx.apr) if (owed.get(id)) owed.set(id, owed.get(id)! * (1 + apr / 36500))
+    accrue(1)
     const everyday = Math.round((ctx.thirtyDays * n) / 30)
     if (everyday !== spent) book(m, { kind: 'expense', amount: 0, savings: 0 }, spent - everyday, 0)
     spent = everyday
     for (const f of flows.get(date) ?? []) {
-      let { amount, savings: saved } = f
-      if (f.debtId) {
-        const due = owed.get(f.debtId) ?? 0
-        const pay = Math.min(-amount, Math.ceil(due - 1e-6))
-        owed.set(f.debtId, Math.max(0, due - pay))
-        amount = -pay
-        if (saved) saved = amount
-      }
-      book(m, f, amount, saved)
+      const amount = applyFlow(f)
+      book(m, f, amount, f.debtId && f.savings ? amount : f.savings)
     }
     m.endBalance = spendable + savings
     points.push({ date, balance: spendable + savings, spendable, savings })
   }
   for (const m of months) m.net = m.income - m.expenses - m.debt - m.transfers
+  const debtAtEnd = Math.round([...owed.values()].reduce((s, v) => s + v, 0))
+  // Only visit scheduled dates beyond the chart, without extending its balances or totals.
+  let previous = end
+  for (const date of [...flows.keys()].filter((d) => d > end).sort()) {
+    while (date > ctx.periodEnds[period]) period++
+    accrue(diffDays(previous, date))
+    for (const f of flows.get(date)!) periodNet[period] += applyFlow(f)
+    previous = date
+  }
 
   const low = (f: (p: ForecastPoint) => Cents) => {
     const p = points.reduce((a, b) => (f(b) < f(a) ? b : a))
@@ -287,7 +314,7 @@ const simulate = (ctx: Context, items: ScenarioItem[]): Result => {
       monthlyCashFlow: Math.round((last - points[0].balance) / ctx.months),
       savingsRate: savingsRate(sum((m) => m.income), sum((m) => m.expenses)),
       coverMonths: cover(last), coverMonthsNow: cover(points[0].balance),
-      debtAtEnd: Math.round([...owed.values()].reduce((s, v) => s + v, 0)),
+      debtAtEnd,
       typical: ctx.typical, assumptions: assumptions(ctx),
     },
   }
@@ -346,13 +373,11 @@ const goalShifts = (ctx: Context, items: ScenarioItem[], base: number[], next: n
   const goals = data.goals.filter((g) => !g.archived).map((g) => ({ g, left: g.target - goalSaved(g, today) })).filter((x) => x.left > 0)
   const fromCash = (id: string | undefined) => !id || isLiquid(ctx.kind.get(id))
   const planned = goals.reduce((s, { g }) => s + (fromCash(g.accountId) ? Math.max(0, g.monthly) : 0), 0)
-  const slack = Math.max(0, base.reduce((s, v) => s + v, 0) / base.length - planned)
-  const delta = next.map((v, i) => v - base[i])
-  const later = delta.slice(-3).reduce((s, v) => s + v, 0) / Math.min(3, delta.length)
+  const slack = Math.max(0, base.slice(0, ctx.months).reduce((s, v) => s + v, 0) / ctx.months - planned)
   const cuts: number[] = []
   let short = 0
   for (let k = 0; k < MAX_GOAL_MONTHS; k++) {
-    short = Math.max(0, short - (k < delta.length ? delta[k] : later))
+    short = Math.max(0, short + (base[k] ?? 0) - (next[k] ?? 0))
     short -= Math.min(short, slack)
     const cut = Math.min(short, planned)
     short -= cut
@@ -383,8 +408,8 @@ const goalShifts = (ctx: Context, items: ScenarioItem[], base: number[], next: n
  * Decisions dated in the past start tomorrow.
  */
 export const whatIf = (data: LedgerData, items: ScenarioItem[], today: ISODate, options: ForecastOptions = {}): WhatIf => {
-  const ctx = context(data, today, monthsOf(options))
   const on = items.filter((i) => i.enabled)
+  const ctx = context(data, today, monthsOf(options), on)
   const a = simulate(ctx, [])
   const b = simulate(ctx, on)
   const minus = (x: number | null, y: number | null) => (x === null || y === null ? null : x - y)

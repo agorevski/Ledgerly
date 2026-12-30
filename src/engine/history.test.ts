@@ -3,6 +3,7 @@ import type { Activity, Holding, LedgerData } from '@/core/types'
 import { account, ledger, tx } from './fixtures'
 import { investmentReturn, investmentSeries, portfolio } from './investments'
 import { accountSeries, netWorth, netWorthSeries, worthChange, valuesAt } from './ledger'
+import { investmentMonths } from './reports'
 
 /* What is known only from the day tracking began. Every expected figure is worked out by hand in the comments. */
 
@@ -16,6 +17,17 @@ const world = (activities: Activity[], holdings: Holding[], extra: Partial<Ledge
 const TODAY = '2026-12-27'
 
 describe('before the first known price', () => {
+  test('a transfer valued from a later quote makes only that month’s gain unknown', () => {
+    const data = world([act('transfer-in', '2026-01-10', { quantity: '10' })], [
+      holding([{ date: '2026-01-22', price: 5000 }, { date: '2026-02-28', price: 5300 }]),
+    ])
+    expect(investmentReturn(data, '2026-01-01', '2026-01-31')).toMatchObject({ gain: null, unknown: 'prices' })
+    expect(investmentReturn(data, '2026-02-01', '2026-02-28').gain).toBe(3000)
+    expect(investmentMonths(data, { from: '2026-01-01', to: '2026-02-28' })).toMatchObject([
+      { added: 50_000, gain: null }, { added: 0, gain: 3000 },
+    ])
+  })
+
   // 100 shares, worth $50 each today: $5,000.
   const d = world([stated('2024-12-26', '100')], [holding([{ date: TODAY, price: 5000 }])])
 

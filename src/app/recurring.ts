@@ -1,7 +1,7 @@
 import { addDays, fmtDate, todayISO } from '@/core/dates'
 import { del, put, snapshot, useLedger, type Change } from '@/core/store'
 import type { ISODate, LedgerData, Recurring, Reminder, Transaction } from '@/core/types'
-import { unattendedOpenings } from '@/data/opening'
+import { openingChanges, planOpenings, unattendedOpenings, type OpeningChoices } from '@/data/opening'
 import { autopayDue, postOccurrence, realign, skipNext, suggestionKey, type Suggestion } from '@/engine'
 import { toast } from '@/ui'
 import { save } from './save'
@@ -46,9 +46,27 @@ export const skipOccurrence = (id: string) => {
 }
 
 /** The rows to save for an item, including anything autopay should already have posted. */
-const withAutopay = (data: LedgerData, r: Recurring, today: ISODate) => {
+const recurringChanges = (data: LedgerData, r: Recurring, today: ISODate) => {
   const { transactions, recurring } = autopayDue({ ...data, recurring: [r] }, today)
-  return { changes: [...transactions.map((t) => put('transactions', t)), put('recurring', recurring[0] ?? r), ...unattendedOpenings(data, transactions, today)], posted: transactions.length }
+  const item = recurring[0] ?? r
+  return { transactions, nextDate: item.nextDate, changes: [...transactions.map((t) => put('transactions', t)), put('recurring', item)] }
+}
+
+const withAutopay = (data: LedgerData, r: Recurring, today: ISODate) => {
+  const { changes, transactions } = recurringChanges(data, r, today)
+  return { changes: [...changes, ...unattendedOpenings(data, transactions, today)], posted: transactions.length }
+}
+
+/** The first transaction and any catch-up payments share one opening decision per account. */
+export const planTransaction = (data: LedgerData, today: ISODate, before: Transaction | undefined, row: Transaction, item?: Recurring) => {
+  const after = item ? { ...row, recurringId: item.id } : row
+  const series = item && recurringChanges(data, item, today)
+  const entries = [{ before, after }, ...(series?.transactions ?? []).map((after) => ({ after }))]
+  const plans = planOpenings(data, entries, today)
+  return {
+    plans, posted: series?.transactions.length ?? 0, nextDate: series?.nextDate,
+    changes: (choices: OpeningChoices) => [put('transactions', after), ...(series?.changes ?? []), ...openingChanges(data, entries, plans, choices)],
+  }
 }
 
 export const saveRecurring = (r: Recurring, isNew: boolean, linkIds: string[] = []) => {

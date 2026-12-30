@@ -52,27 +52,32 @@ export const createSyncEngine = (options: SyncOptions) => {
     const provider = await options.getProvider(connection.providerId)
     if (!provider.synchronize) throw new ProviderError('unsupported', `${provider.name} cannot synchronise.`)
     const warnings: string[] = []
-    let refreshed = !refresh
-    for (;;) {
+    const beginAttempt = () => {
       run.attempts++
       report({ connectionId: connection.id, phase: 'fetching', attempt: run.attempts })
-      try {
-        if (signal.aborted) throw cancelled()
-        if (!refreshed) {
-          const unsupported = () => warnings.push('This connection cannot ask the institution for newer data. The latest available data was used.')
-          if (!supports(provider, 'refresh')) unsupported()
-          else {
-            try {
-              await provider.requestRefresh!({ connection, signal })
-            } catch (e) {
-              // The provider may know only now that this connection cannot do it.
-              if (asError(e, signal).code !== 'unsupported') throw e
-              unsupported()
-            }
-          }
-          // Not repeated on a retry: it can cost money each time.
-          refreshed = true
+      if (signal.aborted) throw cancelled()
+    }
+    beginAttempt()
+    // Refresh can cost money even when its reply never arrives. Retry only the read.
+    if (refresh) {
+      const unsupported = 'This connection cannot ask the institution for newer data. The latest available data was used.'
+      if (!supports(provider, 'refresh')) warnings.push(unsupported)
+      else {
+        try {
+          await provider.requestRefresh!({ connection, signal })
+        } catch (e) {
+          const error = asError(e, signal)
+          if (error.retryAfterMs) notBefore.set(connection.id, now() + error.retryAfterMs)
+          if (error.code === 'network' || error.code === 'service-unavailable' || error.code === 'unknown')
+            throw new ProviderError('unknown', `${error.message} The institution may have accepted the refresh. Ledgerly did not retry it because another request may cost money.`)
+          if (error.code !== 'unsupported') throw error
+          warnings.push(unsupported)
         }
+        if (signal.aborted) throw cancelled()
+      }
+    }
+    for (;;) {
+      try {
         const batch = await provider.synchronize({ connection, signal })
         if (signal.aborted) throw cancelled()
         return warnings.length ? { ...batch, warnings: [...warnings, ...batch.warnings] } : batch
@@ -86,6 +91,7 @@ export const createSyncEngine = (options: SyncOptions) => {
         }
         report({ connectionId: connection.id, phase: 'waiting', attempt: run.attempts, retryAt: now() + wait })
         await pause(wait, signal)
+        beginAttempt()
       }
     }
   }

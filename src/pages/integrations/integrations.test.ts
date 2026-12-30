@@ -61,9 +61,12 @@ test('taking entries out keeps what the user changed', async () => {
 test('a rule limited to an account never starts to apply everywhere', async () => {
   const rule = (id: string, accountIds: string[]) => ({ id, match: 'x', categoryId: 'food', when: { accountIds } })
   const data = ledger({ accounts: [account({ id: 'a', kind: 'checking' }), account({ id: 'b', kind: 'checking' })], rules: [rule('only', ['a']), rule('both', ['a', 'b'])] })
-  const changes = (target?: string) => planDelete(data, 'a', target).filter((c) => c.table === 'rules')
-  expect(changes()).toEqual([{ table: 'rules', id: 'only', row: null }, { table: 'rules', id: 'both', row: rule('both', ['b']) }])
-  expect(changes('b').map((c) => c.row)).toEqual([rule('only', ['b']), rule('both', ['b'])])
+  const gone = planDelete(data, 'a')
+  expect(gone.effects).toEqual([expect.stringContaining('1 rule will be deleted'), expect.stringContaining('1 rule will keep applying')])
+  expect(gone.changes.filter((c) => c.table === 'rules')).toEqual([{ table: 'rules', id: 'only', row: null }, { table: 'rules', id: 'both', row: rule('both', ['b']) }])
+  const moved = planDelete(data, 'a', 'b')
+  expect(moved.effects).toContain('2 rules will use the new account instead.')
+  expect(moved.changes.filter((c) => c.table === 'rules').map((c) => c.row)).toEqual([rule('only', ['b']), rule('both', ['b'])])
 })
 
 test('originals are shown as text, whatever they contain', () => {

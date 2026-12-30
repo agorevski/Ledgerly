@@ -1,10 +1,14 @@
+import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
+import { planTransaction } from '@/app/recurring'
+import { entriesBySource } from '@/app/sources'
+import { autopayDue } from '@/engine'
 import type { Account, Category, Transaction, TransactionFields } from '@/core/types'
 import { validateLedger } from '@/data/export'
-import { emptyData } from '@/core/store'
+import { emptyData, snapshot, useLedger } from '@/core/store'
 import { createMatcher, parseFilters, sortTransactions, type Lookup } from './filters'
 import { createClassifier } from '@/integrations/pipeline/classify'
-import { knownPayees, mergeTags, remainder, suggestPayees, toForm, toRecurring, toTransaction, usualCategory, validateForm } from './form'
+import { knownPayees, manualCopy, mergeTags, remainder, suggestPayees, toForm, toRecurring, toTransaction, usualCategory, validateForm } from './form'
 
 const account = (id: string, name: string): Account =>
   ({ id, name, kind: 'checking', institution: '', color: '#000', openingBalance: 0, openingDate: '2026-01-01', archived: false, order: 0 })
@@ -47,6 +51,43 @@ describe('filters', () => {
 })
 
 describe('form', () => {
+  it('copies a synced split as a new manual entry without unlinking edits to the original', () => {
+    const original = tx({ batchId: 'sync', importId: 'bank-row', recurringId: 'r', checkNumber: '123', status: 'reconciled',
+      splits: [{ id: 's1', categoryId: 'food', amount: 300 }, { id: 's2', categoryId: 'fun', amount: 700, note: 'gift' }] })
+    const defaults = manualCopy(original, '2026-04-01')
+    const form = toForm(defaults, { date: '', accountId: '' })
+    const copy = toTransaction({ ...form, accountId: 'b' }, defaults, options)
+    expect(copy).toMatchObject({ date: '2026-04-01', status: 'pending', createdAt: options.now, splits: [{ amount: 300 }, { amount: 700, note: 'gift' }] })
+    expect(copy.id).not.toBe(original.id)
+    expect(new Set([...original.splits!, ...copy.splits!].map((s) => s.id)).size).toBe(4)
+    for (const key of ['importId', 'batchId', 'recurringId', 'checkNumber']) expect(copy).not.toHaveProperty(key)
+    const edited = toTransaction({ ...toForm(original, original), notes: 'edited' }, original, { ...options, id: original.id })
+    expect(edited).toEqual({ ...original, notes: 'edited' })
+    const data = { ...emptyData(), transactions: [edited, copy] }
+    expect(entriesBySource(data, 'b')).toEqual({ byHand: 1, counts: new Map() })
+  })
+
+  it('creates a backdated series, due payments and a single opening adjustment in one undoable edit', async () => {
+    const today = '2026-03-10'
+    const row = tx({ date: '2026-01-10', amount: 500 })
+    const item = toRecurring(row, 'monthly', true, 'series')
+    await useLedger.getState().replaceAll({ ...emptyData(), accounts: [{ ...accounts[0], openingDate: '2026-03-01', openingBalance: 10000 }] })
+    const original = snapshot()
+    const plan = planTransaction(original, today, undefined, row, item)
+    expect(plan.nextDate).toBe('2026-04-10')
+    expect(plan.plans[0].entries).toBe(2)
+    await useLedger.getState().commit('Add transaction', plan.changes({}))
+    const saved = snapshot()
+    expect(saved.transactions.map((t) => t.date).sort()).toEqual(['2026-01-10', '2026-02-10', today])
+    expect(saved.transactions.every((t) => t.recurringId === item.id)).toBe(true)
+    expect(saved.accounts[0].openingBalance).toBe(11000)
+    expect(saved.balanceSnapshots[0].balance).toBe(10000)
+    expect(saved.recurring[0].nextDate).toBe('2026-04-10')
+    expect(autopayDue(saved, today).transactions).toEqual([])
+    useLedger.getState().undo()
+    expect(snapshot()).toEqual(original)
+  })
+
   it('round-trips a split refund with fields the form does not show', () => {
     const original = tx({ amount: -3000, importId: 'k', recurringId: 'r', notes: 'n', splits: [{ id: '1', categoryId: 'food', amount: -1000, note: 'x' }, { id: '2', categoryId: 'fun', amount: -2000 }] })
     const form = toForm(original, { date: '2026-01-01', accountId: 'a' })

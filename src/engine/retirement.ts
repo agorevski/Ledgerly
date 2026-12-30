@@ -1,9 +1,8 @@
-import type { Account, BalanceSnapshot, Cents, ContributionSource, Decimal, ISODate, LedgerData, RetirementDetail } from '@/core/types'
-import { addMonths, byDate } from '@/core/dates'
+import type { Account, Cents, ContributionSource, Decimal, ISODate, LedgerData, RetirementDetail } from '@/core/types'
+import { addMonths } from '@/core/dates'
 import { Dec, dec, investmentBook, type Entry } from './accounting'
 import { feeAmount } from './investments'
-import { balances, bookRows, txEffect } from './ledger'
-import { isKnownBalance } from './reconcile'
+import { bookRows, txEffect } from './ledger'
 
 /** The holding that is the employer's own stock, as chosen by the user. */
 export const employerStockId = (data: LedgerData, accountId: string): string | undefined =>
@@ -98,20 +97,6 @@ export const planFees = (data: LedgerData, accountId: string): { year: number; a
   for (const e of bookRows(investmentBook(data))) if (e.accountId === accountId) add(e.date, e.kind === 'fee' ? feeAmount(e) : e.fee)
   for (const t of data.transactions) if (t.accountId === accountId && t.type === 'expense' && t.classification === 'fee') add(t.date, t.amount)
   return [...years].map(([year, amount]) => ({ year, amount })).sort((a, b) => b.year - a.year)
-}
-
-/* Statements compared with the ledger. A difference is reported and never corrected here. */
-
-export interface BalanceCheck { snapshot: BalanceSnapshot; calculated: Cents; /** Stated minus calculated. */ difference: Cents }
-/** Balances stated by a statement, a provider or the user, newest first. For investments a balance is the whole value of the account. */
-export const balanceChecks = (data: LedgerData, accountId: string): BalanceCheck[] => {
-  const rows = data.balanceSnapshots.filter((s) => s.accountId === accountId && !isKnownBalance(s)).sort((a, b) => byDate(b, a))
-  const at = new Map<ISODate, Cents>()
-  return rows.map((snapshot) => {
-    let calculated = at.get(snapshot.date)
-    if (calculated === undefined) at.set(snapshot.date, (calculated = balances(data, snapshot.date)[accountId] ?? 0))
-    return { snapshot, calculated, difference: snapshot.balance - calculated }
-  })
 }
 
 /** A holding as a source stated it on a date. Imports keep it in `applied` of a source record of kind 'holding'. */

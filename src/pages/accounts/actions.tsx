@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { save, useLedgerData, useToday } from '@/app'
 import { isActive } from '@/app/sync'
 import { put, snapshot } from '@/core/store'
@@ -6,7 +6,7 @@ import type { Account } from '@/core/types'
 import { plural } from '@/core/text'
 import { balances, isFinished } from '@/engine'
 import { AccountIcon, Button, confirm, Dialog, inOrder, KIND_LABEL, Select } from '@/ui'
-import { accountUse, moveTargets, planDelete } from '@/data/accounts'
+import { moveTargets, planDelete } from '@/data/accounts'
 
 /** Still imported from here by the exposure page. */
 export { save }
@@ -33,67 +33,46 @@ export function restoreAccount(account: Account) {
 export function DeleteAccountDialog({ account, onClose, onDeleted }: { account: Account; onClose: () => void; onDeleted?: () => void }) {
   const data = useLedgerData()
   const today = useToday()
-  const use = useMemo(() => accountUse(data, account.id), [data, account.id])
   const targets = useMemo(() => inOrder(moveTargets(data, account.id)), [data, account.id])
   const [mode, setMode] = useState<'delete' | 'move'>('delete')
   const [target, setTarget] = useState<string | null>(null)
   const [tried, setTried] = useState(false)
-  const hasHistory = use.transactions + use.holdings + use.recurring + use.activity + use.records > 0
   const moving = mode === 'move'
-  const to = data.accounts.find((a) => a.id === target)
+  const to = moving ? targets.find((a) => a.id === target) : undefined
+  const plan = useMemo(() => planDelete(data, account.id, to?.id), [data, account.id, to?.id])
 
   const submit = () => {
     setTried(true)
-    if (moving && !target) return
-    save('Delete account', planDelete(data, account.id, moving ? target! : undefined), { undo: moving ? `${account.name} was merged into ${to!.name}` : `${account.name} deleted` })
+    if (moving && !to) return
+    save('Delete account', plan.changes, { undo: to ? `${account.name} was merged into ${to.name}` : `${account.name} deleted` })
     onClose()
     onDeleted?.()
   }
 
-  const own = use.transactions - use.transfers
   const live = data.connections.find((c) => isActive(c) && data.sourceAccounts.some((s) => s.connectionId === c.id && s.accountId === account.id))
-  const lines: ReactNode[] = moving
-    ? [
-        use.transactions > 0 && `${plural(use.transactions, 'transaction')} will move. Transfers between the two accounts are removed, because they cancel out.`,
-        use.holdings > 0 && `${plural(use.holdings, 'holding')} will move.`,
-        use.activity > 0 && `${plural(use.activity, 'investment entry', 'investment entries')} will move.`,
-        (use.records > 0 || data.balanceSnapshots.some((x) => x.accountId === target)) && 'Balances from statements are deleted, because they do not describe the combined account. Retirement details move.',
-        use.recurring > 0 && `${plural(use.recurring, 'recurring payment')} will use the new account.`,
-        'The two balances are added together. If both are the same real account, cancel and use “Merge with another account” instead.',
-        live && `New entries from ${live.name} will go to the account you choose.`,
-      ]
-    : [
-        own > 0 && `${plural(own, 'transaction')} will be deleted.`,
-        use.transfers > 0 && `${plural(use.transfers, 'transfer')} will become uncategorized income or spending in the other account, so that its balance stays right.`,
-        use.holdings > 0 && `${plural(use.holdings, 'holding')} will be deleted.`,
-        use.activity > 0 && `${plural(use.activity, 'investment entry', 'investment entries')} will be deleted.`,
-        use.records > 0 && `${plural(use.records, 'balance or retirement record')} will be deleted.`,
-        use.recurring > 0 && `${plural(use.recurring, 'recurring payment')} will be deleted.`,
-        use.goals > 0 && `${plural(use.goals, 'savings goal')} will no longer be linked to an account. The money saved is kept.`,
-        use.scenarios > 0 && `${plural(use.scenarios, 'saved scenario')} will lose the extra payment towards this account.`,
-        live && `${live.name} stays connected. Its new entries for this account will wait for your review.`,
-        !hasHistory && 'Nothing else uses this account.',
-      ]
+  const lines = moving && !to ? ['Choose an account to preview the move.'] : [...plan.effects]
+  if (live && (!moving || to)) lines.push(to ? `New entries from ${live.name} will go to the account you choose.` : `${live.name} stays connected. Its new entries for this account will wait for your review.`)
+  if (!lines.length) lines.push('Nothing else uses this account.')
   return (
     <Dialog
       open onClose={onClose} onSubmit={submit} title={`Delete ${account.name}?`}
       footer={<><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="danger">{moving ? 'Move and delete' : 'Delete account'}</Button></>}
     >
       <div className="stack-sm">
-        {hasHistory && targets.length > 0 && (
+        {(moving || plan.effects.length > 0) && targets.length > 0 && (
           <fieldset className="acc-choice">
             <legend className="sr-only">What should happen to its history?</legend>
             <label><input type="radio" name="mode" checked={!moving} onChange={() => setMode('delete')} /><span><b>Delete its history</b><span className="hint">For an account added by mistake</span></span></label>
-            <label><input type="radio" name="mode" checked={moving} onChange={() => setMode('move')} /><span><b>Move its history to another account</b><span className="hint">Keeps every transaction</span></span></label>
+            <label><input type="radio" name="mode" checked={moving} onChange={() => setMode('move')} /><span><b>Move its history to another account</b><span className="hint">Combines the two balances</span></span></label>
           </fieldset>
         )}
         {moving && (
           <Select
-            label="Move to" value={target} onChange={setTarget} placeholder="Choose an account" error={tried && !target ? 'Choose where the history should go.' : null}
+            label="Move to" value={to?.id ?? null} onChange={setTarget} placeholder="Choose an account" error={tried && !to ? 'Choose where the history should go.' : null}
             options={targets.map((a) => ({ value: a.id, label: a.name, description: KIND_LABEL[a.kind], icon: <AccountIcon account={a} size="sm" /> }))}
           />
         )}
-        <ul className="acc-effects">{lines.filter(Boolean).map((l, i) => <li key={i}>{l}</li>)}</ul>
+        <ul className="acc-effects">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
         {!account.archived && (
           <p className="hint">
             If you closed this account, <button type="button" className="link" onClick={() => { onClose(); void archiveAccount(account, today) }}>archive it instead</button> to keep past reports correct.

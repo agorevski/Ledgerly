@@ -21,6 +21,12 @@ describe('checkFunds', () => {
     ])
   })
 
+  it('uses February 29 as the six-month cutoff in a leap year', () => {
+    const dates = { fetchedOn: '2024-03-01', updated_date: '2024-03-01T12:00:00Z' }
+    writeTables(dir, [], [cells('AAA', { ...dates, asOf: '2024-02-28' }), cells('BBB', { ...dates, asOf: '2024-02-29' })])
+    expect(checkFunds(dir, '2024-08-31').map((r) => r.warnings)).toEqual([[expect.stringContaining('2024-02-28')], []])
+  })
+
   it('checks only the symbols asked for, in any case, and reports missing ones', () => {
     writeTables(dir, [], [cells('AAA'), cells('BBB', { name: '' })])
     expect(checkFunds(dir, TODAY, ['aaa', 'zzz']).map((r) => [r.file, r.errors])).toEqual([['funds.csv: AAA', []], ['ZZZ', ['has no row']]])

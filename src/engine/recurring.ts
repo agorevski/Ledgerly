@@ -160,7 +160,7 @@ export const autopayDue = (data: LedgerData, today: ISODate): { transactions: Tr
     const due = occurrenceDates(r, r.nextDate, today)
     if (!due.length) continue
     for (const d of due) if (!posted.has(`${r.id}|${d}`)) transactions.push(buildTransaction(r, d))
-    recurring.push(advance(r, today))
+    recurring.push(skipPosted(advance(r, today), posted))
   }
   return { transactions, recurring }
 }

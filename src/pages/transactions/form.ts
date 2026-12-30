@@ -1,5 +1,5 @@
 import { parts } from '@/core/dates'
-import { movement, scheduleOf } from '@/core/ledger'
+import { movement, newId, scheduleOf } from '@/core/ledger'
 import type { Category, Cents, Frequency, ISODate, Recurring, Split, Transaction, TxStatus, TxType } from '@/core/types'
 import { advance, payeeKey } from '@/engine'
 import type { Classifier } from '@/integrations/pipeline/classify'
@@ -25,6 +25,12 @@ export interface FormState {
   repeat: Frequency | ''
   autopay: boolean
 }
+
+export const manualCopy = (t: Transaction, today: ISODate): Partial<Transaction> => ({
+  ...movement(t.type, t.toAccountId), amount: t.amount, accountId: t.accountId, categoryId: t.categoryId,
+  payee: t.payee, notes: t.notes, tags: [...t.tags], date: today, status: 'pending',
+  splits: t.splits?.map((s) => ({ ...s, id: newId() })),
+})
 
 export const toForm = (t: Partial<Transaction>, fallback: { date: ISODate; accountId: string }): FormState => {
   const negative = t.type !== 'transfer' && (t.amount ?? 0) < 0

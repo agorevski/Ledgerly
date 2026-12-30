@@ -5,6 +5,7 @@ import { del, put as write, type ColdData } from '@/core/ledger'
 import { coldTable, hasUnsavedChanges, readCold, snapshot, useLedger } from '@/core/store'
 import type { LedgerData } from '@/core/types'
 import { balanceAt, positions } from '@/engine'
+import { tx } from '@/engine/fixtures'
 import { act, at, batch, books, checked, file, into, now, put, row, rows, start, TODAY, txs } from './fixtures'
 import saved from './pushed-ledger.json'
 import { applyImport, applyRollback, planImport, repairHistory, storeSync } from './index'
@@ -58,6 +59,28 @@ describe('a write that fails', () => {
 })
 
 describe('a tab that does not know yet what another one saved', () => {
+  test.each([false, true])('replans after a manual match in another tab (intervening local save: %s)', async (localSave) => {
+    const plan = await planImport(rows(row('2026-03-01', -100, 'Shop')), file(), into('chk'), at)
+    vi.stubGlobal('BroadcastChannel', undefined)
+    vi.resetModules()
+    const other = await import('@/core/store')
+    try {
+      await other.useLedger.getState().load()
+      const manual = tx({ date: '2026-03-01', amount: 100 })
+      await other.useLedger.getState().commit('Manual', [write('transactions', manual)])
+      if (localSave) await useLedger.getState().updateSettings({ name: 'Local' })
+      expect(txs()).toEqual([])
+      const result = await applyImport(plan, {}, at)
+      await useLedger.getState().load()
+      expect(txs()).toEqual([manual])
+      expect(result.status).toBe('changed')
+      expect(now().importBatches).toEqual([])
+      expect(await readCold()).toEqual({ sourceRecords: [], auditLog: [] })
+    } finally {
+      other.coldTable('auditLog').db.close()
+      vi.unstubAllGlobals()
+    }
+  })
   test('looks again before it writes', async () => {
     const plan = await planImport(rows(row('2026-03-01', -100, 'A')), file(), into('chk'), at)
     await stale(() => applyImport(plan, {}, at))

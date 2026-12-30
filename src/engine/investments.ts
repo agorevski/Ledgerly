@@ -182,6 +182,18 @@ const externalFlows = (data: LedgerData, ids: string[]): Flow[] => {
 const investmentIds = (data: LedgerData, accountId?: string) =>
   accountId ? [accountId] : data.accounts.filter((a) => a.kind === 'investment').map((a) => a.id)
 
+interface InvestmentValue { value: Cents; estimated?: true }
+const investmentValues = (data: LedgerData, ids: string[], dates: ISODate[]): InvestmentValue[] => {
+  const use = data.accounts.map((a) => ids.includes(a.id))
+  return worthAt(data, dates).map((w) => ({
+    value: w.values.reduce((s, x, i) => s + (use[i] ? x : 0), 0),
+    ...(w.estimated.some((e, i) => e && use[i]) ? { estimated: true as const } : {}),
+  }))
+}
+
+export const investmentGain = (a: InvestmentValue, b: InvestmentValue, added: Cents, estimatedFlow: boolean): Cents | null =>
+  a.estimated || b.estimated || estimatedFlow ? null : b.value - a.value - added
+
 export interface InvestmentReturn {
   method: 'modified-dietz'
   /** Text to show beside the figure. */
@@ -189,15 +201,15 @@ export interface InvestmentReturn {
   /** Start used; later than requested when nothing was invested yet. */
   from: ISODate
   to: ISODate
-  /** Null when prices at the start were not known, because a gain would then only be a guess. */
+  /** Null when an endpoint or a flow relies on an estimated price. */
   gain: Cents | null
-  /** Null when no money was invested, or when the value at the start is not known. */
+  /** Null when no money was invested or the return is unknown. */
   ratio: number | null
   /** Only for periods over a year. */
   annualised: number | null
   /** Came into view during the period. It is not part of the gain. */
   tracked: Cents
-  /** Why there is no return: 'prices' at the start are not known, or something was first 'tracked' after it. */
+  /** Why there is no return: some 'prices' are estimated, or something was first 'tracked' after the start. */
   unknown?: 'prices' | 'tracked'
   /** With 'prices': the first day from which every price is known. */
   knownFrom?: ISODate
@@ -224,41 +236,42 @@ const pricesKnownFrom = (data: LedgerData, ids: string[], from: ISODate, to: ISO
 export const investmentReturn = (data: LedgerData, from: ISODate, to: ISODate, accountId?: string): InvestmentReturn => {
   const ids = investmentIds(data, accountId)
   const before = addDays(from, -1)
-  const mine = data.accounts.map((a) => ids.includes(a.id))
-  const ends = worthAt(data, [before, to])
-  const values = ends.map((w) => w.values.reduce((s, x, i) => s + (mine[i] ? x : 0), 0))
+  const [opening, closing] = investmentValues(data, ids, [before, to])
   const flows = externalFlows(data, ids).filter((f) => f.date >= from && f.date <= to)
-  const start = values[0] || !flows.length ? from : flows.reduce((m, f) => (f.date < m ? f.date : m), to)
+  const start = opening.value || !flows.length ? from : flows.reduce((m, f) => (f.date < m ? f.date : m), to)
   const days = diffDays(start, to) + 1
-  const measured = values[1] - values[0] - flows.reduce((s, f) => s + f.amount, 0)
-  const base = values[0] + flows.reduce((s, f) => s + (f.amount * (diffDays(f.date, to) + 1)) / days, 0)
+  const gain = investmentGain(opening, closing, flows.reduce((s, f) => s + f.amount, 0), flows.some((f) => f.estimated))
+  const base = opening.value + flows.reduce((s, f) => s + (f.amount * (diffDays(f.date, to) + 1)) / days, 0)
   // Day-weighting would divide by next to nothing for shares that came into view late in the period.
-  const unknown = ends.some((w) => w.estimated.some((e, i) => e && mine[i])) || flows.some((f) => f.estimated) ? 'prices' as const
-    : flows.some((f) => f.entered && (values[0] || f.date > start)) ? 'tracked' as const : undefined
-  const ratio = base > 0 && !unknown ? measured / base : null
-  const since = values[0] ? before : start
+  const unknown = gain === null ? 'prices' as const
+    : flows.some((f) => f.entered && (opening.value || f.date > start)) ? 'tracked' as const : undefined
+  const ratio = base > 0 && gain !== null && !unknown ? gain / base : null
+  const since = opening.value ? before : start
   const knownFrom = unknown === 'prices' ? pricesKnownFrom(data, ids, before, to) : undefined
   return {
-    method: 'modified-dietz', label: 'Day-weighted return (Modified Dietz)', from: start, to, gain: unknown === 'prices' ? null : measured, ratio,
+    method: 'modified-dietz', label: 'Day-weighted return (Modified Dietz)', from: start, to, gain, ratio,
     annualised: ratio !== null && ratio > -1 && days > 365 ? (1 + ratio) ** (365 / days) - 1 : null,
     tracked: trackedValues(data).reduce((s, t) => s + (ids.includes(t.accountId) && t.date > since && t.date <= to ? t.amount : 0), 0),
     ...(unknown ? { unknown } : {}), ...(knownFrom ? { knownFrom } : {}),
   }
 }
 
-/** Investment value over time beside the net amount contributed, which includes what was newly tracked. */
+/** Contributions are cumulative, but estimatedFlow only covers flows since the previous point. */
 export const investmentSeries = (
   data: LedgerData, from: ISODate, to: ISODate, step: Step = 'day', accountId?: string,
-): { date: ISODate; value: Cents; contributed: Cents; estimated?: true }[] => {
+) => {
   const ids = investmentIds(data, accountId)
-  const use = data.accounts.map((a) => ids.includes(a.id))
   const flows = externalFlows(data, ids).sort(byDate)
   const dates = sampleDates(from, to, step)
   let i = 0
   let contributed = 0
-  return worthAt(data, dates).map((w, k) => {
-    for (; i < flows.length && flows[i].date <= dates[k]; i++) contributed += flows[i].amount
-    return { date: dates[k], value: w.values.reduce((s, x, j) => s + (use[j] ? x : 0), 0), contributed, ...(w.estimated.some((e, j) => e && use[j]) ? { estimated: true as const } : {}) }
+  return investmentValues(data, ids, dates).map((w, k) => {
+    let estimatedFlow = false
+    for (; i < flows.length && flows[i].date <= dates[k]; i++) {
+      contributed += flows[i].amount
+      if (flows[i].estimated) estimatedFlow = true
+    }
+    return { ...w, date: dates[k], contributed, estimatedFlow }
   })
 }
 

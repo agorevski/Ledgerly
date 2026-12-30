@@ -7,7 +7,7 @@ import { Dec, investmentBook, toCents } from './accounting'
 import { summary } from './aggregate'
 import { cashDuplicates, gainsReport, investmentReturn, openLots, portfolio, positions } from './investments'
 import { balances, register, trackedFrom, valuesAt } from './ledger'
-import { balanceChecks, contributionYears, planFees, quantityChecks, vesting } from './retirement'
+import { contributionYears, planFees, quantityChecks, vesting } from './retirement'
 
 let n = 0
 const act = (kind: Activity['kind'], date: string, a: Partial<Activity> = {}): Activity => ({ id: `a${++n}`, accountId: 'inv', holdingId: 'h', kind, date, fee: 0, cash: 0, createdAt: n, ...a })
@@ -226,13 +226,11 @@ describe('return of capital, mergers and spin-offs', () => {
 
 test('statements are compared with the ledger, and vesting facts stay apart from estimates', () => {
   const d = world([buy('2025-01-01', '10', '10', -10000)], {
-    balanceSnapshots: [{ id: 's', accountId: 'inv', date: '2025-02-01', balance: 1_000_500, source: 'statement' }, { id: 'opening-inv', accountId: 'inv', date: '2025-01-01', balance: 5, source: 'user' }],
     retirementDetails: [
       { id: 'i', accountId: 'inv', asOf: '2025-03-01', origin: 'imported', vestedBalance: 4000 },
       { id: 'u', accountId: 'inv', asOf: '2025-04-01', origin: 'user-estimate', vestedRatio: '0.4', serviceStart: '2023-06-15', vestingSchedule: [{ years: 2, ratio: '0.2' }, { years: 3, ratio: '0.4' }] },
     ],
   })
-  expect(balanceChecks(d, 'inv').map((c) => [c.snapshot.id, c.calculated, c.difference])).toEqual([['s', 1_000_000, 500]])
   expect(quantityChecks(d, [{ holdingId: 'h', date: '2025-02-01', quantity: '10.5' }, { holdingId: 'h', date: '2025-02-01', quantity: '10.000' }]).map((c) => [c.difference, c.matches])).toEqual([['0.5', false], ['0', true]])
   expect(vesting(d, 'inv', '2025-06-14')).toEqual({ imported: { asOf: '2025-03-01', balance: 4000 }, estimate: { asOf: '2025-04-01', ratio: 0.4 }, scheduled: { ratio: 0, years: 1, next: { date: '2025-06-15', ratio: 0.2 } } })
   expect(vesting(d, 'inv', '2026-06-15').scheduled).toEqual({ ratio: 0.4, years: 3 })

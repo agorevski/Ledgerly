@@ -267,6 +267,8 @@ describe('investments', () => {
     expect(now().holdings[0].prices).toEqual([{ date: '2026-05-31', price: 5150 }])
     expect(investmentBook(now()).issues).toEqual([])
     expect(balance('inv')).toBe(100_000 - 33_437 + 250 + 39_483)
+    expect(reconcileBalance(now(), { accountId: 'inv', date: '2026-05-31', source: 'statement', balance: 106_796 }))
+      .toMatchObject({ calculated: 106_296, difference: 500 })
     const before = now()
     expect((await put(b, into('inv'))).counts).toMatchObject({ created: 0, duplicates: 6 })
     expect([now().activities.length, now().holdings.length, now().securities.length]).toEqual([before.activities.length, 1, 1])

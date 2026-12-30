@@ -2,16 +2,17 @@ import { ArrowDown, Copy, NotebookPen, Repeat, Split, Trash2, Undo2 } from 'luci
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { href, navigate, OpeningNote, openTransaction, save, type TransactionDialogProps, useLedgerData, useMedia, useToday } from '@/app'
 import { fmtDate } from '@/core/dates'
-import { newId, put, snapshot, useLedger, type Change } from '@/core/store'
-import { movement } from '@/core/ledger'
+import { planTransaction } from '@/app/recurring'
+import { confirmReconciled, deleteTransactions } from '@/app/transactions'
+import { newId, snapshot, useLedger } from '@/core/store'
 import type { Frequency, Transaction, TxType } from '@/core/types'
-import { openingChanges, type OpeningChoices, openingResult, planOpenings, sentences, undecided } from '@/data/opening'
+import { type OpeningChoices, openingResult, sentences, undecided } from '@/data/opening'
 import { createClassifier } from '@/integrations/pipeline/classify'
 import { accountOption, Button, byOrder, categoryOption, confirm, DatePicker, Dialog, EmptyState, IconButton, MoneyInput, Segmented, Select, STATUS_OPTIONS, Switch, TextArea, usePrivacy } from '@/ui'
 import { allTags } from './filters'
-import { remainder, toForm, toRecurring, toTransaction, usualCategory, validateForm, type FormState } from './form'
+import { manualCopy, remainder, toForm, toRecurring, toTransaction, usualCategory, validateForm, type FormState } from './form'
 import { PayeeField } from './PayeeField'
-import { confirmReconciled, deleteTransactions, useLookup } from './shared'
+import { useLookup } from './shared'
 import { SplitEditor } from './SplitEditor'
 import { TagInput } from './TagInput'
 import './transactions.css'
@@ -108,11 +109,14 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
   const repeat = canRepeat ? form.repeat : ''
 
   /** Only what moves money: the plan must not wait for a merchant or a category. */
-  const plans = useMemo(() => {
-    if (!form.amount || !form.accountId || (form.type === 'transfer' && (!form.toAccountId || form.toAccountId === form.accountId))) return []
-    const after = toTransaction(form, base, { id: original?.id ?? '', now: 0, accountName: () => undefined })
-    return planOpenings(ledger, [{ before: original, after }], today)
-  }, [ledger, form, base, original, today])
+  const [seriesId] = useState(newId)
+  const { plans, posted, nextDate: next, item } = useMemo(() => {
+    const after = toTransaction(form, base, { id: original?.id ?? '', now: 0, accountName: (id) => lookup.accounts.get(id)?.name })
+    const item = repeat ? toRecurring(after, repeat, form.autopay, seriesId) : undefined
+    const valid = form.amount && form.accountId && (form.type !== 'transfer' || (form.toAccountId && form.toAccountId !== form.accountId))
+    const plan = planTransaction(ledger, today, original, after, item)
+    return { item, plans: valid ? plan.plans : [], posted: plan.posted, nextDate: plan.nextDate }
+  }, [ledger, form, base, original, today, repeat, seriesId, lookup])
 
   /** One question at a time, and no second save while one is open. */
   const guarded = async (fn: () => Promise<void>) => {
@@ -134,29 +138,19 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
       return
     }
     if (original?.status === 'reconciled' && !(await confirmReconciled(1, 1, 'change'))) return
-    let row = toTransaction(form, base, { id: original?.id ?? newId(), now: Date.now(), accountName: (id) => lookup.accounts.get(id)?.name })
-    const change = [{ before: original, after: row }]
-    const data = snapshot()
-    const latest = planOpenings(data, change, today)
-    const changes: Change[] = openingChanges(data, change, latest, openings)
-    if (repeat) {
-      const item = toRecurring(row, repeat, form.autopay, newId())
-      row = { ...row, recurringId: item.id }
-      changes.push(put('recurring', item))
-    }
-    save(original ? 'Edit transaction' : 'Add transaction', [put('transactions', row), ...changes],
-      { undo: sentences(original ? 'Changes saved' : repeat ? 'Transaction added, and it will repeat' : 'Transaction added', openingResult(latest, openings)) })
+    const row = toTransaction(form, base, { id: original?.id ?? newId(), now: Date.now(), accountName: (id) => lookup.accounts.get(id)?.name })
+    const latest = planTransaction(snapshot(), today, original, row, item)
+    if (undecided(latest.plans, openings)) return
+    save(original ? 'Edit transaction' : 'Add transaction', latest.changes(openings),
+      { undo: sentences(original ? 'Changes saved' : repeat ? 'Transaction added, and it will repeat' : 'Transaction added', openingResult(latest.plans, openings)) })
     onClose()
   })
   const remove = () => void guarded(async () => {
-    if (!original || !(await confirmReconciled(original.status === 'reconciled' ? 1 : 0, 1, 'delete'))) return
-    deleteTransactions('Delete transaction', [original], today, (plans) => sentences('Transaction deleted', openingResult(plans)))
-    onClose()
+    if (original && await deleteTransactions([original.id])) onClose()
   })
   const duplicate = () => void guarded(async () => {
     if (!original || (dirty && !(await discard()))) return
-    const { id: _id, importId: _import, recurringId: _recurring, createdAt: _created, ...copy } = original
-    openTransaction({ defaults: { ...copy, date: today, status: 'pending', splits: copy.splits?.map((s) => ({ ...s, id: newId() })) } })
+    openTransaction({ defaults: manualCopy(original, today) })
   })
 
   const submitRef = useRef(submit)
@@ -182,10 +176,6 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
     return categories.filter((c) => c.kind === form.type && (!c.archived || used.has(c.id))).map((c) => categoryOption(c))
   }, [categories, form.type, initial])
   const tags = useMemo(() => allTags(transactions), [transactions])
-  const next = useMemo(() => {
-    if (!repeat) return null
-    return toRecurring({ id: '', payee: '', amount: 0, accountId: '', tags: [], status: 'pending', createdAt: 0, ...movement(form.type, ''), date: form.date }, repeat, false, '').nextDate
-  }, [repeat, form.type, form.date])
 
   const moneyIn = (form.type === 'income') !== form.negative
   const startSplit = () => {
@@ -265,7 +255,7 @@ function Editor({ original, defaults, title, onClose }: { original?: Transaction
             ) : canRepeat ? (
               <>
                 <Select label="Repeat" value={form.repeat} options={REPEATS} hint={next ? `Next on ${fmtDate(next)}. You can change it later under Recurring payments.` : undefined} onChange={(v) => set({ repeat: v })} />
-                {repeat && <Switch label="Post automatically" description="Adds each one on its date without asking." checked={form.autopay} onChange={(autopay) => set({ autopay })} />}
+                {repeat && <Switch label="Post automatically" description={posted ? `Saving also posts ${posted} more due through today.` : 'Adds each one on its date without asking.'} checked={form.autopay} onChange={(autopay) => set({ autopay })} />}
               </>
             ) : <p className="hint">A refund cannot repeat.</p>}
           </>

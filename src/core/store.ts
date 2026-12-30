@@ -116,10 +116,26 @@ const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   return p
 }
 // Dexie's transaction overloads recurse infinitely under TypeScript 7, so narrow to the form used here.
-const transact = (tables: TableName[], fn: () => Promise<void>): Promise<void> =>
-  (db as unknown as { transaction: (mode: 'rw', tables: string[], fn: () => Promise<void>) => Promise<void> })
-    .transaction('rw', tables, fn)
+const transact = (mode: 'r' | 'rw', tables: TableName[], fn: () => Promise<void>): Promise<void> =>
+  (db as unknown as { transaction: (mode: 'r' | 'rw', tables: string[], fn: () => Promise<void>) => Promise<void> })
+    .transaction(mode, tables, fn)
 const tbl = (t: TableName) => db.table(t) as Table<unknown, string>
+
+// Separate from the user's settings row, so this stays local and is never restored from a backup.
+let revision = 0
+const diskRevision = async () => ((await tbl('settings').get('revision')) as { value: number } | undefined)?.value ?? 0
+const writeTransaction = async (tables: TableName[], work: (current: number) => Promise<void>, replace = false) => {
+  let current = 0
+  await transact('rw', [...new Set<TableName>([...tables, 'settings'])], async () => {
+    current = await diskRevision()
+    // A replacement clears settings. Other writes must finish with writeFrom's last in-memory check.
+    if (replace) await work(current)
+    await tbl('settings').put({ id: 'revision', value: current + 1 })
+    if (!replace) await work(current)
+  })
+  // A local edit on top of unseen changes does not make this tab's other rows current.
+  if (replace || revision === current) revision = current + 1
+}
 
 /**
  * Changes shown in memory but not yet on disk, oldest first. A failed write stays here and is
@@ -148,7 +164,7 @@ const flush = () =>
   enqueue(async () => {
     const batch = pending
     if (!batch.length) return
-    await transact([...new Set(batch.map((c) => c.table))], () => writeRows(batch))
+    await writeTransaction(batch.map((c) => c.table), () => writeRows(batch))
     pending = pending.slice(batch.length)
   })
 
@@ -205,9 +221,14 @@ export const useLedger = create<LedgerState>((set, get) => {
   }
   const readDisk = async () => {
     const data = emptyData()
-    await Promise.all(TABLES.map(async (t) => { (data[t] as unknown[]) = await tbl(t).toArray() }))
-    const saved = (await tbl('settings').get('settings')) as Settings | undefined
-    data.settings = { ...defaultSettings(), ...saved }
+    let current = 0
+    await transact('r', [...TABLES, 'settings'], async () => {
+      await Promise.all(TABLES.map(async (t) => { (data[t] as unknown[]) = await tbl(t).toArray() }))
+      const saved = (await tbl('settings').get('settings')) as Settings | undefined
+      data.settings = { ...defaultSettings(), ...saved }
+      current = await diskRevision()
+    })
+    revision = current
     // Edits made while reading, or that failed to save, are newer than what was read.
     const merged = { ...data, ...applyChanges(data, pending).next }
     configureMoney(merged.settings.currency, merged.settings.locale)
@@ -251,8 +272,8 @@ export const useLedger = create<LedgerState>((set, get) => {
         || (changes.some((c) => c.table === 'settings') && get().settings !== base.settings)
       let shown = false
       try {
-        await transact([...new Set([...changes.map((c) => c.table), 'importBatches' as const])], async () => {
-          if (edited() || !(await unchanged(base, changes))) throw new ChangedElsewhere()
+        await writeTransaction([...changes.map((c) => c.table), 'importBatches'], async (current) => {
+          if (current !== revision || edited() || !(await unchanged(base, changes))) throw new ChangedElsewhere()
           await writeRows(changes)
           // An edit made while writing started from the old rows and would undo this. Checking and showing happen in one
           // go, with only the commit left to do, so every later edit starts from the new rows.
@@ -273,12 +294,12 @@ export const useLedger = create<LedgerState>((set, get) => {
     replaceAll: async (input, cold) => {
       const data = { ...emptyData(), ...input }
       await enqueue(() =>
-        transact([...ALL, LEGACY_TRADES as TableName], async () => {
+        writeTransaction([...ALL, LEGACY_TRADES as TableName], async () => {
           for (const t of [...ALL, LEGACY_TRADES as TableName]) await tbl(t).clear()
           for (const t of TABLES) await tbl(t).bulkPut(data[t] as unknown[])
           await tbl('settings').put(data.settings)
           for (const t of COLD) if (cold) await tbl(t).bulkPut(cold[t] as unknown[])
-        }).then(() => { pending = [] }),
+        }, true).then(() => { pending = [] }),
       )
       clearTimeout(retry)
       set({ ...data, past: [], future: [], saveError: null, ready: true })

@@ -50,10 +50,10 @@ const readSmallFile = (path: string) => {
 }
 
 /** Every row of both tables, or what keeps a table from being read. */
-const readEntries = (root: string, today: string): Entry[] => {
+const readEntries = (root: string, today: string): Entry[] | undefined => {
   const problems: Entry[] = []
   const texts: Partial<Record<FundTableName, string>> = {}
-  try { if (!isOwnDir(root, 'data', 'exposure')) return [] } catch { return [{ file: 'data/exposure', problems: ['is not a folder that can be read'] }] }
+  try { if (!isOwnDir(root, 'data', 'exposure')) return undefined } catch { return [{ file: 'data/exposure', problems: ['is not a folder that can be read'] }] }
   for (const table of TABLES) {
     const file = join(root, 'data', 'exposure', table)
     const stat = lstatSync(file, { throwIfNoEntry: false })
@@ -69,7 +69,7 @@ const readEntries = (root: string, today: string): Entry[] => {
 
 /** Both tables as they are now, with the local rows. */
 export const readFunds = (root: string, today: string) => {
-  const entries = readEntries(root, today)
+  const entries = readEntries(root, today) ?? []
   return { files: entries.flatMap((e) => (e.fund ? [e.fund] : [])), problems: entries.filter((e) => !e.fund) }
 }
 
@@ -83,13 +83,16 @@ const versionOf = (root: string) => TABLES.map((table) => {
 const buildDay = (now: Date) => fromDate(new Date(now.getTime() + DAY_MS))
 
 const FUND_DATA = 'virtual:fund-data'
-/** The rows that go into the app. Local ones are left out here, so they never get near the bundle. */
-export const builtInFunds = (root: string, now: Date) => readEntries(root, buildDay(now)).flatMap((e) => (e.fund && !e.local ? [e.fund] : []))
-
-/** Stops a build that would leave damaged data out of the app, or put an unlisted fund in. Local rows are never built in, so they do not matter. */
-export const assertShareable = (root: string, now: Date) => {
-  const wrong = readFunds(root, buildDay(now)).problems.filter((p) => !p.local)
-  if (wrong.length) throw new Error(`These parts of data/exposure cannot be built into the app:\n${wrong.map((p) => `  ${p.file}: ${p.problems.join('; ')}`).join('\n')}`)
+/** Validate the exact rows being bundled. Development can still open while a table is being repaired. */
+export const builtInFunds = (root: string, now: Date, building: boolean) => {
+  const entries = readEntries(root, buildDay(now))
+  if (!entries && building) throw new Error('data/exposure does not exist')
+  const shared = (entries ?? []).filter((e) => !e.local)
+  if (building) {
+    const wrong = shared.filter((e) => !e.fund)
+    if (wrong.length) throw new Error(`These parts of data/exposure cannot be built into the app:\n${wrong.map((p) => `  ${p.file}: ${p.problems.join('; ')}`).join('\n')}`)
+  }
+  return shared.flatMap((e) => (e.fund ? [e.fund] : []))
 }
 
 class HttpError extends Error {
@@ -220,9 +223,7 @@ export const exposureServer = (): Plugin => {
     config: () => ({ server: { cors: false, watch: { ignored: ['**/data/exposure/**', '**/data/exposure-request*.json'] } }, preview: { cors: false } }),
     configResolved(config) { building = config.command === 'build' },
     resolveId: (id) => (id === FUND_DATA ? `\0${FUND_DATA}` : undefined),
-    load: (id) => (id === `\0${FUND_DATA}` ? `export default ${JSON.stringify(builtInFunds(root, new Date()))}` : undefined),
-    // Vite also calls this for the development server and for tests.
-    buildStart() { if (building) assertShareable(root, new Date()) },
+    load: (id) => (id === `\0${FUND_DATA}` ? `export default ${JSON.stringify(builtInFunds(root, new Date(), building))}` : undefined),
     configureServer(server) { server.middlewares.use(handler) },
     configurePreviewServer(server) {
       // Vite checks this itself only when no plugin extends the preview.

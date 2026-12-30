@@ -83,14 +83,17 @@ run has moved it. A synchronisation that began before such a change is refused, 
 ### Saving
 
 An import, update, repair or undo is written to disk before it appears on screen (`writeFrom` in [`src/core/store.ts`](../src/core/store.ts)).
-In one transaction it first checks that the import history and every row it is about to change are still as they were when it was worked out.
+In one transaction it checks the ledger revision, import history and every row it is about to change against the snapshot used for planning.
+The revision catches new rows, such as a matching purchase entered in another tab under a different ID.
 If another tab changed them, nothing is written, and it is worked out again from what is on disk. If the disk refuses, nothing is kept for
 later, so a change cannot be applied twice.
 
 ## Synchronisation
 
 - One run at a time per connection, across tabs, through Web Locks where the browser has them.
-- Up to 5 attempts for `network`, `rate-limited` and `not-ready`, with exponential backoff and jitter, never earlier than the source asked.
+- An explicit refresh can cost money, so it is attempted only once per run. A lost reply is reported rather than retried.
+  If refresh is unsupported, the run warns the user and fetches the latest available data.
+- Synchronisation gets up to 5 attempts for `network`, `rate-limited` and `not-ready`, with exponential backoff and jitter, never earlier than the source asked.
   A pause of more than 5 minutes is not waited for: the run ends, and the schedule tries again later. Other errors end the run at once.
 - The checkpoint is saved only together with its data. After a failure the same data is fetched again.
 - Schedules run only while Ledgerly is open, and only for providers that the user has turned on. They are checked at the start, every 5 minutes, when the tab becomes visible and when the network returns.

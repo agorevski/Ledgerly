@@ -1,35 +1,10 @@
 import { del, put, type Change } from '@/core/ledger'
+import { plural } from '@/core/text'
 import type { Account, ISODate, LedgerData, Recurring, Rule, ScenarioItem, Transaction } from '@/core/types'
-import { isDebt, knownBalanceId, type ReconcileItem } from '@/engine'
+import { isDebt, type ReconcileItem } from '@/engine'
 
 /** A transfer with both sides in the ledger. */
 const isTransfer = (t: { type: string; toAccountId?: string }) => t.type === 'transfer' && !!t.toAccountId
-
-export interface AccountUse {
-  transactions: number
-  /** How many of those are transfers to or from other accounts. */
-  transfers: number
-  recurring: number
-  holdings: number
-  /** Trades and other investment activity. */
-  activity: number
-  /** Balances and retirement details from statements. */
-  records: number
-  goals: number
-  scenarios: number
-}
-export const accountUse = (data: LedgerData, id: string): AccountUse => {
-  const uses = (r: { accountId: string; toAccountId?: string }) => r.accountId === id || r.toAccountId === id
-  const held = new Set(data.holdings.filter((h) => h.accountId === id).map((h) => h.id))
-  const txs = data.transactions.filter(uses)
-  return {
-    transactions: txs.length, transfers: txs.filter(isTransfer).length, recurring: data.recurring.filter(uses).length,
-    holdings: held.size, activity: data.activities.filter((a) => a.accountId === id).length,
-    records: data.balanceSnapshots.filter((s) => s.accountId === id && s.id !== knownBalanceId(id)).length + data.retirementDetails.filter((r) => r.accountId === id).length,
-    goals: data.goals.filter((g) => g.accountId === id).length,
-    scenarios: data.scenarios.filter((s) => s.items.some((i) => i.kind === 'extra-debt' && i.accountId === id)).length,
-  }
-}
 
 /** Accounts that can take over another account's history. An asset cannot, because its valuations set its value. */
 export const moveTargets = (data: LedgerData, id: string): Account[] => {
@@ -52,11 +27,15 @@ const rulesWithout = (rules: Rule[], id: string, targetId?: string): Change[] =>
  * With a target, history moves there and the two balances are combined. Without one, history is deleted, and
  * transfers become plain income or expenses in the other account so that its balance stays the same.
  */
-export const planDelete = (data: LedgerData, id: string, targetId?: string): Change[] => {
+export const planDelete = (data: LedgerData, id: string, targetId?: string): { changes: Change[]; effects: string[] } => {
   const source = data.accounts.find((a) => a.id === id)
-  if (!source) return []
+  if (!source) return { changes: [], effects: [] }
   const target = data.accounts.find((a) => a.id === targetId)
   const changes: Change[] = [del('accounts', id)]
+  const effects: string[] = []
+  const effect = (count: number | undefined, noun: string, action: string, many?: string) => {
+    if (count) effects.push(`${plural(count, noun, many)} will ${action}.`)
+  }
   const uses = (r: { accountId: string; toAccountId?: string }) => r.accountId === id || r.toAccountId === id
   const reassign = <T extends Transaction | Recurring>(r: T, to: string): T | null => {
     const next = { ...r, accountId: r.accountId === id ? to : r.accountId }
@@ -77,9 +56,14 @@ export const planDelete = (data: LedgerData, id: string, targetId?: string): Cha
     const { recurringId: _, ...rest } = t
     return rest
   }
+  let detached = 0
   for (const t of data.transactions) {
     if (!uses(t)) {
-      if (detach(t) !== t) changes.push(put('transactions', detach(t)))
+      const next = detach(t)
+      if (next !== t) {
+        changes.push(put('transactions', next))
+        detached++
+      }
       continue
     }
     let next: Transaction | null = null
@@ -119,11 +103,18 @@ export const planDelete = (data: LedgerData, id: string, targetId?: string): Cha
     changes.push(put('goals', target ? { ...g, accountId: target.id } : rest))
   }
 
+  let debtPayments = 0
+  let cancellations = 0
+  const moveDebt = target && isDebt(target.kind)
   for (const s of data.scenarios) {
     const items = s.items.flatMap((i): ScenarioItem[] => {
-      if (i.kind === 'extra-debt' && i.accountId === id) return target && isDebt(target.kind) ? [{ ...i, accountId: target.id }] : []
+      if (i.kind === 'extra-debt' && i.accountId === id) {
+        debtPayments++
+        return moveDebt ? [{ ...i, accountId: target.id }] : []
+      }
       if (i.kind === 'cancel-subscriptions' && i.recurringIds.some((r) => goneRecurring.has(r))) {
         const recurringIds = i.recurringIds.filter((r) => !goneRecurring.has(r))
+        cancellations += i.recurringIds.length - recurringIds.length
         return recurringIds.length ? [{ ...i, recurringIds }] : []
       }
       return [i]
@@ -138,7 +129,38 @@ export const planDelete = (data: LedgerData, id: string, targetId?: string): Cha
       openingDate: source.openingBalance && source.openingDate < target.openingDate ? source.openingDate : target.openingDate,
     }))
   }
-  return changes
+  const updated: Partial<Record<Change['table'], number>> = {}
+  const deleted: Partial<Record<Change['table'], number>> = {}
+  for (const { table, row } of changes) {
+    const counts = row ? updated : deleted
+    counts[table] = (counts[table] ?? 0) + 1
+  }
+  const linked = (updated.transactions ?? 0) - detached
+  const history = target ? 'move' : 'be deleted'
+  if (target) {
+    effects.push('The two balances are added together. If both are the same real account, cancel and use “Merge with another account” instead.')
+    effect(linked, 'transaction', 'move')
+    effect(deleted.transactions, 'transfer between these accounts', 'be removed because the two sides cancel out', 'transfers between these accounts')
+    effect(updated.recurring, 'recurring payment', 'move')
+  } else {
+    effect(deleted.transactions, 'transaction', 'be deleted')
+    effect(linked, 'transfer', 'become uncategorized income or spending in the other account, so that its balance stays right')
+  }
+  effect(detached, 'transaction', 'be unlinked from a recurring payment')
+  effect(deleted.recurring, 'recurring payment', 'be deleted')
+  const affected = target ? updated : deleted
+  effect(affected.holdings, 'holding', history)
+  effect(affected.activities, 'investment entry', history, 'investment entries')
+  effect(affected.retirementDetails, 'retirement record', history)
+  effect(deleted.balanceSnapshots, 'stated balance', target ? 'be deleted because old balances do not describe the combined account' : 'be deleted')
+  effect(updated.sourceAccounts, 'source account', target ? 'link to the new account' : 'be unlinked')
+  effect(updated.importBatches, 'import record', target ? 'list the new account instead' : 'no longer list this account')
+  effect(updated.goals, 'savings goal', target ? 'link to the new account' : 'be unlinked. The money saved is kept')
+  effect(deleted.rules, 'rule', 'be deleted')
+  effect(updated.rules, 'rule', target ? 'use the new account instead' : 'keep applying only to the remaining accounts')
+  effect(debtPayments, 'extra debt payment', moveDebt ? 'move to the new account in saved scenarios' : 'be removed from saved scenarios')
+  effect(cancellations, 'subscription cancellation', 'be removed from saved scenarios')
+  return { changes, effects }
 }
 
 /** Marks ticked items reconciled and records the statement date. `openings` are the changes that keep a known balance as it was. */

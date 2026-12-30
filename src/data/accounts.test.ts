@@ -53,24 +53,40 @@ const data = ledger({
 describe('planDelete', () => {
   for (const a of data.accounts) {
     it(`deleting ${a.id} leaves valid data and other balances unchanged`, () => {
-      const next = apply(data, planDelete(data, a.id))
+      const next = apply(data, planDelete(data, a.id).changes)
       expect(validateLedger(next)).toEqual({ errors: [], warnings: [] })
       const { [a.id]: _, ...others } = balances(data, D)
       expect(balances(next, D)).toEqual(others)
     })
   }
   it('clears or moves what statements and imports recorded', () => {
-    const gone = apply(data, planDelete(data, 'inv'))
+    const gone = apply(data, planDelete(data, 'inv').changes)
     expect([gone.activities, gone.retirementDetails, gone.balanceSnapshots.map((s) => s.id), gone.sourceAccounts[0].accountId]).toEqual([[], [], ['b2'], undefined])
-    const merged = apply(data, planDelete(data, 'inv', 'inv2'))
+    const merged = apply(data, planDelete(data, 'inv', 'inv2').changes)
     expect([merged.activities.every((a) => a.accountId === 'inv2'), merged.retirementDetails[0].accountId, merged.sourceAccounts[0].accountId]).toEqual([true, 'inv2', 'inv2'])
   })
   it('moving history combines the two balances', () => {
     for (const [from, to] of [['sav', 'chk'], ['chk', 'sav'], ['inv', 'inv2'], ['loan', 'chk']]) {
-      const next = apply(data, planDelete(data, from, to))
+      const next = apply(data, planDelete(data, from, to).changes)
       expect(validateLedger(next)).toEqual({ errors: [], warnings: [] })
       const before = balances(data, D)
       expect(balances(next, D)[to]).toBe(before[from] + before[to])
+    }
+  })
+  it('previews only the cancellations removed from saved scenarios for the chosen destination', () => {
+    for (const target of [undefined, 'chk', 'loan']) {
+      const plan = planDelete(data, 'sav', target)
+      const next = apply(data, plan.changes)
+      const kept = target === 'loan'
+      expect(plan.effects.filter((line) => line.includes('subscription cancellation'))).toEqual(
+        kept ? [] : ['1 subscription cancellation will be removed from saved scenarios.'],
+      )
+      expect(next.scenarios[0].items[1]).toMatchObject({ recurringIds: kept ? ['r-sav', 'r-shop'] : ['r-shop'] })
+      if (target === 'chk') {
+        expect(plan.effects).toContain('2 transactions will move.')
+        expect(plan.effects).toContain('1 transfer between these accounts will be removed because the two sides cancel out.')
+        expect(next.transactions.map((t) => t.id)).not.toContain('to-sav')
+      }
     }
   })
 })

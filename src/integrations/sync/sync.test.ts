@@ -26,7 +26,7 @@ const sharedLocks = (): Locks => {
 const world = (synchronize: (o: FetchOptions, call: number) => Promise<SourceBatch> | SourceBatch) => {
   const w = {
     connections: new Map<string, Connection>(), runs: new Map<string, SyncRun>(), stored: [] as StoreInput[], refreshed: 0, calls: 0, progress: [] as Progress[], locks: sharedLocks(),
-    capabilities: new Set<Capability>(['refresh', 'incremental']), storeError: undefined as Error | undefined,
+    capabilities: new Set<Capability>(['refresh', 'incremental']), storeError: undefined as Error | undefined, refreshError: undefined as ProviderError | undefined,
     add: (more: Partial<Connection> = {}) => {
       const c: Connection = { id: `c${w.connections.size + 1}`, providerId: 'fake', name: 'Fake', status: 'connected', createdAt: Date.now(), schedule: 'daily', ...more }
       w.connections.set(c.id, c)
@@ -35,7 +35,11 @@ const world = (synchronize: (o: FetchOptions, call: number) => Promise<SourceBat
     tab: (more: Partial<SyncOptions> = {}) => createSyncEngine({
       getProvider: async () => ({
         id: 'fake', name: 'Fake', capabilities: w.capabilities, status: async () => ({ state: 'ready' }),
-        requestRefresh: async () => void w.refreshed++, synchronize: async (o) => synchronize(o, ++w.calls),
+        requestRefresh: async () => {
+          w.refreshed++
+          if (w.refreshError) throw w.refreshError
+        },
+        synchronize: async (o) => synchronize(o, ++w.calls),
       }),
       getConnection: async (id) => w.connections.get(id), listConnections: async () => [...w.connections.values()],
       store: async (input) => {
@@ -65,7 +69,20 @@ test('backoff grows, stays within its jitter and respects the source', () => {
   expect(backoff(1, () => 0, 60_000)).toBe(61_000)
 })
 
-test('retries temporary failures, then stores once with the checkpoint', async () => {
+test('a lost reply after accepting a refresh does not trigger another paid request', async () => {
+  const w = world(() => batch('new'))
+  w.refreshError = new ProviderError('network', 'The service timed out.')
+  const id = w.add({ checkpoint: 'old' })
+  const result = await settle(w.tab().sync(id, { refresh: true }))
+  expect(result).toMatchObject({ outcome: 'failed', run: { attempts: 1 } })
+  expect(w.refreshed).toBe(1)
+  expect(w.calls).toBe(0)
+  expect(w.connections.get(id)).toMatchObject({
+    checkpoint: 'old', lastError: { code: 'unknown', message: expect.stringMatching(/may have accepted the refresh.*did not retry/) },
+  })
+})
+
+test('retries temporary sync failures without refreshing again, then stores once with the checkpoint', async () => {
   const w = world((_o, call) => {
     if (call === 1) throw new ProviderError('network', 'offline')
     if (call === 2) throw new ProviderError('rate-limited', 'slow down', 30_000)
@@ -77,6 +94,7 @@ test('retries temporary failures, then stores once with the checkpoint', async (
   expect(result).toMatchObject({ outcome: 'succeeded', run: { trigger: 'initial', attempts: 3, batchId: 'b1' } })
   expect(Date.now() - began).toBeGreaterThanOrEqual(31_000)
   expect(w.refreshed).toBe(1)
+  expect(w.calls).toBe(3)
   expect(w.stored).toHaveLength(1)
   expect(w.connections.get(id)).toMatchObject({ checkpoint: 'one', status: 'connected' })
   expect(w.progress.map((p) => p.phase)).toEqual(['fetching', 'waiting', 'fetching', 'waiting', 'fetching', 'saving', 'done'])
@@ -200,4 +218,11 @@ test('a refresh the provider cannot do is reported, and the sync still runs', as
   w.capabilities = new Set(['incremental'])
   expect(await w.tab().sync(w.add(), { refresh: true })).toMatchObject({ outcome: 'succeeded', warnings: [expect.stringMatching(/cannot ask/)] })
   expect(w.refreshed).toBe(0)
+})
+
+test('a provider can report an unsupported refresh when asked and still synchronize', async () => {
+  const w = world(() => batch('one'))
+  w.refreshError = new ProviderError('unsupported', 'Unavailable for this connection.')
+  expect(await w.tab().sync(w.add(), { refresh: true })).toMatchObject({ outcome: 'succeeded', warnings: [expect.stringMatching(/cannot ask/)] })
+  expect(w.calls).toBe(1)
 })

@@ -104,6 +104,45 @@ test('what-if decisions', () => {
   expect(whatIf(d, [item({ kind: 'expense-change', monthly: 30000 })], today).goals[0].after).toBeNull()
 })
 
+test('a June purchase costs three months of savings regardless of the chart end', () => {
+  const d = ledger({
+    goals: [goal({})],
+    recurring: [rec({ id: 'pay', type: 'income', startDate: '2026-01-01', amount: 10000 })],
+  })
+  const purchase = item({ kind: 'purchase', date: '2026-06-15', price: 30000, installments: 0, apr: 0 })
+  for (const months of [3, 6, 12]) {
+    const w = whatIf(d, [purchase], '2025-12-31', { months })
+    expect(w.change.endBalance).toBe(months < 6 ? 0 : -30000)
+    expect(w.goals[0]).toMatchObject({ before: '2026-10-31', after: '2027-01-31', monthsSooner: -3 })
+  }
+})
+
+test('car installments stop after the term but upkeep continues beyond the chart', () => {
+  const car = item({ kind: 'car', price: 30000, down: 0, termMonths: 6, apr: 0, upkeep: 2000 })
+  const w = whatIf(ledger({ goals: [goal({})] }), [car], today, { months: 3 })
+  // July saves 100, then six months at 30, then nine at 80.
+  expect(w.goals[0].after).toBe('2027-10-30')
+})
+
+test('extra payments after the chart stop at the remaining debt', () => {
+  const d = ledger({ accounts: accounts(25000), goals: [goal({})] })
+  const w = whatIf(d, [item({ kind: 'extra-debt', accountId: 'loan', monthly: 10000, lumpSum: 0 })], today, { months: 1 })
+  expect(w.scenario.debtAtEnd).toBe(15000)
+  expect(w.goals[0].monthsSooner).toBe(-3)
+})
+
+test('a cancelled subscription only offsets spending until its scheduled end', () => {
+  const d = ledger({
+    goals: [goal({})],
+    recurring: [rec({ id: 'tv', startDate: '2026-07-20', endDate: '2026-10-20', amount: 5000, isSubscription: true })],
+  })
+  const w = whatIf(d, [
+    item({ kind: 'cancel-subscriptions', recurringIds: ['tv'] }),
+    item({ kind: 'expense-change', monthly: 5000 }),
+  ], today, { months: 2 })
+  expect(w.goals[0].monthsSooner).toBe(-6)
+})
+
 test('insights and notifications are specific, dismissible and private', () => {
   const d = ledger({
     accounts: accounts(), budgets: [budget({ id: 'b' })],

@@ -37,6 +37,15 @@ test('autopay posts each missed occurrence once', () => {
   expect(overdue({ ...d, transactions: first.transactions }, '2026-03-01').map((o) => o.recurring.id)).toEqual(['m', 'm'])
 })
 
+test('autopay finishes a series when the final installment was prepaid', () => {
+  const r = rec({ id: 'r', startDate: '2026-01-01', endDate: '2026-02-01', autopay: true })
+  const d = ledger({ recurring: [r] })
+  const prepaid = postOccurrence(d, r, '2026-02-01', { date: '2025-12-30' })!
+  const result = autopayDue({ ...d, transactions: [prepaid.transaction] }, '2026-01-01')
+  expect(result.transactions.map((t) => t.date)).toEqual(['2026-01-01'])
+  expect(isFinished(result.recurring[0])).toBe(true)
+})
+
 test('paying a later occurrence first, or on another date, keeps the others outstanding', () => {
   const r = rec({ id: 'w', startDate: '2026-01-01', frequency: 'weekly' })
   const d = ledger({ recurring: [r] })

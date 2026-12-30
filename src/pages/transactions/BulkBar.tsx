@@ -1,17 +1,16 @@
 import { CircleCheck, Shapes, Tag, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { save, useToday } from '@/app'
+import { save } from '@/app'
+import { confirmReconciled, deleteTransactions } from '@/app/transactions'
 import { put, type Change } from '@/core/store'
 import type { Transaction, TxStatus } from '@/core/types'
-import { Button, categoryOption, confirm, IconButton, Menu, PopoverTrigger, Select, STATUS_OPTIONS, toast } from '@/ui'
+import { Button, categoryOption, IconButton, Menu, PopoverTrigger, Select, STATUS_OPTIONS, toast } from '@/ui'
 import { categorisable } from './filters'
 import { mergeTags } from './form'
-import { confirmReconciled, count, deleteTransactions, useLookup } from './shared'
+import { count, useLookup } from './shared'
 import { TagInput } from './TagInput'
-import { openingResult, sentences } from '@/data/opening'
 
 export function BulkBar({ selected, tags, onClear }: { selected: Transaction[]; tags: string[]; onClear: () => void }) {
-  const today = useToday()
   const apply = (label: string, message: string, targets: Transaction[], change: (t: Transaction) => Change) => {
     save(label, targets.map(change), { undo: message })
     onClear()
@@ -38,13 +37,7 @@ export function BulkBar({ selected, tags, onClear }: { selected: Transaction[]; 
     apply('Change status', `${count(targets.length)} marked as ${status}`, targets, (t) => put('transactions', { ...t, status }))
   }
   const remove = async () => {
-    const n = selected.length
-    const ok = reconciled(selected)
-      ? await confirmReconciled(reconciled(selected), n, 'delete')
-      : await confirm({ title: `Delete ${count(n)}?`, message: 'You can undo this afterwards.', confirmLabel: 'Delete', tone: 'danger' })
-    if (!ok) return
-    deleteTransactions('Delete transactions', selected, today, (plans) => sentences(`${count(n)} deleted`, openingResult(plans)))
-    onClear()
+    if (await deleteTransactions(selected.map((t) => t.id), 'bulk')) onClear()
   }
   return (
     <div className="tx-bulk" role="region" aria-label="Actions for selected transactions">

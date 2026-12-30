@@ -5,7 +5,7 @@ import {
   byCategory, byDay, byMerchant, byMonth, lines, previousRange, savingsRate, summary,
   type CategoryGroup, type Filter, type MerchantGroup, type MonthSummary, type Summary,
 } from './aggregate'
-import { investmentReturn, investmentSeries } from './investments'
+import { investmentGain, investmentReturn, investmentSeries } from './investments'
 import {
   baseDate, isDebt, isLiquid, netWorth, netWorthMonths, netWorthSeries, txEffect, valuesAt, worthChange,
   type Changed, type NetWorthPoint, type WorthChange, type WorthMonth,
@@ -237,7 +237,7 @@ export const investmentMonths = (data: LedgerData, span: Span, accountId?: strin
     const a = i ? ends[i - 1] : baseline
     const b = ends[i]
     const added = b.contributed - a.contributed
-    return { ...m, value: b.value, added, gain: a.estimated || b.estimated ? null : b.value - a.value - added }
+    return { ...m, value: b.value, added, gain: investmentGain(a, b, added, b.estimatedFlow) }
   })
 }
 

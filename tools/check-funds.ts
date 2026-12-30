@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { todayISO } from '../src/core/dates.ts'
+import { addMonths, todayISO } from '../src/core/dates.ts'
 import { readTables, TABLES } from '../src/data/fund-table.ts'
 
 /** Checks data/exposure/stocks.csv and funds.csv. Run by plain Node: npm run check:funds [-- SYMBOL ...] */
@@ -19,18 +19,12 @@ const leftovers = (dir: string): string[] => ['', 'local/'].flatMap((folder) => 
   return existsSync(path) ? readdirSync(path).filter((n) => /\.(json|ya?ml)$/i.test(n)).sort().map((n) => folder + n) : []
 })
 
-const monthsBefore = (day: string, months: number) => {
-  const [y, m, d] = day.split('-').map(Number)
-  const lastDay = new Date(Date.UTC(y, m - months, 0)).getUTCDate()
-  return new Date(Date.UTC(y, m - 1 - months, Math.min(d, lastDay))).toISOString().slice(0, 10)
-}
-
 /** `symbols` limits the check. A symbol without a row is an error, so that a typing mistake does not pass. */
 export const checkFunds = (dir: string, today: string, symbols: string[] = []): FileReport[] => {
   const wanted = new Set(symbols.map((s) => s.toUpperCase()))
   const present = TABLES.filter((t) => existsSync(join(dir, t)))
   const entries = readTables(Object.fromEntries(present.map((t) => [t, readFileSync(join(dir, t), 'utf8')])), today)
-  const oldest = monthsBefore(today, 6)
+  const oldest = addMonths(today, -6)
   const error = (file: string, message: string): FileReport => ({ file, errors: [message], warnings: [] })
   const found = new Set(entries.map((e) => e.symbol))
   return [

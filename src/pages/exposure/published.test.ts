@@ -96,11 +96,12 @@ it('drops a calculated basis once figures are entered', () => {
 it('can save and back up every published profile, copied or edited, up to the most a file may add up to', () => {
   const data = createSampleData('2026-12-27')
   const most = reference({ weights: { region: [{ key: 'us', weight: 0.6 }, { key: 'japan', weight: 0.405 }] }, basis: 'similar-fund', note: 'Another fund.' })
-  for (const p of [...Object.values(builtInReferences()), most]) {
+  const holdings = [...Object.values(builtInReferences()), most].flatMap((p, i) => {
     const draft = toDraft(p)
     for (const rows of Object.values(draft.weights)) expect(tally(rows)).toMatchObject({ over: false, invalid: [], duplicate: [] })
-    for (const exposure of [p, toProfile(draft)!]) expect(validateLedger({ ...data, holdings: [{ ...data.holdings[0], exposure }, ...data.holdings.slice(1)] }).errors).toEqual([])
-  }
+    return [p, toProfile(draft)!].map((exposure, j) => ({ ...data.holdings[0], id: `profile-${i}-${j}`, exposure }))
+  })
+  expect(validateLedger({ ...data, holdings: [...data.holdings, ...holdings] }).errors).toEqual([])
   expect(tally([{ key: 'us', text: '60' }, { key: 'japan', text: '40.6' }]).over).toBe(true)
 })
 

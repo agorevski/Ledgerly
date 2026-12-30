@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { assertShareable, builtInFunds, createExposureHandler, readFunds, type Options } from './exposure-server.ts'
+import { builtInFunds, createExposureHandler, readFunds, type Options } from './exposure-server.ts'
 import { cells, writeTables, type Cells } from './fund-csv.ts'
 
 const SCRATCH = fileURLToPath(new URL('../dev-dist', import.meta.url))
@@ -73,13 +73,12 @@ test('every row is read as it is now, local or not, and a bad one is named', asy
 test('local rows are never built in, and other bad rows stop the build', () => {
   const now = new Date(2026, 5, 1)
   put([], [cells('VTI'), cells('PLAN-1', { local: 'yes' }), cells('PLAN-2', { local: 'yes', name: '' })])
-  expect(() => assertShareable(root, now)).not.toThrow()
-  expect(builtInFunds(root, now).map((f) => f.symbol)).toEqual(['VTI'])
+  expect(builtInFunds(root, now, true).map((f) => f.symbol)).toEqual(['VTI'])
   put([], [cells('PLAN-1')])
-  expect(() => assertShareable(root, now)).toThrow(/PLAN-1.*column local/)
-  expect(builtInFunds(root, now)).toEqual([])
+  expect(() => builtInFunds(root, now, true)).toThrow(/PLAN-1.*column local/)
+  expect(builtInFunds(root, now, false)).toEqual([])
   rmSync(join(root, 'data/exposure/funds.csv'))
-  expect(() => assertShareable(root, now)).toThrow('funds.csv: does not exist')
+  expect(() => builtInFunds(root, now, true)).toThrow('funds.csv: does not exist')
 })
 
 posix('links never lead outside the data folder', () => {
@@ -94,9 +93,11 @@ posix('links never lead outside the data folder', () => {
   expect(readFunds(root, '2026-06-01')).toEqual({ files: [], problems: [{ file: 'data/exposure', problems: [expect.any(String)] }] })
 })
 
-test('missing folders mean no funds', () => {
+test('missing folders mean no live funds but stop a production build', () => {
   rmSync(join(root, 'data'), { recursive: true })
   expect(readFunds(root, '2026-06-01')).toEqual({ files: [], problems: [] })
+  expect(builtInFunds(root, options.now(), false)).toEqual([])
+  expect(() => builtInFunds(root, options.now(), true)).toThrow('data/exposure does not exist')
 })
 
 test('only the page of this server may call, and no answer allows other sites', async () => {
