@@ -13,6 +13,7 @@ browser and installs on Windows, macOS and Linux. Your data stays on your device
 - **Overview:** customizable dashboard, transaction register with split transactions, accounts and reconciliation
 - **Planning:** budgets, financial calendar, recurring payments and subscriptions, savings goals
 - **Wealth:** investments, net worth, debt repayment planner
+- **Retirement:** compare saved lifetime plans, withdrawal rules, portfolio shocks, household benefits, healthcare and optional US tax estimates
 - **Insights:** thirteen reports, portfolio exposure, cash flow forecast, what-if simulator
 - **Import:** CSV, Excel, OFX, QFX, QIF, JSON and PDF statements, including scans, with duplicate checks, history and undo
 - **Investment accounting:** tax lots, dividends, splits, retirement contributions and vesting
@@ -25,6 +26,18 @@ browser and installs on Windows, macOS and Linux. Your data stays on your device
 | ![What-if simulator](docs/screenshots/what-if.png) | ![Portfolio exposure](docs/screenshots/exposure.png) |
 | **Savings goals** | **Budgets, dark theme** |
 | ![Savings goals](docs/screenshots/goals.png) | ![Budgets in the dark theme](docs/screenshots/budgets.png) |
+
+### Retirement planning
+
+Open **Wealth > Retirement**. Review the example ages and market assumptions, enter annual take-home pay
+and living costs in today's money, then save a plan. Saved plans use live balances unless you choose custom
+balances. Save a copy to compare alternatives. Plans are included in ledger backups.
+
+**Scenarios** compares simulated outcomes and replays historical US stock and Treasury returns
+([NYU Stern, 1928–2025](https://pages.stern.nyu.edu/~adamodar/pc/datasets/histretSP.xls)) or your own series.
+Success measures pooled spending and legacy funding, not access to specific accounts. Check the income bridge
+and withdrawal schedule separately. Optional US taxes use a fixed-budget, mean-return illustration, not a tax
+calculation for each simulated path. Projections are estimates; the planner never trades or moves money.
 
 ## Build and launch
 

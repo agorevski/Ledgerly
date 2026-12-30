@@ -1,0 +1,25 @@
+.fire-toolbar { align-items: end }
+.fire-toolbar .field { flex: 1 1 190px; max-width: 350px }
+.fire-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border) }
+.fire-tabs a { padding: 10px 13px; font-weight: 500; border-bottom: 2px solid transparent; color: var(--text-2) }
+.fire-tabs a:hover { background: var(--hover) }
+.fire-tabs a[aria-current] { color: var(--accent-strong); border-color: var(--accent) }
+.fire-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: var(--pad-card); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-1) }
+.fire-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); align-items: end }
+.fire-grid > * { min-width: 0 }
+.fire-page [role="alert"] { padding: 10px 14px; background: var(--warning-soft); color: var(--warning); border-radius: 8px }
+.fire-page [role="alert"] a { text-decoration: underline }
+.fire-scroll { max-height: 460px; overflow: auto; min-width: 0 }
+.fire-table { border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; text-align: right; font-size: 14px }
+.fire-table th, .fire-table td { padding: 10px; border-bottom: 1px solid var(--border); white-space: nowrap; text-align: right }
+.fire-table tr > :first-child { text-align: left }
+.fire-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; color: var(--text-2) }
+.fire-table tbody tr:hover { background: var(--hover) }
+.fire-page summary { cursor: pointer; font-weight: 600; padding: 4px 0 }
+.fire-page details[open] summary { margin-bottom: 12px }
+@media (max-width: 580px) {
+  .fire-tabs a { font-size: 13px; padding: 8px }
+  .fire-toolbar .field { max-width: none }
+  .fire-grid:has(> .stat) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .fire-page .figure { font-size: 17px; overflow-wrap: anywhere }
+}

@@ -260,6 +260,15 @@ export type WidgetId = typeof WIDGET_IDS[number]
 export const ACCENTS = ['green', 'blue', 'purple', 'orange', 'pink', 'graphite'] as const
 export type Accent = typeof ACCENTS[number]
 
+export interface RetirementPlan {
+  id: string
+  name: string
+  year: number
+  assumptions: Record<string, number>
+  events: { name: string; start: number; end: number; amount: Cents }[]
+  returns: number[]
+}
+
 export interface Settings {
   id: 'settings'
   name: string
@@ -274,6 +283,7 @@ export interface Settings {
   weekStart: 0 | 1
   widgets: { id: WidgetId; visible: boolean }[]
   dismissed: string[]
+  retirementPlans?: RetirementPlan[]
   /** Warn above this whole percentage of the portfolio. Null turns a limit off. */
   exposureLimits?: { company: number | null; sector: number | null; country: number | null }
   lastBackupAt?: number
