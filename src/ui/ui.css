@@ -246,3 +246,18 @@ body:has([aria-modal='true']) .toasts { bottom: auto; top: max(12px, env(safe-ar
 .toast-action:hover, .toast-close:hover { background: rgb(255 255 255 / .1) }
 .toast-close { display: grid; place-items: center; width: 30px; height: 32px; border-radius: 9px; color: #a9b0b4 }
 .toast :focus-visible { outline-color: #7be3b9 }
+
+/* Lists to put in order */
+.reorder { margin: 0 -8px }
+.reorder > li { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 8px; border-radius: var(--r-md); background: var(--surface) }
+.reorder.is-dragging { user-select: none }
+.reorder.is-dragging > li:not(.is-held) { transition: transform var(--dur) var(--ease) }
+.reorder > .is-held { position: relative; z-index: 1; box-shadow: var(--shadow-2) }
+.reorder-handle { display: grid; place-items: center; flex: none; width: 30px; height: 40px; border-radius: var(--r-sm); color: var(--text-3); cursor: grab; touch-action: none }
+.reorder-handle:hover { background: var(--hover); color: var(--text) }
+.is-dragging .reorder-handle { cursor: grabbing }
+.reorder-arrows { display: flex; flex: none }
+@media (hover: hover) {
+  .reorder:not(.is-dragging) > li:hover { background: var(--surface-2) }
+}
+.reorder.is-compact > li { height: 46px }

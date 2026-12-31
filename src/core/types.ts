@@ -271,6 +271,11 @@ export interface RetirementPlan {
   returns: number[]
 }
 
+export const MENU_IDS = ['main', 'exposure', 'reports'] as const
+export type MenuId = typeof MENU_IDS[number]
+/** Sections go by their label and pages by their id. Names that no longer exist are ignored. */
+export interface MenuPrefs { order: string[]; closed: string[]; pinned: string[] }
+
 export interface Settings {
   id: 'settings'
   name: string
@@ -282,6 +287,8 @@ export interface Settings {
   /** Hides all money amounts. */
   privacy: boolean
   sidebarCollapsed: boolean
+  /** How the user arranged each menu. A menu that is missing has its default order. */
+  menus?: Partial<Record<MenuId, MenuPrefs>>
   weekStart: 0 | 1
   widgets: { id: WidgetId; visible: boolean }[]
   dismissed: string[]

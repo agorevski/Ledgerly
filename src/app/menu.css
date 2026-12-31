@@ -1,0 +1,10 @@
+.menu-heading { display: flex; align-items: center; justify-content: space-between; width: 100%; border-radius: var(--r-sm); text-align: left }
+.menu-heading:hover { background: var(--hover); color: var(--text) }
+.menu-heading:focus-visible { outline-offset: -2px }
+.menu-heading > svg { flex: none; transition: transform var(--dur) var(--ease) }
+.menu-heading[aria-expanded='false'] > svg { transform: rotate(-90deg) }
+.menu-part + .menu-part { margin-top: 24px }
+.menu-part > .reorder { margin-top: 8px }
+.menu-pins { margin: 14px 0 0; padding: 0; border: 0 }
+.menu-pins > legend { padding: 0 0 4px }
+.menu-pins > .checkbox { display: flex; min-height: 34px }

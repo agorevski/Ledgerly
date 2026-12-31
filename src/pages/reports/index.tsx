@@ -90,7 +90,7 @@ export default function ReportsPage() {
           : <RangePicker value={range} onChange={setRange} />}
       </HeaderControls>
       <div className="with-subnav">
-        <SubNav label="Reports" current={current.id} groups={GROUPS.map((g) => ({ label: g.label, items: g.items.map((i) => ({ id: i.id, label: i.label, icon: i.icon, href: href('reports', [i.id], keep) })) }))} />
+        <SubNav label="Reports" menu="reports" current={current.id} groups={GROUPS.map((g) => ({ label: g.label, items: g.items.map((i) => ({ id: i.id, label: i.label, icon: i.icon, href: href('reports', [i.id], keep) })) }))} />
         <current.Page key={current.id} ctx={ctx} year={year} />
       </div>
     </div>

@@ -1,7 +1,7 @@
 import { daysInMonth } from './dates'
 import { retirementProblem } from './retirement'
 import {
-  ACCENTS, ACCOUNT_KINDS, ACTIVITY_KINDS, ASSET_CLASSES, CONTRIBUTION_SOURCES, EXPOSURE_DIMENSIONS, FREQUENCIES, GOAL_SCENES, SECURITY_KINDS,
+  ACCENTS, ACCOUNT_KINDS, ACTIVITY_KINDS, ASSET_CLASSES, CONTRIBUTION_SOURCES, EXPOSURE_DIMENSIONS, FREQUENCIES, GOAL_SCENES, MENU_IDS, SECURITY_KINDS,
   TAX_TREATMENTS, TX_CLASSES, TX_STATUSES, TX_TYPES, WEIGHT_SLACK, type ExposureDimension, type TableName, type Tables,
 } from './types'
 
@@ -104,6 +104,8 @@ const retirementPlan = shape({
     ? null : 'up to 500 annual returns from -100 to 1000 percent',
 })
 
+const menu = shape({ order: list(str), closed: list(str), pinned: list(str) })
+
 const SCHEMA: Record<TableName, Record<string, Check>> = {
   accounts: {
     id, name: str, kind: accountKind, institution: str, color: str,
@@ -145,7 +147,7 @@ const SCHEMA: Record<TableName, Record<string, Check>> = {
       try { return typeof v === 'string' && Intl.getCanonicalLocales(v).length ? null : 'a locale such as en-US' } catch { return 'a locale such as en-US' }
     },
     theme: oneOf('light', 'dark', 'system'), accent: oneOf(...ACCENTS),
-    density: oneOf('comfortable', 'compact'), privacy: bool, sidebarCollapsed: bool, weekStart: oneOf(0, 1),
+    density: oneOf('comfortable', 'compact'), privacy: bool, sidebarCollapsed: bool, menus: optional(shape(Object.fromEntries(MENU_IDS.map((m) => [m, optional(menu)])))), weekStart: oneOf(0, 1),
     widgets: list(shape({ id: str, visible: bool })), dismissed: list(str),
     exposureLimits: optional(shape({ company: percentLimit, sector: percentLimit, country: percentLimit })), lastBackupAt: optional(num), onboarded: bool, isSample: bool,
   },

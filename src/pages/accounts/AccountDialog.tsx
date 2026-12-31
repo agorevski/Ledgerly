@@ -97,8 +97,8 @@ export function AccountDialog({ account, kind: initialKind = 'checking', onClose
           <Select
             className="span" label="Tax treatment" value={tax} onChange={setTax} searchable={false} hint={tax === 'tax-deferred' || tax === 'tax-free' ? 'The account page also tracks contributions, vesting and plan fees.' : undefined}
             options={[
-              { value: '', label: 'Not set' }, { value: 'taxable', label: 'Taxable', description: 'An ordinary brokerage account' },
-              { value: 'tax-deferred', label: 'Tax-deferred', description: 'Taxed later, such as a traditional 401(k) or IRA' }, { value: 'tax-free', label: 'Tax-free', description: 'Taxed before, such as a Roth account' },
+              { value: '', label: 'Not set' }, { value: 'taxable', label: 'Taxable', description: 'An ordinary brokerage account, including ESPP shares' },
+              { value: 'tax-deferred', label: 'Tax-deferred', description: 'Taxed later, such as a traditional 401(k) or IRA' }, { value: 'tax-free', label: 'Tax-free', description: 'Qualified withdrawals are not taxed, such as a Roth account or HSA' },
             ]}
           />
         )}

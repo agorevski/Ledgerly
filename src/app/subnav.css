@@ -5,7 +5,10 @@
 .subnav a { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 6px 12px; border-radius: var(--r-md); color: var(--text-2); transition: background var(--dur) }
 .subnav a:hover { background: var(--hover); color: var(--text) }
 .subnav a[aria-current] { background: var(--accent-soft); color: var(--accent-strong); font-weight: 500 }
-.subnav-select { margin-bottom: 16px }
+.subnav-customize { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 38px; margin-top: 20px; padding: 6px 12px; border-radius: var(--r-md); color: var(--text-3); text-align: left }
+.subnav-customize:hover { background: var(--hover); color: var(--text) }
+.subnav-select { display: flex; align-items: center; gap: 8px; margin-bottom: 16px }
+.subnav-select > :first-child { flex: 1; min-width: 0 }
 @media (max-width: 1180px) { .with-subnav { grid-template-columns: 196px minmax(0, 1fr); gap: 20px } }
 @media (max-width: 900px) { .with-subnav { display: block } }
 @media print { .with-subnav { display: block } }

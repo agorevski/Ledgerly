@@ -76,15 +76,3 @@
 .dash-legend { margin-top: 10px }
 .dash-invest { display: grid; grid-template-columns: auto minmax(60px, 180px); align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px }
 
-.dash-custom { margin: 0 -8px }
-.dash-custom > li { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 8px; border-radius: var(--r-md); background: var(--surface) }
-.dash-custom.is-dragging { user-select: none }
-.dash-custom.is-dragging > li:not(.is-held) { transition: transform var(--dur) var(--ease) }
-.dash-custom > .is-held { position: relative; z-index: 1; box-shadow: var(--shadow-2) }
-.dash-handle { display: grid; place-items: center; flex: none; width: 30px; height: 40px; border-radius: var(--r-sm); color: var(--text-3); cursor: grab; touch-action: none }
-.dash-handle:hover { background: var(--hover); color: var(--text) }
-.is-dragging .dash-handle { cursor: grabbing }
-.dash-arrows { display: flex; flex: none }
-@media (hover: hover) {
-  .dash-custom:not(.is-dragging) > li:hover { background: var(--surface-2) }
-}

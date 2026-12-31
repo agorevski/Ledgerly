@@ -9,12 +9,6 @@ export const normaliseWidgets = (saved: WidgetPrefs, defaults: WidgetPrefs): Wid
   return [...kept, ...missing.values()]
 }
 
-export const moveItem = <T>(list: readonly T[], from: number, to: number): T[] => {
-  const out = [...list]
-  out.splice(to, 0, ...out.splice(from, 1))
-  return out
-}
-
 const units = (id: WidgetId) => (id === 'net-worth' ? 2 : 1)
 /** Text-heavy lists get more room when three widgets share a row, as long as the row still adds up. */
 const WEIGHT: Partial<Record<WidgetId, number>> = { 'recent-transactions': 5, insights: 4, goals: 3 }

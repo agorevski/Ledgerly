@@ -3,7 +3,8 @@ import type { WidgetId } from '@/core/types'
 import { ledger, rec } from '@/engine/fixtures'
 import { postOccurrence } from '@/engine'
 import { billsDue, billsOfMonth } from './bills'
-import { layoutSpans, moveItem, normaliseWidgets } from './layout'
+import { moveItem } from '@/ui/reorder'
+import { layoutSpans, normaliseWidgets } from './layout'
 import { greetingSentence } from './review'
 
 const IDS: WidgetId[] = ['net-worth', 'month-summary', 'spending', 'budget', 'upcoming-bills', 'recent-transactions', 'insights', 'goals', 'accounts', 'cash-flow', 'investments']

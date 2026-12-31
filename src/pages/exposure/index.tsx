@@ -64,7 +64,7 @@ export default function ExposurePage() {
       </HeaderControls>
       <div className="with-subnav">
         <SubNav
-          label="Exposure" current={current}
+          label="Exposure" menu="exposure" current={current}
           groups={[
             { items: [{ id: 'overview', label: 'Overview', icon: LayoutGrid, href: ctx.to() }] },
             { label: 'Risks and costs', items: EXTRA.map((e) => ({ ...e, href: ctx.to(e.id) })) },

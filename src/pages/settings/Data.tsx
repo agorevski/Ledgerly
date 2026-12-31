@@ -76,8 +76,8 @@ export function DataSettings() {
     try {
       const { createSampleData } = await import('@/data/sample')
       const data = createSampleData(todayISO())
-      const { theme, accent, density, sidebarCollapsed } = useLedger.getState().settings
-      await useLedger.getState().replaceAll({ ...data, settings: { ...data.settings, theme, accent, density, sidebarCollapsed, onboarded: true } })
+      const { theme, accent, density, sidebarCollapsed, menus } = useLedger.getState().settings
+      await useLedger.getState().replaceAll({ ...data, settings: { ...data.settings, theme, accent, density, sidebarCollapsed, ...(menus ? { menus } : {}), onboarded: true } })
       toast('Sample data loaded')
     } catch (e) { failed(e) }
     setBusy(false)

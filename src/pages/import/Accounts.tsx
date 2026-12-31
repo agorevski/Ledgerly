@@ -100,7 +100,7 @@ function Choice({ place: a, unnamed, alone, file, draft: d, usable, error, onCha
           {d.kind === 'investment' && (
             <Select
               className="span" label="Tax treatment" value={d.tax} searchable={false} onChange={(tax) => onChange({ tax })}
-              options={[{ value: '', label: 'Not set' }, { value: 'taxable', label: 'Taxable' }, { value: 'tax-deferred', label: 'Tax-deferred, such as a traditional 401(k)' }, { value: 'tax-free', label: 'Tax-free, such as a Roth account' }]}
+              options={[{ value: '', label: 'Not set' }, { value: 'taxable', label: 'Taxable, such as a brokerage account or ESPP' }, { value: 'tax-deferred', label: 'Tax-deferred, such as a traditional 401(k)' }, { value: 'tax-free', label: 'Tax-free, such as a Roth account or HSA' }]}
             />
           )}
         </div>
