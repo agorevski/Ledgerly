@@ -1,11 +1,9 @@
 import { ChartPie, Combine, LayoutGrid, Plus, ReceiptText, Scale } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { HeaderControls, href, navigate, saveSettings, setQuery, useRoute, useToday } from '@/app'
+import { HeaderControls, href, navigate, saveSettings, setQuery, SubNav, useLedgerData, useRoute, useToday } from '@/app'
 import { restoreReferences, watchReferences } from '@/data/exposure-live'
 import { exposure, isDebt, type ExposureOptions } from '@/engine'
-import { AccountIcon, Button, EmptyState, Segmented, Select } from '@/ui'
-import { inOrder, useData } from '../accounts/shared'
-import { SubNav } from '../reports/SubNav'
+import { AccountIcon, Button, EmptyState, inOrder, Segmented, Select } from '@/ui'
 import { Breakdown } from './Breakdown'
 import { ClassifyDialog } from './Classify'
 import { Concentration, CostsPage, OverlapPage } from './Concentration'
@@ -23,7 +21,7 @@ const EXTRA = [
 
 export default function ExposurePage() {
   const { path, query } = useRoute()
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   // Before the first render, so that a dialog opened by the address already knows what is published.
   useState(() => restoreReferences(today))

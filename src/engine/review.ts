@@ -2,7 +2,7 @@ import { addMonthsToMonth, fmtDay, monthEnd, monthOf, monthStart } from '@/core/
 import { pct } from '@/core/money'
 import type { ISODate, ISOMonth, LedgerData } from '@/core/types'
 import { monthName, plural } from '@/core/text'
-import { byCategory, lines, summary } from './aggregate'
+import { byCategory, firstTransactionDate, lines, summary } from './aggregate'
 import type { BudgetStatus } from './budgets'
 import type { Insight } from './insights'
 import { moneyText } from './text'
@@ -17,7 +17,7 @@ export const monthReview = (data: LedgerData, month: ISOMonth, today: ISODate, b
   if (!rows.length) return []
   const name = monthName(month, today)
   const prev = addMonthsToMonth(month, -1)
-  const first = data.transactions.reduce((m, t) => (t.date < m ? t.date : m), today)
+  const first = firstTransactionDate(data, today)
   // The first month on record is usually incomplete, so it is no basis for comparison.
   const comparable = first <= monthStart(prev)
   const out: Insight[] = []

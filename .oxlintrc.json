@@ -57,12 +57,6 @@
           ]
         }]
       }
-    },
-    // The exposure page still imports from other pages, through the re-exports marked "Still imported from here by
-    // the exposure page". Remove this once it imports them from src/app, src/ui and src/data.
-    {
-      "files": ["src/pages/exposure/**"],
-      "rules": { "no-restricted-imports": "off" }
     }
   ],
   "ignorePatterns": ["dist/**", "dev-dist/**", "server/dist/**"]

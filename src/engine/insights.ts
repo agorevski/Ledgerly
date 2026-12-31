@@ -2,7 +2,7 @@ import { addDays, addMonths, addMonthsToMonth, diffDays, fmtDate, fmtDay, fmtMon
 import { pct } from '@/core/money'
 import type { ISODate, LedgerData } from '@/core/types'
 import { merchantKey, plural } from '@/core/text'
-import { byCategory, byMonth, changeRatio, monthToDate } from './aggregate'
+import { byCategory, byMonth, changeRatio, firstTransactionDate, monthToDate } from './aggregate'
 import { budgetOverview } from './budgets'
 import { forecast, type Forecast } from './forecast'
 import { goalStatus } from './goals'
@@ -44,7 +44,7 @@ export const insights = (data: LedgerData, today: ISODate, options: InsightOptio
         `${pct(b.used)} is used and ${plural(b.daysLeft, 'day')} remain. Keeping to ${whole(b.safeDaily)} a day stays within budget.`, '#/budgets')
   }
 
-  const first = data.transactions.reduce((m, t) => (t.date < m ? t.date : m), today)
+  const first = firstTransactionDate(data, today)
   const past = [1, 2, 3].map((n) => addMonths(today, -n)).filter((d) => monthStart(monthOf(d)) >= first)
   // A few days of spending is too little to call a trend.
   if (past.length >= 2 && today.slice(8) >= '07') {
@@ -86,15 +86,18 @@ export const insights = (data: LedgerData, today: ISODate, options: InsightOptio
         `It rose from ${exact(old.amount)} to ${exact(now.amount)} on ${fmtDay(since.date)}, an increase of ${pct(changeRatio(now.amount, old.amount)!)}.`, '#/recurring')
   }
 
-  const recent = data.transactions.filter((t) => t.type === 'expense' && t.amount > 0 && t.date <= today && t.date > addDays(today, -180))
+  const halfYearAgo = addDays(today, -180)
+  const twoWeeksAgo = addDays(today, -14)
+  const recent = data.transactions.filter((t) => t.type === 'expense' && t.amount > 0 && t.date <= today && t.date > halfYearAgo)
   const sizes = recent.map((t) => t.amount).sort((a, b) => a - b)
   const large = Math.max(20000, 4 * (sizes[sizes.length >> 1] ?? 0))
-  for (const t of recent.filter((x) => !x.recurringId && x.date > addDays(today, -14) && x.amount >= large).sort((a, b) => b.amount - a.amount).slice(0, 2))
+  for (const t of recent.filter((x) => !x.recurringId && x.date > twoWeeksAgo && x.amount >= large).sort((a, b) => b.amount - a.amount).slice(0, 2))
     add(50, `large:${t.id}`, 'neutral', `Large purchase at ${t.payee || 'an unnamed merchant'}`,
       `${whole(t.amount)} on ${fmtDay(t.date)}, well above your usual transaction size.`, `#/transactions?q=${encodeURIComponent(t.payee)}`)
 
   const f = options.forecast ?? forecast(data, today, { months: 3 })
-  const soon = f.points.filter((p) => p.date <= addDays(today, 60)).reduce((a, b) => (b.spendable < a.spendable ? b : a))
+  const soonEnd = addDays(today, 60)
+  const soon = f.points.filter((p) => p.date <= soonEnd).reduce((a, b) => (b.spendable < a.spendable ? b : a))
   if (soon.spendable < LOW_BALANCE && f.points[0].spendable > soon.spendable)
     add(soon.spendable < 0 ? 95 : 85, `low-forecast:${monthOf(soon.date)}`, soon.spendable < 0 ? 'critical' : 'warning',
       soon.spendable < 0 ? 'Checking may run out' : 'Checking may run low',
@@ -145,7 +148,8 @@ export const notifications = (data: LedgerData, today: ISODate): Notification[] 
     })
   }
   const now = balances(data, today)
-  const active = new Set(data.transactions.filter((t) => t.date > addDays(today, -60) && t.date <= today).flatMap((t) => [t.accountId, t.toAccountId]))
+  const twoMonthsAgo = addDays(today, -60)
+  const active = new Set(data.transactions.filter((t) => t.date > twoMonthsAgo && t.date <= today).flatMap((t) => [t.accountId, t.toAccountId]))
   for (const a of data.accounts) {
     if (a.kind !== 'checking' || a.archived || now[a.id] >= LOW_BALANCE || !active.has(a.id)) continue
     out.push({

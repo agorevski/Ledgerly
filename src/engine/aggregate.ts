@@ -34,6 +34,9 @@ export const median = (v: number[]) => {
   return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0
 }
 
+/** Date of the first transaction, or today when there is none before it. */
+export const firstTransactionDate = (data: LedgerData, today: ISODate): ISODate => data.transactions.reduce((m, t) => (t.date < m ? t.date : m), today)
+
 /** Expands transactions into lines: one per split, none for transfers. */
 export const lines = (data: LedgerData, f: Filter = {}): Line[] => {
   const accounts = f.accountIds?.length ? new Set(f.accountIds) : null

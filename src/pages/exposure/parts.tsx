@@ -1,12 +1,12 @@
 import { ChevronRight, Pencil } from 'lucide-react'
 import { Fragment, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { href } from '@/app'
+import { CLASSES } from '@/app/investing'
 import { PALETTE } from '@/charts'
 import { pct } from '@/core/money'
 import type { Account, AssetClass, Cents, ISODate, LedgerData } from '@/core/types'
 import type { ExposureOptions, ExposureReport, ExposureView } from '@/engine'
 import { AccountIcon, Button, MerchantAvatar, Money } from '@/ui'
-import { CLASSES } from '../investments/parts'
 import { classifyLabel, isSimilar, type Limits, type Row, type Source } from './logic'
 import { oldReport } from './published'
 

@@ -1,9 +1,6 @@
 import type { Account, AccountKind, Cents, ISODate } from '@/core/types'
 import { isDebt } from '@/engine'
 
-/** Still imported from here by the exposure page. */
-export { numberText, parseNumber } from '@/app'
-
 /** What a typed balance means for the ledger: debts are typed as a positive amount owed. */
 export const signed = (kind: AccountKind, typed: Cents): Cents => (isDebt(kind) && typed ? -typed : typed)
 

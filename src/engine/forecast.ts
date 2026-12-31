@@ -111,12 +111,12 @@ const history = (data: LedgerData, today: ISODate, kind: Context['kind']) => {
   const days = buckets ? buckets * 30 : span
   const totals = Array(Math.max(1, buckets)).fill(0) as number[]
   const perCard = new Map<string, number>()
+  const oldest = addDays(today, -days)
   let all = 0
   for (const t of data.transactions) {
-    const age = diffDays(t.date, today)
-    if (t.type !== 'expense' || age < 0 || age >= days || !cashLike(kind.get(t.accountId))) continue
+    if (t.type !== 'expense' || t.date > today || t.date <= oldest || !cashLike(kind.get(t.accountId))) continue
     if (t.recurringId || recurringNames.has(merchantKey(t.payee))) continue
-    totals[Math.floor(age / 30)] += t.amount
+    totals[Math.floor(diffDays(t.date, today) / 30)] += t.amount
     all += t.amount
     if (kind.get(t.accountId) === 'credit') perCard.set(t.accountId, (perCard.get(t.accountId) ?? 0) + t.amount)
   }

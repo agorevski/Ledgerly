@@ -40,6 +40,12 @@ test('recurring items are not counted again as everyday spending', () => {
   expect(f.months.map((m) => m.partial)).toEqual([false, true])
 })
 
+test('everyday spending covers exactly the last 30 days, today included', () => {
+  const on = (n: number, amount: number) => tx({ date: addDays(today, n), amount })
+  const d = ledger({ accounts: accounts(), transactions: [tx({ date: addDays(today, -35), amount: 1000, type: 'income' }), on(-30, 100000), on(-29, 1000), on(0, 1000), on(1, 100000)] })
+  expect(forecast(d, today, { months: 1 }).typical).toEqual({ monthly: 2029, onCards: 0, days: 30 })
+})
+
 test('card purchases count once, and only payments above usual card spending reduce cash further', () => {
   const pay = (amount: number) => rec({ id: 'cardpay', type: 'transfer', toAccountId: 'card', startDate: '2026-07-10', amount })
   const run = (amount: number) => {

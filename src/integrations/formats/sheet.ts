@@ -170,15 +170,20 @@ const mergeHeadings = (grid: string[][], merges: NonNullable<WorkSheet['!merges'
 const isZip = (b: Uint8Array) => b[0] === 0x50 && b[1] === 0x4b
 const isOle = (b: Uint8Array) => b[0] === 0xd0 && b[1] === 0xcf
 
+/** The library is a separate download, so a failure to load it says nothing about the file. */
+const loaded = <T>(library: Promise<T>): Promise<T> => library.catch(() => {
+  throw new ImportError('tools-unavailable', 'The Excel reader could not be loaded. Connect to the internet and try again.')
+})
+
 /** Reads one sheet. Formulas are never evaluated: only the results saved in the file are used. */
 export const readSheet = async (source: Uint8Array | string, limits: Limits, choice?: string): Promise<Table> => {
   const isText = typeof source === 'string'
   // The library compares every cell of an HTML table with all merged ones before it.
   if (isText && (source.match(/\b(?:row|col)span\s*=/gi)?.length ?? 0) > MAX_SPANS) throw new ImportError('too-large', 'The table has too many merged cells. Save it as CSV and import that.')
   if (!isText && isZip(source)) await checkArchive(source, limits)
-  const X = await import('xlsx')
+  const X = await loaded(import('xlsx'))
   // Older .xls files store text in a national code page.
-  if (!isText && isOle(source)) X.set_cptable(await import('xlsx/dist/cpexcel.full.mjs'))
+  if (!isText && isOle(source)) X.set_cptable(await loaded(import('xlsx/dist/cpexcel.full.mjs')))
   const read = (options: ParsingOptions): WorkBook => {
     try {
       return X.read(source, { type: isText ? 'string' : 'array', ...options })

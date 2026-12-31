@@ -1,10 +1,10 @@
+import { numberText, parseNumber } from '@/app'
 import { pct } from '@/core/money'
 import type { Cents, ExposureDimension, ExposureProfile, Holding, ISODate, LedgerData } from '@/core/types'
 import { EXPOSURE_KEYS } from '@/data/exposure'
 import { SLACK } from '@/data/exposure-format'
+import { tableCsv, type Column } from '@/data/export/table'
 import { NOT_APPLICABLE, type ExposureBreakdown, type ExposureReport, type ExposureSlice, type ExposureView } from '@/engine'
-import { numberText, parseNumber } from '../accounts/logic'
-import { tableCsv, type Column } from '../reports/logic'
 
 /* Rows on screen */
 

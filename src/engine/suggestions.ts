@@ -93,6 +93,7 @@ export const detectRecurring = (data: LedgerData, today: ISODate): Suggestion[] 
   // Loan interest and dividends book themselves against the loan or investment; they are not bills or pay to plan for.
   const everyday = new Set(data.accounts.filter((a) => isLiquid(a.kind) || a.kind === 'credit').map((a) => a.id))
   const from = addDays(today, -800)
+  const recentAfter = addDays(today, -400)
   const groups = new Map<string, Transaction[]>()
   for (const t of data.transactions) {
     if (t.recurringId || t.date > today || t.date < from || t.amount <= 0 || !t.payee.trim()) continue
@@ -109,7 +110,7 @@ export const detectRecurring = (data: LedgerData, today: ISODate): Suggestion[] 
   const out: Suggestion[] = []
   for (const [key, all] of groups) {
     all.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt - b.createdAt))
-    const recent = all.filter((t) => t.date > addDays(today, -400))
+    const recent = all.filter((t) => t.date > recentAfter)
     // A shop can have both a membership and ordinary purchases, so repeated exact amounts are also tried alone.
     const amounts = [...new Set(all.map((t) => t.amount))].map((a) => all.filter((t) => t.amount === a)).filter((g) => g.length >= 3)
     const candidates = [recent, all, ...amounts.sort((a, b) => b.length - a.length)]

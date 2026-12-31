@@ -1,6 +1,6 @@
 import { addMonths, addMonthsToMonth, monthEnd, monthOf, monthRange, monthStart } from '@/core/dates'
 import type { Budget, Category, Cents, ISODate, ISOMonth, LedgerData } from '@/core/types'
-import { byCategory, summary } from './aggregate'
+import { byCategory, firstTransactionDate, summary } from './aggregate'
 import { recurringTotals } from './recurring'
 
 /** Spending per category a month earlier, up to the same day while the month is running. */
@@ -19,7 +19,7 @@ export interface Averages {
 /** Monthly averages over up to three full months before the current one. Months before the first transaction do not count. */
 export const monthlyAverages = (data: LedgerData, today: ISODate): Averages => {
   const last = addMonthsToMonth(monthOf(today), -1)
-  const firstDate = data.transactions.reduce((m, t) => (t.date < m ? t.date : m), today)
+  const firstDate = firstTransactionDate(data, today)
   // A first month that started late would understate spending, unless it is all there is.
   const firstFull = firstDate.slice(8) <= '07' ? monthOf(firstDate) : addMonthsToMonth(monthOf(firstDate), 1)
   const window = monthRange(addMonthsToMonth(last, -2), last)

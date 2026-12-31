@@ -97,6 +97,8 @@ const ocrSupport = [...tools.keys()].filter((f) => /\/(wasm|standard_fonts)\/[^/
 export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   define: { __DOCUMENT_TOOLS__: JSON.stringify({ pdfjs: `/${PDFJS}`, tesseract: `/${TESSERACT}`, ocrSupport }) },
+  // Lets workers load the Excel library and its code pages on demand. The default format puts them into the worker itself.
+  worker: { format: 'es' },
   plugins: [
     react(),
     documentToolsPlugin(tools),

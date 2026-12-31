@@ -8,9 +8,6 @@ import { balances, isFinished } from '@/engine'
 import { AccountIcon, Button, confirm, Dialog, inOrder, KIND_LABEL, Select } from '@/ui'
 import { moveTargets, planDelete } from '@/data/accounts'
 
-/** Still imported from here by the exposure page. */
-export { save }
-
 export async function archiveAccount(account: Account, today: string) {
   const data = snapshot()
   const active = data.recurring.filter((r) => (r.accountId === account.id || r.toAccountId === account.id) && !r.paused && !isFinished(r))

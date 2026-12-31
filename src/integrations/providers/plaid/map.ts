@@ -316,11 +316,16 @@ export const mapPayload = (data: Payload, institution: string | undefined, now: 
   const heldOn = dayOf(updated?.investments) ?? today
   const positions = new Map<string, Row[]>()
   const held = new Map<string, Row[]>()
+  const append = (groups: Map<string, Row[]>, key: string, row: Row) => {
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
   collect(data.holdings, [] as Row[], (h) => {
     const account = required(text(h.account_id), 'account')
     const key = JSON.stringify([account, required(text(h.security_id), 'security'), currency(h)])
-    positions.set(key, [...(positions.get(key) ?? []), h])
-    held.set(account, [...(held.get(account) ?? []), h])
+    append(positions, key, h)
+    append(held, account, h)
     return h
   })
   for (const items of positions.values()) {

@@ -13,21 +13,10 @@ export interface JobOptions {
 
 const defaultWorker = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'import' })
 
-const start = async (job: Job, file: ImportFile, options: ReadOptions, { signal, onProgress, createWorker }: JobOptions): Promise<Inspection | FileBatch> => {
+const start = async (job: Job, file: ImportFile, options: ReadOptions, { signal, onProgress, createWorker = defaultWorker }: JobOptions): Promise<Inspection | FileBatch> => {
   throwIfAborted(signal)
   const request: Request = { job, file: { name: file.name, bytes: file.bytes }, options }
-  if (!createWorker && typeof Worker === 'undefined') {
-    // Tests and other places without workers. Cancelling then takes effect between steps.
-    const { run } = await import('./protocol')
-    return new Promise((resolve, reject) => {
-      void run(request, (r) => {
-        if (r.type === 'progress') onProgress?.(r.step)
-        else if (r.type === 'done') resolve(r.result)
-        else reject(new ImportError(r.code, r.message, r.inspection))
-      }, signal)
-    })
-  }
-  return runWorker<Inspection | FileBatch, Reply>((createWorker ?? defaultWorker)(), request, (r, resolve, reject) => {
+  return runWorker<Inspection | FileBatch, Reply>(createWorker(), request, (r, resolve, reject) => {
     if (r.type === 'progress') onProgress?.(r.step)
     else if (r.type === 'done') resolve(r.result)
     else reject(new ImportError(r.code, r.message, r.inspection))

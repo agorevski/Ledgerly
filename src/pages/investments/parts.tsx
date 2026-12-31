@@ -4,9 +4,6 @@ import type { Issue, IssueCode } from '@/engine'
 import { numberText } from '@/app'
 import { usePrivacy } from '@/ui'
 
-/** Still imported from here by the exposure page. */
-export { CLASSES } from '@/app/investing'
-
 /** Share prices can be fractions of a cent, so they keep more digits than Money shows. */
 export function usePriceText() {
   const hidden = usePrivacy()

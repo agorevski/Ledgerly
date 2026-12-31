@@ -6,7 +6,7 @@ import {
   balances, clearedBalance, datesOnly, Dec, dec, investmentBook, investmentEntries, keepsToday, onlyAccount, positions, pricedOn, ROUNDING, startingCashError, txEffect,
   type HoldingFact, type Stated,
 } from '@/engine'
-import type { SourceHolding, SourceSecurity } from '@/integrations/core'
+import type { SourceBatch, SourceHolding, SourceSecurity } from '@/integrations/core'
 import { createClassifier } from './classify'
 import { same } from './equal'
 import { countOf, entryOf, isTx, isTxValues, noteOf } from './applied'
@@ -19,9 +19,9 @@ import { applyEdits, balanceDate, isDate, mergeRow, messageOf, sourceFields, val
 import { completeSecurity, impliedCash, newHolding, newSecurity, SecurityIndex } from './securities'
 import { bodyOf, invalidFingerprint } from './fingerprint'
 import { securityKey } from './text'
-import { oneSide } from './sides'
+import { detach, otherSide, type OtherSide } from './sides'
 import type {
-  AppliedActivity, AppliedTransaction, Decision, Decisions, Edits, Held, ImportAudit, ImportOpening, ImportPlan, ImportReport, PlanItem, Repeats, SourceValues,
+  AppliedActivity, AppliedTransaction, Decision, Decisions, Edits, EntrySource, Held, ImportAudit, ImportOpening, ImportPlan, ImportReport, PlanItem, Repeats, SourceValues,
 } from './types'
 import { Work } from './work'
 
@@ -312,343 +312,379 @@ const pairUp = ({ plan, decisions, byKey, opFor, declines }: Ctx) => {
   return { pairs, joined }
 }
 
+type Outcome = 'created' | 'updated' | 'duplicate' | 'matched' | 'review' | 'rejected' | 'declined' | 'removed'
+
 /** One pass over the rows: each is created, updated, matched, held for review, removed or rejected, and recorded. */
 function* applyRows(c: Ctx): Generator<ImportProgress, void> {
-  const {
-    plan, data, now, createId, batch, source, decisions, work, batchId, known, records, classifier, missing, counts, report, warn, state, minor, places,
-    original, record, kept, opFor, byKey, editsOf, index, ensureHolding, addPrice, valuesFor, sourceValues, accountsUsed, sinceOf, facts, cashFacts,
-    valueOnly, anchors, held,
-  } = c
+  const { plan, data, source, decisions, missing, counts, report, warn, state, minor, opFor, byKey } = c
   const { pairs, joined } = pairUp(c)
-  const cashOf = (item: PlanItem, row: Activity): Cents | undefined => {
-    const e = editsOf(item)
-    if (e?.cash !== undefined) return e.cash
-    if (item.kind !== 'activity') return row.cash
-    const a = batch.activities[item.index]
-    if (item.reason === 'currency') return undefined
-    return a.cash !== undefined || row.cash || impliedCash(a) === 0 || row.kind === 'other' ? row.cash : undefined
-  }
-
-  const create = (item: PlanItem) => {
-    const d = item.draft
-    if (!d || !item.accountId) return void missing.items.push(item.key)
-    const edits = editsOf(item)
-    const account = item.accountId
-    accountsUsed.add(account)
-    if (d.table === 'activities') {
-      const cash = cashOf(item, d.row)
-      if (cash === undefined) return void missing.items.push(item.key)
-      const turned = d.row.kind === 'transfer-in' && edits?.direction === 'out' ? { kind: 'transfer-out' as const } : {}
-      const direction = d.row.kind === 'merger' || d.row.kind === 'spin-off' || d.row.kind === 'split' ? edits?.direction ?? d.row.direction : undefined
-      if (item.reason === 'direction' && (d.row.kind === 'merger' || d.row.kind === 'split') && !direction) return void missing.items.push(item.key)
-      const s = item.kind === 'activity' ? batch.activities[item.index].security : undefined
-      const holdingId = s && s.kind !== 'cash' ? ensureHolding(s, account) : undefined
-      const row: Activity = { ...d.row, ...turned, cash, ...(direction ? { direction } : {}), batchId, createdAt: now + state.order++, ...(edits?.date ? { date: edits.date } : {}), ...(holdingId ? { holdingId } : {}) }
-      work.put('activities', row)
-      report.activityIds.push(row.id)
-      record(item, 'created', { targetId: row.id, applied: { row, source: sourceValues(item) } satisfies AppliedActivity })
-      return
-    }
-    // The other side is known but not joined with this row, so it speaks for itself.
-    const apart = d.row.type === 'transfer' && edits?.transferAccountId === undefined && (item.transfer?.key ?? item.transfer?.target)
-    const plain = applyEdits(d.row, apart ? { classification: 'transfer', ...edits, transferAccountId: null } : edits, account, classifier)
-    const row: Transaction = { ...plain, batchId, createdAt: now + state.order++ }
-    if (row.type === 'transfer') { delete row.classification; tagTransfer(row, []); report.transfers++ }
-    work.put('transactions', row)
-    report.transactionIds.push(row.id)
-    if (item.transfer?.state === 'possible') report.possibleTransfers.push(row.id)
-    const chosen = chosenFields(edits)
-    record(item, 'created', { targetId: row.id, applied: { row, source: valuesFor(item), ...(chosen.length ? { chosen } : {}) } satisfies AppliedTransaction })
-  }
-
-  const tagTransfer = (row: Transaction, kinds: (string | undefined)[]) => {
-    const tag = kinds.find((k): k is TxClass => k === 'contribution' || k === 'distribution')
-    if (tag) row.classification = tag
-    else if (work.get('accounts', row.toAccountId)?.kind === 'loan') row.classification = 'loan-payment'
-  }
-
-  /** Both sides of a transfer become one row, or an existing row becomes the transfer. */
-  const pair = (item: PlanItem, withId: string): boolean => {
-    const other = byKey.get(withId)
-    const mine = valuesFor(item)
-    const existing = other ? undefined : work.get('transactions', withId) ?? work.get('activities', withId)
-    if (!item.accountId || !item.draft || (!other && !existing)) return false
-    const isTx = (e: Transaction | Activity): e is Transaction => 'payee' in e
-    const theirAccount = other?.accountId ?? existing!.accountId
-    const theirs = other ? valuesFor(other) : existing && isTx(existing)
-      ? { date: existing.date, amount: txEffect(existing, existing.accountId), payee: existing.payee } : { date: existing!.date, amount: (existing as Activity).cash, payee: '' }
-    if (theirAccount === item.accountId || mine.amount !== -theirs.amount || !mine.amount || (existing && isTx(existing) && (existing.type === 'transfer' || existing.splits?.length))) return false
-    const outward = mine.amount < 0
-    const [from, to] = outward ? [item.accountId, theirAccount] : [theirAccount, item.accountId]
-    const kinds = [item, other].map((i) => (i?.draft?.table === 'activities' ? i.draft.row.kind : undefined)).concat(existing && !isTx(existing) ? [existing.kind] : [])
-    const shape = { type: 'transfer' as const, amount: Math.abs(mine.amount), accountId: from, toAccountId: to }
-    accountsUsed.add(item.accountId)
-    report.transfers++
-    if (existing && isTx(existing)) {
-      const { categoryId: _c, splits: _s, classification: _k, ...rest } = existing
-      const row: Transaction = { ...rest, ...shape }
-      tagTransfer(row, kinds)
-      work.put('transactions', row)
-      record(item, 'updated', { targetId: row.id, message: 'Joined with the other side of the transfer.', applied: { row, source: sourceValues(item) as SourceValues } })
-      return true
-    }
-    // The outgoing side leads: its date, wording and check number are what the user recognises.
-    const lead = [item, other].find((i) => i?.draft?.table === 'transactions' && (valuesFor(i).amount < 0)) ?? [item, other].find((i) => i?.draft?.table === 'transactions')
-    const base: Transaction = lead?.draft?.table === 'transactions' ? lead.draft.row
-      : { id: createId(), date: outward ? mine.date : theirs.date, payee: mine.payee, tags: [], status: 'cleared', createdAt: 0, ...shape }
-    const { categoryId: _c, splits: _s, classification: _k, ...rest } = base
-    const row: Transaction = {
-      ...rest, ...shape, date: outward ? mine.date : theirs.date, batchId, createdAt: now + state.order++, status: mine.pending && ('pending' in theirs ? theirs.pending : true) ? 'pending' : 'cleared',
-    }
-    for (const e of [other, item].map((i) => i && editsOf(i))) if (e) Object.assign(row, { ...(e.payee ? { payee: e.payee } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.tags ? { tags: e.tags } : {}) })
-    tagTransfer(row, kinds)
-    work.put('transactions', row)
-    report.transactionIds.push(row.id)
-    record(item, 'created', { targetId: row.id, applied: { row, source: sourceValues(item) } })
-    if (other) {
-      accountsUsed.add(other.accountId!)
-      record(other, 'created', { targetId: row.id, applied: { row, source: sourceValues(other) } })
-      return true
-    }
-    // The investment side was recorded as cash activity. The transfer replaces it, so the money counts once.
-    work.remove('activities', withId)
-    for (const r of known.byTarget.get(withId) ?? []) work.changeRecord(r, { ...r, targetId: row.id, applied: { row, source: entryOf(r)?.source ?? {} } })
-    return true
-  }
-
-  /**
-   * The two sides of a transfer come from different accounts. When one source changes or withdraws its side, the other
-   * side still happened, so it stays as an entry of its own account.
-   */
-  const otherSide = (t: Transaction, accountId: string) => {
-    if (t.type !== 'transfer' || !t.toAccountId) return undefined
-    const other = t.accountId === accountId ? t.toAccountId : t.accountId
-    const feeds = new Set(work.all('sourceAccounts').filter((s) => s.accountId === accountId).map((s) => s.id))
-    const records = (known.byTarget.get(t.id) ?? []).filter((r) => r.outcome !== 'review' && !feeds.has(r.sourceAccountId ?? ''))
-    return records.length ? { accountId: other, records } : undefined
-  }
-  const detach = (t: Transaction, accountId: string) => {
-    const side = otherSide(t, accountId)!
-    const from = side.records.map((r) => entryOf(r)?.source).findLast(isTxValues)
-    const row = oneSide(t, side.accountId, from)
-    work.put('transactions', row)
-    accountsUsed.add(side.accountId)
-    // The pipeline did this, so it must not look like an edit by the user.
-    for (const r of side.records) { const e = entryOf(r); if (e?.row) work.changeRecord(r, { ...r, applied: { ...e, row } }) }
-  }
-
-  const matchedTargets = new Set<string>()
-  const change = (item: PlanItem, targetId: string, outcome: 'matched' | 'updated') => {
-    const sourceId = places.get(item.accountKey)?.source?.id
-    matchedTargets.add(targetId)
-    accountsUsed.add(item.accountId!)
-    const latest = known.entry(targetId)
-    const prior = entryOf(records.get(item.recordId ?? ''))?.source ?? known.entry(targetId, sourceId)?.source
-    const t = work.get('transactions', targetId)
-    const keepChosen = latest?.chosen?.length ? { chosen: latest.chosen } : {}
-    if (t) {
-      const values = valuesFor(item)
-      const effect = txEffect(t, item.accountId!)
-      const before: SourceValues = isTxValues(prior) ? prior : { ...values, amount: item.reason === 'pending-posted' ? effect : values.amount, ...(t.status === 'pending' ? { pending: true } : {}) }
-      const next = sourceFields(t, item.accountId!, before, values)
-      if ((outcome === 'updated' || item.reason === 'amount-changed') && isTxValues(prior) && prior.amount !== values.amount && t.status !== 'reconciled' && t.batchId && otherSide(t, item.accountId!) && item.draft?.table === 'transactions') {
-        detach(t, item.accountId!)
-        const row: Transaction = { ...item.draft.row, batchId, createdAt: now + state.order++ }
-        work.put('transactions', row)
-        report.transactionIds.push(row.id)
-        for (const r of known.byTarget.get(targetId) ?? []) if (r.sourceAccountId === sourceId) { const e = entryOf(r); work.changeRecord(r, { ...r, targetId: row.id, ...(e ? { applied: { ...e, row } } : {}) }) }
-        record(item, 'created', { targetId: row.id, applied: { row, source: values } })
-        return true
-      }
-      const shared = t.type === 'transfer' && (known.byTarget.get(targetId) ?? []).some((r) => r.sourceAccountId !== sourceId)
-      const locked = [...(t.status === 'reconciled' ? ['date', 'amount', 'type', 'accountId', 'toAccountId'] : []), ...(t.splits?.length ? ['amount', 'type'] : []), ...(shared ? ['date', 'amount', 'accountId', 'toAccountId', 'payee', 'notes'] : [])]
-      if (t.status === 'reconciled') delete next.status
-      // An older pending copy never turns a cleared entry back.
-      if (next.status === 'pending' && outcome === 'matched') delete next.status
-      const merged = mergeRow(t, latest?.row && isTx(latest.row) ? latest.row : undefined, next, latest?.chosen, locked)
-      report.conflicts.push(...merged.conflicts)
-      if (!same(merged.row, t)) work.put('transactions', merged.row)
-      record(item, outcome, { targetId, applied: { row: merged.base, source: item.draft?.table === 'activities' && item.kind === 'activity' ? sourceValues(item) as SourceValues : values, ...keepChosen } })
-      return true
-    }
-    const a = work.get('activities', targetId)
-    if (a) {
-      const next: Partial<Activity> = {}
-      const after = item.kind === 'activity' ? sourceValues(item) as Partial<Activity> : { date: valuesFor(item).date, cash: valuesFor(item).amount }
-      const old: Partial<Activity> = isTxValues(prior) ? { date: prior.date, cash: prior.amount } : prior ?? {}
-      if (prior) for (const k of new Set([...Object.keys(old), ...Object.keys(after)]) as Set<keyof Activity>) if (!same(old[k], after[k])) Object.assign(next, { [k]: after[k] })
-      const base = known.entry(targetId)?.row
-      const merged = mergeRow(a, base && !isTx(base) ? base : undefined, next, [], a.lots?.length ? ['quantity'] : [])
-      report.conflicts.push(...merged.conflicts)
-      if (!same(merged.row, a)) work.put('activities', merged.row)
-      record(item, outcome, { targetId, applied: { row: merged.base, source: sourceValues(item) } })
-      return true
-    }
-    return false
-  }
-
-  const addFact = (item: PlanItem) => {
-    const h = batch.holdings[item.index] as SourceHolding
-    const accountId = item.accountId!
-    accountsUsed.add(accountId)
-    if (h.security.kind === 'cash') {
-      const q = dec(h.quantity)
-      const value = h.value ?? (q ? q.times(dec(h.price) ?? 1).times(100).toDecimalPlaces(0).toNumber() : undefined)
-      if (value !== undefined) {
-        const days = cashFacts.get(accountId) ?? new Map<ISODate, Cents>()
-        cashFacts.set(accountId, days.set(h.date, (days.get(h.date) ?? 0) + value))
-      }
-      return void record(item, 'created', { applied: { cash: value, date: h.date } })
-    }
-    if (h.quantity === undefined) {
-      valueOnly.add(accountId)
-      const there = index.holding(h.security, accountId)
-      return void record(item, 'created', { ...(there ? { targetId: there.id } : {}), applied: { ...(there ? { holdingId: there.id } : {}), date: h.date, value: h.value, ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) } })
-    }
-    const holdingId = ensureHolding(h.assetClass ? { ...h.security, assetClass: h.assetClass } : h.security, accountId)
-    const quantity = dec(h.quantity)!
-    // Options are quoted per share, so the value per contract is what the position is worth.
-    const each = h.value !== undefined && !quantity.isZero() ? new Dec(h.value).div(100).div(quantity) : undefined
-    addPrice(holdingId, h.date, h.security.kind === 'option' ? each ?? undefined : dec(h.price) ?? each)
-    const fact: StatedCount = { ...sinceOf(accountId, holdingId), holdingId, date: h.date, quantity: quantity.toFixed(), ...(h.value !== undefined ? { value: h.value } : {}), ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) }
-    facts.push({ ...fact, key: item.key, accountId })
-    record(item, 'created', { targetId: holdingId, applied: fact })
-  }
-  const addBalance = (item: PlanItem, op: Op) => {
-    const b = batch.balances[item.index]
-    const accountId = item.accountId!
-    const date = balanceDate(b)
-    accountsUsed.add(accountId)
-    const there = work.get('balanceSnapshots', item.target?.id)
-    const row: BalanceSnapshot = {
-      id: there?.id ?? createId(), accountId, date, balance: b.balance, source: source.kind === 'sync' ? 'provider' : 'statement', batchId,
-      ...(b.available !== undefined ? { available: b.available } : {}), ...(b.currency ? { currency: b.currency } : {}),
-    }
-    work.put('balanceSnapshots', row)
-    push(anchors, accountId, { date, balance: b.balance, ...(b.role === 'opening' ? { opening: true } : {}) })
-    record(item, op === 'update' || there ? 'updated' : 'created', { targetId: row.id, applied: { row } })
-    return there ? 'updated' as const : 'created' as const
-  }
-  const addRetirement = (item: PlanItem) => {
-    const r = batch.retirement[item.index]
-    accountsUsed.add(item.accountId!)
-    const there = work.get('retirementDetails', item.target?.id)
-    const row = work.put('retirementDetails', {
-      ...(there ?? { id: createId(), accountId: item.accountId!, asOf: r.asOf, origin: 'imported' as const }), batchId,
-      ...(r.vestedBalance !== undefined ? { vestedBalance: r.vestedBalance } : {}), ...(r.vestedRatio !== undefined ? { vestedRatio: r.vestedRatio } : {}),
-      ...(r.vestingSchedule?.length ? { vestingSchedule: r.vestingSchedule } : {}), ...(r.matchFormula ? { matchFormula: r.matchFormula } : {}),
-    })
-    record(item, there ? 'updated' : 'created', { targetId: row.id, applied: { row } })
-    return there ? 'updated' as const : 'created' as const
-  }
-
-  /** Every row that is already here is noted, so that undoing the import that brought it keeps what this one also has. */
-  const note = (item: PlanItem) => {
-    const target = item.target?.id
-    if (item.repeat && !source.resolves?.[item.key]) {
-      if (item.reason === 'waiting' && item.heldBy) {
-        const waits = item.heldBy
-        return void minor.push(() => record({ ...item, heldBy: undefined }, 'duplicate', { applied: { waitsFor: waits } satisfies Repeats }))
-      }
-      if (!target) return
-      if (item.kind === 'holding' || item.kind === 'balance' || item.kind === 'retirement') {
-        const last = known.byBody.get(bodyOf(item.fingerprint))?.findLast((r) => r.targetId === target)
-        const from = item.kind === 'holding' ? sinceOf(item.accountId!, target).since : undefined
-        const fact = countOf(last) ?? noteOf(last)
-        if (from && last && (!fact?.since || from < fact.since)) {
-          accountsUsed.add(item.accountId!)
-          return void record(item, 'duplicate', { targetId: target, applied: { ...fact, since: from } })
-        }
-        return void minor.push(() => record(item, 'duplicate', { targetId: target, ...(last?.applied !== undefined ? { applied: last.applied } : {}) }))
-      }
-      // Some connections send the same activity every day. One more import that has it is enough.
-      if (item.kind === 'activity' && source.kind === 'sync' && new Set(known.byTarget.get(target)?.map((r) => r.batchId)).size > 1) return
-    }
-    const row = target ? known.entry(target)?.row ?? work.get('transactions', target) ?? work.get('activities', target) : undefined
-    record(item, 'duplicate', { ...(target ? { targetId: target } : {}), ...(row ? { applied: { row, source: sourceValues(item) } } : {}) })
-  }
-
-  /* One pass over the rows */
   /** What each outcome adds to the counts. Matched rows are duplicates, and declined ones rejected, in the history as well. */
-  const tally = (outcome: 'created' | 'updated' | 'duplicate' | 'matched' | 'review' | 'rejected' | 'declined' | 'removed') => {
+  const tally = (outcome: Outcome) => {
     if (outcome === 'matched' || outcome === 'declined') report[outcome]++
     counts[outcome === 'matched' || outcome === 'duplicate' ? 'duplicates' : outcome === 'declined' ? 'rejected' : outcome]++
   }
   const there = new Set(pairs.size ? data.transactions.map((t) => t.id) : [])
   const done = new Set<string>()
+  const matchedTargets = new Set<string>()
   for (const item of plan.items) {
     if (++state.done % 250 === 0) yield saving(c)
     if (done.has(item.key)) continue
     const op = joined.has(item.key) && !decisions[item.key] ? 'create' : opFor(item)
     counts.processed++
     for (const w of item.warnings ?? []) if (item.kind === 'holding' || item.kind === 'retirement') warn(w)
-    if (op === 'none') {
-      const held = item.kind === 'removal' ? records.get(item.heldBy ?? '') : undefined
-      if (held) {
-        // Withdrawn before anyone decided about it, so there is nothing left to review.
-        const { applied: _a, targetId: _t, ...old } = held
-        work.changeRecord(held, { ...old, outcome: 'removed', message: 'The source removed this before it was decided.' })
-        state.written++
-        tally('removed')
-        continue
-      }
-      tally('duplicate')
-      if (item.reason !== 'superseded' && item.kind !== 'removal') note(item)
-    } else if (op === 'reject') {
-      tally('rejected')
-      report.rejected.push({ message: item.message ?? messageOf('invalid'), ...(original(item).location ? { location: original(item).location } : {}) })
-      record(item, 'rejected')
-    } else if (op === 'skip') {
-      tally('declined')
-      // The row stays as it is, and the same change is not proposed again.
-      if (item.action === 'update' && item.target && (item.kind === 'transaction' || item.kind === 'activity')) {
-        record(item, 'matched', { targetId: item.target.id, message: 'You kept your version.', applied: { ...known.entry(item.target.id), source: sourceValues(item) } })
-      } else record(item, 'rejected', { message: 'You chose not to import this row.' })
-    } else if (op === 'keep') {
-      tally('declined')
-      record(item, 'rejected', { message: 'The source removed this, and you kept it.' })
-    } else if (op === 'hold') {
-      tally('review')
-      if (item.kind === 'transaction' && item.accountId) held.push({ accountId: item.accountId, date: batch.transactions[item.index].date, amount: batch.transactions[item.index].amount })
-      if (source.resolves?.[item.key]) { report.reviewIds.push(source.resolves[item.key]); continue }
-      report.reviewIds.push(record(item, 'review', { ...(item.target ? { targetId: item.target.id } : {}), applied: kept(item) }).id)
-    } else if (op === 'remove') {
-      const id = item.target?.id
-      const table = id && work.get('transactions', id) ? 'transactions' as const : 'activities' as const
-      if (!id || !work.get(table, id) || matchedTargets.has(id)) { tally('duplicate'); continue }
-      const t = work.get('transactions', id)
-      const mine = places.get(item.accountKey)?.accountId
-      if (t && mine && otherSide(t, mine)) detach(t, mine)
-      else work.remove(table, id)
-      tally('removed')
-      record(item, 'removed', { targetId: id, message: 'The source removed this entry.' })
-    } else if (item.kind === 'holding') { addFact(item); tally('created') }
-    else if (item.kind === 'balance') tally(addBalance(item, op))
-    else if (item.kind === 'retirement') tally(addRetirement(item))
+    if (op === 'none') tally(repeatRow(c, item))
+    else if (op === 'reject' || op === 'skip' || op === 'keep') tally(refuseRow(c, item, op))
+    else if (op === 'hold') tally(holdRow(c, item))
+    else if (op === 'remove') tally(removeRow(c, item, matchedTargets))
+    else if (item.kind === 'holding') tally(addFact(c, item))
+    else if (item.kind === 'balance') tally(addBalance(c, item, op))
+    else if (item.kind === 'retirement') tally(addRetirement(c, item))
     else if (op === 'match' || op === 'update') {
       const d = decisions[item.key]
       const target = d?.do === 'match' ? d.targetId : item.target?.id
-      if (!target || !change(item, target, op === 'match' ? 'matched' : 'updated')) { missing.items.push(item.key); continue }
-      tally(op === 'match' ? 'matched' : 'updated')
+      if (target) matchedTargets.add(target)
+      const outcome = op === 'match' ? 'matched' : 'updated'
+      if (target && changeRow(c, item, target, outcome)) tally(outcome)
+      else missing.items.push(item.key)
     } else {
       const other = pairs.get(item.key)
-      if (other && pair(item, other)) {
+      if (other && pairRows(c, item, other)) {
         tally(byKey.has(other) || !there.has(other) ? 'created' : 'updated')
         if (byKey.has(other)) { done.add(other); counts.processed++; tally('created') }
       } else if (other && decisions[item.key]?.do === 'pair') missing.items.push(item.key)
-      else { create(item); tally('created') }
+      else { createRow(c, item); tally('created') }
     }
   }
-  for (const e of batch.errors) {
+  for (const e of c.batch.errors) {
     counts.processed++
     tally('rejected')
-    report.rejected.push({ message: e.message, ...(e.location ? { location: e.location } : {}) })
-    work.addRecord({ id: createId(), batchId, kind: 'transaction', fingerprint: invalidFingerprint(), original: e.original ?? null, outcome: 'rejected', message: e.message, ...(e.location ? { location: e.location } : {}) })
-    state.written++
+    rejectUnread(c, e)
   }
-
   if (state.written || source.kind === 'file') for (const write of minor) write()
+}
 
+/* Creating a row */
+
+const cashOf = ({ batch, editsOf }: Ctx, item: PlanItem, row: Activity): Cents | undefined => {
+  const e = editsOf(item)
+  if (e?.cash !== undefined) return e.cash
+  if (item.kind !== 'activity') return row.cash
+  const a = batch.activities[item.index]
+  if (item.reason === 'currency') return undefined
+  return a.cash !== undefined || row.cash || impliedCash(a) === 0 || row.kind === 'other' ? row.cash : undefined
+}
+
+const createRow = (c: Ctx, item: PlanItem) => {
+  const d = item.draft
+  if (!d || !item.accountId) return void c.missing.items.push(item.key)
+  c.accountsUsed.add(item.accountId)
+  if (d.table === 'activities') createActivity(c, item, d.row, item.accountId)
+  else createTransaction(c, item, d.row, item.accountId)
+}
+
+const createActivity = (c: Ctx, item: PlanItem, draft: Activity, account: string) => {
+  const { batch, now, batchId, state, work, missing, report, record, editsOf, ensureHolding, sourceValues } = c
+  const edits = editsOf(item)
+  const cash = cashOf(c, item, draft)
+  if (cash === undefined) return void missing.items.push(item.key)
+  const turned = draft.kind === 'transfer-in' && edits?.direction === 'out' ? { kind: 'transfer-out' as const } : {}
+  const direction = draft.kind === 'merger' || draft.kind === 'spin-off' || draft.kind === 'split' ? edits?.direction ?? draft.direction : undefined
+  if (item.reason === 'direction' && (draft.kind === 'merger' || draft.kind === 'split') && !direction) return void missing.items.push(item.key)
+  const s = item.kind === 'activity' ? batch.activities[item.index].security : undefined
+  const holdingId = s && s.kind !== 'cash' ? ensureHolding(s, account) : undefined
+  const row: Activity = { ...draft, ...turned, cash, ...(direction ? { direction } : {}), batchId, createdAt: now + state.order++, ...(edits?.date ? { date: edits.date } : {}), ...(holdingId ? { holdingId } : {}) }
+  work.put('activities', row)
+  report.activityIds.push(row.id)
+  record(item, 'created', { targetId: row.id, applied: { row, source: sourceValues(item) } satisfies AppliedActivity })
+}
+
+const createTransaction = (c: Ctx, item: PlanItem, draft: Transaction, account: string) => {
+  const { now, batchId, state, work, classifier, report, record, editsOf, valuesFor } = c
+  const edits = editsOf(item)
+  // The other side is known but not joined with this row, so it speaks for itself.
+  const apart = draft.type === 'transfer' && edits?.transferAccountId === undefined && (item.transfer?.key ?? item.transfer?.target)
+  const plain = applyEdits(draft, apart ? { classification: 'transfer', ...edits, transferAccountId: null } : edits, account, classifier)
+  const row: Transaction = { ...plain, batchId, createdAt: now + state.order++ }
+  if (row.type === 'transfer') { delete row.classification; tagTransfer(work, row, []); report.transfers++ }
+  work.put('transactions', row)
+  report.transactionIds.push(row.id)
+  if (item.transfer?.state === 'possible') report.possibleTransfers.push(row.id)
+  const chosen = chosenFields(edits)
+  record(item, 'created', { targetId: row.id, applied: { row, source: valuesFor(item), ...(chosen.length ? { chosen } : {}) } satisfies AppliedTransaction })
+}
+
+/* Transfers */
+
+const tagTransfer = (work: Work, row: Transaction, kinds: (string | undefined)[]) => {
+  const tag = kinds.find((k): k is TxClass => k === 'contribution' || k === 'distribution')
+  if (tag) row.classification = tag
+  else if (work.get('accounts', row.toAccountId)?.kind === 'loan') row.classification = 'loan-payment'
+}
+
+/** Both sides of a transfer become one row, or an existing row becomes the transfer. False when they do not fit together. */
+const pairRows = (c: Ctx, item: PlanItem, withId: string): boolean => {
+  const { work, known, report, accountsUsed, byKey, record, valuesFor, sourceValues } = c
+  const other = byKey.get(withId)
+  const mine = valuesFor(item)
+  const existing = other ? undefined : work.get('transactions', withId) ?? work.get('activities', withId)
+  if (!item.accountId || !item.draft || (!other && !existing)) return false
+  const theirAccount = other?.accountId ?? existing!.accountId
+  const theirs = other ? valuesFor(other) : existing && isTx(existing)
+    ? { date: existing.date, amount: txEffect(existing, existing.accountId), payee: existing.payee } : { date: existing!.date, amount: (existing as Activity).cash, payee: '' }
+  if (theirAccount === item.accountId || mine.amount !== -theirs.amount || !mine.amount || (existing && isTx(existing) && (existing.type === 'transfer' || existing.splits?.length))) return false
+  const outward = mine.amount < 0
+  const [from, to] = outward ? [item.accountId, theirAccount] : [theirAccount, item.accountId]
+  const kinds = [item, other].map((i) => (i?.draft?.table === 'activities' ? i.draft.row.kind : undefined)).concat(existing && !isTx(existing) ? [existing.kind] : [])
+  const shape = { type: 'transfer' as const, amount: Math.abs(mine.amount), accountId: from, toAccountId: to }
+  accountsUsed.add(item.accountId)
+  report.transfers++
+  if (existing && isTx(existing)) {
+    const { categoryId: _c, splits: _s, classification: _k, ...rest } = existing
+    const row: Transaction = { ...rest, ...shape }
+    tagTransfer(work, row, kinds)
+    work.put('transactions', row)
+    record(item, 'updated', { targetId: row.id, message: 'Joined with the other side of the transfer.', applied: { row, source: sourceValues(item) as SourceValues } })
+    return true
+  }
+  const pending = mine.pending && ('pending' in theirs ? theirs.pending : true)
+  const row = transferRow(c, item, other, shape, outward ? mine.date : theirs.date, pending ? 'pending' : 'cleared')
+  tagTransfer(work, row, kinds)
+  work.put('transactions', row)
+  report.transactionIds.push(row.id)
+  record(item, 'created', { targetId: row.id, applied: { row, source: sourceValues(item) } })
+  if (other) {
+    accountsUsed.add(other.accountId!)
+    record(other, 'created', { targetId: row.id, applied: { row, source: sourceValues(other) } })
+    return true
+  }
+  // The investment side was recorded as cash activity. The transfer replaces it, so the money counts once.
+  work.remove('activities', withId)
+  for (const r of known.byTarget.get(withId) ?? []) work.changeRecord(r, { ...r, targetId: row.id, applied: { row, source: entryOf(r)?.source ?? {} } })
+  return true
+}
+
+/** The new row for a transfer whose sides are rows of this import, or one of them and a cash activity. */
+const transferRow = (c: Ctx, item: PlanItem, other: PlanItem | undefined, shape: Pick<Extract<Transaction, { type: 'transfer' }>, 'type' | 'amount' | 'accountId' | 'toAccountId'>, date: ISODate, status: Transaction['status']): Transaction => {
+  const { createId, batchId, now, state, editsOf, valuesFor } = c
+  // The outgoing side leads: its date, wording and check number are what the user recognises.
+  const lead = [item, other].find((i) => i?.draft?.table === 'transactions' && (valuesFor(i).amount < 0)) ?? [item, other].find((i) => i?.draft?.table === 'transactions')
+  const base: Transaction = lead?.draft?.table === 'transactions' ? lead.draft.row
+    : { id: createId(), date, payee: valuesFor(item).payee, tags: [], status: 'cleared', createdAt: 0, ...shape }
+  const { categoryId: _c, splits: _s, classification: _k, ...rest } = base
+  const row: Transaction = { ...rest, ...shape, date, batchId, createdAt: now + state.order++, status }
+  for (const e of [other, item].map((i) => i && editsOf(i))) if (e) Object.assign(row, { ...(e.payee ? { payee: e.payee } : {}), ...(e.notes !== undefined ? { notes: e.notes } : {}), ...(e.tags ? { tags: e.tags } : {}) })
+  return row
+}
+
+/* Matching and updating an existing row */
+
+/** False when the row to change is not there. */
+const changeRow = (c: Ctx, item: PlanItem, targetId: string, outcome: 'matched' | 'updated'): boolean => {
+  const { work, known, records, places, accountsUsed } = c
+  accountsUsed.add(item.accountId!)
+  const sourceId = places.get(item.accountKey)?.source?.id
+  const prior = entryOf(records.get(item.recordId ?? ''))?.source ?? known.entry(targetId, sourceId)?.source
+  const t = work.get('transactions', targetId)
+  if (t) { changeTransaction(c, item, t, outcome, prior, sourceId); return true }
+  const a = work.get('activities', targetId)
+  if (a) changeActivity(c, item, a, outcome, prior)
+  return !!a
+}
+
+const changeTransaction = (c: Ctx, item: PlanItem, t: Transaction, outcome: 'matched' | 'updated', prior: EntrySource | undefined, sourceId: string | undefined) => {
+  const { work, known, report, record, valuesFor, sourceValues } = c
+  const accountId = item.accountId!
+  const latest = known.entry(t.id)
+  const values = valuesFor(item)
+  if ((outcome === 'updated' || item.reason === 'amount-changed') && isTxValues(prior) && prior.amount !== values.amount && t.status !== 'reconciled' && t.batchId && item.draft?.table === 'transactions') {
+    const side = otherSide(work, known, t, accountId)
+    if (side) return replaceSide(c, item, t, side, item.draft.row, sourceId)
+  }
+  const before: SourceValues = isTxValues(prior) ? prior : { ...values, amount: item.reason === 'pending-posted' ? txEffect(t, accountId) : values.amount, ...(t.status === 'pending' ? { pending: true } : {}) }
+  const next = sourceFields(t, accountId, before, values)
+  const shared = t.type === 'transfer' && (known.byTarget.get(t.id) ?? []).some((r) => r.sourceAccountId !== sourceId)
+  const locked = [...(t.status === 'reconciled' ? ['date', 'amount', 'type', 'accountId', 'toAccountId'] : []), ...(t.splits?.length ? ['amount', 'type'] : []), ...(shared ? ['date', 'amount', 'accountId', 'toAccountId', 'payee', 'notes'] : [])]
+  if (t.status === 'reconciled') delete next.status
+  // An older pending copy never turns a cleared entry back.
+  if (next.status === 'pending' && outcome === 'matched') delete next.status
+  const merged = mergeRow(t, latest?.row && isTx(latest.row) ? latest.row : undefined, next, latest?.chosen, locked)
+  report.conflicts.push(...merged.conflicts)
+  if (!same(merged.row, t)) work.put('transactions', merged.row)
+  const source = item.draft?.table === 'activities' && item.kind === 'activity' ? sourceValues(item) as SourceValues : values
+  record(item, outcome, { targetId: t.id, applied: { row: merged.base, source, ...(latest?.chosen?.length ? { chosen: latest.chosen } : {}) } })
+}
+
+/** One side of a joined transfer has another amount now, so it becomes a row of its own and the other side stays. */
+const replaceSide = (c: Ctx, item: PlanItem, t: Transaction, side: OtherSide, draft: Transaction, sourceId: string | undefined) => {
+  const { work, known, now, batchId, state, report, accountsUsed, record, valuesFor } = c
+  detach(work, t, side)
+  accountsUsed.add(side.accountId)
+  const row: Transaction = { ...draft, batchId, createdAt: now + state.order++ }
+  work.put('transactions', row)
+  report.transactionIds.push(row.id)
+  for (const r of known.byTarget.get(t.id) ?? []) if (r.sourceAccountId === sourceId) { const e = entryOf(r); work.changeRecord(r, { ...r, targetId: row.id, ...(e ? { applied: { ...e, row } } : {}) }) }
+  record(item, 'created', { targetId: row.id, applied: { row, source: valuesFor(item) } })
+}
+
+const changeActivity = ({ work, known, report, record, valuesFor, sourceValues }: Ctx, item: PlanItem, a: Activity, outcome: 'matched' | 'updated', prior: EntrySource | undefined) => {
+  const next: Partial<Activity> = {}
+  const after = item.kind === 'activity' ? sourceValues(item) as Partial<Activity> : { date: valuesFor(item).date, cash: valuesFor(item).amount }
+  const old: Partial<Activity> = isTxValues(prior) ? { date: prior.date, cash: prior.amount } : prior ?? {}
+  if (prior) for (const k of new Set([...Object.keys(old), ...Object.keys(after)]) as Set<keyof Activity>) if (!same(old[k], after[k])) Object.assign(next, { [k]: after[k] })
+  const base = known.entry(a.id)?.row
+  const merged = mergeRow(a, base && !isTx(base) ? base : undefined, next, [], a.lots?.length ? ['quantity'] : [])
+  report.conflicts.push(...merged.conflicts)
+  if (!same(merged.row, a)) work.put('activities', merged.row)
+  record(item, outcome, { targetId: a.id, applied: { row: merged.base, source: sourceValues(item) } })
+}
+
+/* Rows that add no entry */
+
+/** Every row that is already here is noted, so that undoing the import that brought it keeps what this one also has. */
+const repeatRow = (c: Ctx, item: PlanItem): Outcome => {
+  const { work, records, state } = c
+  const held = item.kind === 'removal' ? records.get(item.heldBy ?? '') : undefined
+  if (held) {
+    // Withdrawn before anyone decided about it, so there is nothing left to review.
+    const { applied: _a, targetId: _t, ...old } = held
+    work.changeRecord(held, { ...old, outcome: 'removed', message: 'The source removed this before it was decided.' })
+    state.written++
+    return 'removed'
+  }
+  if (item.reason !== 'superseded' && item.kind !== 'removal') noteRepeat(c, item)
+  return 'duplicate'
+}
+
+const noteRepeat = ({ source, work, known, minor, accountsUsed, record, sinceOf, sourceValues }: Ctx, item: PlanItem) => {
+  const target = item.target?.id
+  if (item.repeat && !source.resolves?.[item.key]) {
+    if (item.reason === 'waiting' && item.heldBy) {
+      const waits = item.heldBy
+      return void minor.push(() => record({ ...item, heldBy: undefined }, 'duplicate', { applied: { waitsFor: waits } satisfies Repeats }))
+    }
+    if (!target) return
+    if (item.kind === 'holding' || item.kind === 'balance' || item.kind === 'retirement') {
+      const last = known.byBody.get(bodyOf(item.fingerprint))?.findLast((r) => r.targetId === target)
+      const from = item.kind === 'holding' ? sinceOf(item.accountId!, target).since : undefined
+      const fact = countOf(last) ?? noteOf(last)
+      if (from && last && (!fact?.since || from < fact.since)) {
+        accountsUsed.add(item.accountId!)
+        return void record(item, 'duplicate', { targetId: target, applied: { ...fact, since: from } })
+      }
+      return void minor.push(() => record(item, 'duplicate', { targetId: target, ...(last?.applied !== undefined ? { applied: last.applied } : {}) }))
+    }
+    // Some connections send the same activity every day. One more import that has it is enough.
+    if (item.kind === 'activity' && source.kind === 'sync' && new Set(known.byTarget.get(target)?.map((r) => r.batchId)).size > 1) return
+  }
+  const row = target ? known.entry(target)?.row ?? work.get('transactions', target) ?? work.get('activities', target) : undefined
+  record(item, 'duplicate', { ...(target ? { targetId: target } : {}), ...(row ? { applied: { row, source: sourceValues(item) } } : {}) })
+}
+
+/** Rows that are not valid, that the user did not want, or whose removal the user did not want. */
+const refuseRow = ({ known, report, original, record, sourceValues }: Ctx, item: PlanItem, op: 'reject' | 'skip' | 'keep'): Outcome => {
+  if (op === 'reject') {
+    const { location } = original(item)
+    report.rejected.push({ message: item.message ?? messageOf('invalid'), ...(location ? { location } : {}) })
+    record(item, 'rejected')
+    return 'rejected'
+  }
+  if (op === 'keep') record(item, 'rejected', { message: 'The source removed this, and you kept it.' })
+  // The row stays as it is, and the same change is not proposed again.
+  else if (item.action === 'update' && item.target && (item.kind === 'transaction' || item.kind === 'activity'))
+    record(item, 'matched', { targetId: item.target.id, message: 'You kept your version.', applied: { ...known.entry(item.target.id), source: sourceValues(item) } })
+  else record(item, 'rejected', { message: 'You chose not to import this row.' })
+  return 'declined'
+}
+
+/** What could not be read as a row at all. */
+const rejectUnread = ({ createId, batchId, work, report, state }: Ctx, e: SourceBatch['errors'][number]) => {
+  const location = e.location ? { location: e.location } : {}
+  report.rejected.push({ message: e.message, ...location })
+  work.addRecord({ id: createId(), batchId, kind: 'transaction', fingerprint: invalidFingerprint(), original: e.original ?? null, outcome: 'rejected', message: e.message, ...location })
+  state.written++
+}
+
+const holdRow = ({ batch, source, report, held, record, kept }: Ctx, item: PlanItem): Outcome => {
+  if (item.kind === 'transaction' && item.accountId) held.push({ accountId: item.accountId, date: batch.transactions[item.index].date, amount: batch.transactions[item.index].amount })
+  report.reviewIds.push(source.resolves?.[item.key] || record(item, 'review', { ...(item.target ? { targetId: item.target.id } : {}), applied: kept(item) }).id)
+  return 'review'
+}
+
+/** An entry that a row of this import was matched with stays. */
+const removeRow = ({ work, known, places, accountsUsed, record }: Ctx, item: PlanItem, matchedTargets: ReadonlySet<string>): Outcome => {
+  const id = item.target?.id
+  const t = work.get('transactions', id)
+  if (!id || !(t ?? work.get('activities', id)) || matchedTargets.has(id)) return 'duplicate'
+  const mine = places.get(item.accountKey)?.accountId
+  const side = t && mine ? otherSide(work, known, t, mine) : undefined
+  if (t && side) {
+    detach(work, t, side)
+    accountsUsed.add(side.accountId)
+  } else work.remove(t ? 'transactions' : 'activities', id)
+  record(item, 'removed', { targetId: id, message: 'The source removed this entry.' })
+  return 'removed'
+}
+
+/* What the source states */
+
+const addFact = ({ batch, index, facts, cashFacts, valueOnly, accountsUsed, record, ensureHolding, addPrice, sinceOf }: Ctx, item: PlanItem): Outcome => {
+  const h = batch.holdings[item.index] as SourceHolding
+  const accountId = item.accountId!
+  accountsUsed.add(accountId)
+  if (h.security.kind === 'cash') {
+    const q = dec(h.quantity)
+    const value = h.value ?? (q ? q.times(dec(h.price) ?? 1).times(100).toDecimalPlaces(0).toNumber() : undefined)
+    if (value !== undefined) {
+      const days = cashFacts.get(accountId) ?? new Map<ISODate, Cents>()
+      cashFacts.set(accountId, days.set(h.date, (days.get(h.date) ?? 0) + value))
+    }
+    record(item, 'created', { applied: { cash: value, date: h.date } })
+    return 'created'
+  }
+  if (h.quantity === undefined) {
+    valueOnly.add(accountId)
+    const there = index.holding(h.security, accountId)
+    record(item, 'created', { ...(there ? { targetId: there.id } : {}), applied: { ...(there ? { holdingId: there.id } : {}), date: h.date, value: h.value, ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) } })
+    return 'created'
+  }
+  const holdingId = ensureHolding(h.assetClass ? { ...h.security, assetClass: h.assetClass } : h.security, accountId)
+  const quantity = dec(h.quantity)!
+  // Options are quoted per share, so the value per contract is what the position is worth.
+  const each = h.value !== undefined && !quantity.isZero() ? new Dec(h.value).div(100).div(quantity) : undefined
+  addPrice(holdingId, h.date, h.security.kind === 'option' ? each ?? undefined : dec(h.price) ?? each)
+  const fact: StatedCount = { ...sinceOf(accountId, holdingId), holdingId, date: h.date, quantity: quantity.toFixed(), ...(h.value !== undefined ? { value: h.value } : {}), ...(h.costBasis !== undefined ? { costBasis: h.costBasis } : {}) }
+  facts.push({ ...fact, key: item.key, accountId })
+  record(item, 'created', { targetId: holdingId, applied: fact })
+  return 'created'
+}
+
+const addBalance = ({ batch, source, createId, batchId, work, anchors, accountsUsed, record }: Ctx, item: PlanItem, op: Op): Outcome => {
+  const b = batch.balances[item.index]
+  const accountId = item.accountId!
+  const date = balanceDate(b)
+  accountsUsed.add(accountId)
+  const there = work.get('balanceSnapshots', item.target?.id)
+  const row: BalanceSnapshot = {
+    id: there?.id ?? createId(), accountId, date, balance: b.balance, source: source.kind === 'sync' ? 'provider' : 'statement', batchId,
+    ...(b.available !== undefined ? { available: b.available } : {}), ...(b.currency ? { currency: b.currency } : {}),
+  }
+  work.put('balanceSnapshots', row)
+  push(anchors, accountId, { date, balance: b.balance, ...(b.role === 'opening' ? { opening: true } : {}) })
+  record(item, op === 'update' || there ? 'updated' : 'created', { targetId: row.id, applied: { row } })
+  return there ? 'updated' : 'created'
+}
+
+const addRetirement = ({ batch, createId, batchId, work, accountsUsed, record }: Ctx, item: PlanItem): Outcome => {
+  const r = batch.retirement[item.index]
+  accountsUsed.add(item.accountId!)
+  const there = work.get('retirementDetails', item.target?.id)
+  const row = work.put('retirementDetails', {
+    ...(there ?? { id: createId(), accountId: item.accountId!, asOf: r.asOf, origin: 'imported' as const }), batchId,
+    ...(r.vestedBalance !== undefined ? { vestedBalance: r.vestedBalance } : {}), ...(r.vestedRatio !== undefined ? { vestedRatio: r.vestedRatio } : {}),
+    ...(r.vestingSchedule?.length ? { vestingSchedule: r.vestingSchedule } : {}), ...(r.matchFormula ? { matchFormula: r.matchFormula } : {}),
+  })
+  record(item, there ? 'updated' : 'created', { targetId: row.id, applied: { row } })
+  return there ? 'updated' : 'created'
 }
 
 /** Prices from the batch, and from what holdings were worth. A price that is already there stays. */

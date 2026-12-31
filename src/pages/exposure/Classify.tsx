@@ -1,14 +1,13 @@
 import { BookOpenCheck, Check, Download, Plus, TriangleAlert, X } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useToday } from '@/app'
+import { save as commit, useLedgerData, useToday } from '@/app'
 import { put } from '@/core/store'
+import { plural } from '@/core/text'
 import type { ExposureProfile, Holding } from '@/core/types'
 import { EXPOSURE_KEYS, findReference } from '@/data/exposure'
 import type { Answer, FileProblem } from '@/data/exposure-live'
 import type { ExposureView } from '@/engine'
 import { Button, Checkbox, DatePicker, Dialog, IconButton, Segmented, Select, TextField, toastUndo } from '@/ui'
-import { save as commit } from '../accounts/actions'
-import { plural, useData } from '../accounts/shared'
 import { classifyLabel, editDraft, expenseError, looksLikeFund, sectorOf, single, tally, toDraft, toProfile, twins, type DimensionId, type Draft, type PartId, type WeightRow } from './logic'
 import { StackedBar } from './parts'
 import { andList, canLookUp, covers, currentHoldings, mergeDraft, partNames, refreshedText, refreshError, sameProfile, whatsNew } from './published'
@@ -24,7 +23,7 @@ const MIXED = '__mixed'
 const NONE = '__none'
 
 export function ClassifyDialog({ holding, focus, onClose }: { holding: Holding; focus?: ExposureView; onClose: () => void }) {
-  const data = useData()
+  const data = useLedgerData()
   const today = useToday()
   const name = holding.symbol || holding.name
   const version = useReferences()

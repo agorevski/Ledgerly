@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { providerIds, getProvider, registerProvider } from '../core/registry'
 import { emptyBatch } from '../core/types'
 import { createManualProvider } from '../providers/manual'
@@ -49,11 +49,19 @@ describe('worker client', () => {
     expect(FakeWorker.ended).toBe(3)
     expect((await failure(readInWorker(file(CSV), {}, { ...using(), signal: control.signal }))).code).toBe('cancelled')
   })
+  test('a workbook library that cannot be loaded is not blamed on the file', async () => {
+    vi.doMock('xlsx', () => { throw new TypeError('Failed to fetch dynamically imported module') })
+    const html = '<table><tr><td>Date</td><td>Amount</td></tr></table>'
+    expect((await failure(readInWorker(file(html, 'a.xls'), {}, using()))).code).toBe('tools-unavailable')
+    vi.doUnmock('xlsx')
+  })
 })
 
 vi.mock('../pdf', () => ({ importPdf: async (_: Uint8Array, o: { fileName: string }) => ({ batch: { ...emptyBatch(), warnings: [o.fileName] }, review: { recognised: true } }) }))
 
 describe('manual provider', () => {
+  beforeAll(() => { vi.stubGlobal('Worker', class extends FakeWorker { constructor() { super() } }) })
+  afterAll(() => { vi.unstubAllGlobals() })
   test('passes on the review detail of a PDF', async () => {
     const batch = await createManualProvider().readFile(file('%PDF-1.7\n', 'a.pdf'))
     expect(batch).toMatchObject({ warnings: ['a.pdf'], review: { recognised: true } })

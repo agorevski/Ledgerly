@@ -32,9 +32,6 @@ export const drillTo = (query: Record<string, string | null | undefined>) => hre
 /** URL value for a category, where null means uncategorised. */
 export const categoryParam = (id: string | null) => id ?? 'none'
 
-/** Still imported from here by the exposure page. */
-export { download } from '@/core/text'
-
 /* Tables */
 
 export interface TableColumn<R> extends Column<R> {
